@@ -37,6 +37,7 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Fri 11 Dec — Fact Store fixes from the architecture review (branch `fix/C3-fact-store-gaps`): photo-vs-talk disputes are `conflict` items with the stronger side preselected and `alternatives` (new optional field in the output contract); multi-valued topics flag sources that share no value (heater vs tank); planner edits settle disputes; voice-note quotes are verified; a later guess no longer erases an earlier measurement. 109 tests.
 - Fri 11 Dec — `/fast_check` on PR #5 (D6 project map): **PASS WITH GAPS**, 0 blockers, 0 majors. Only the Fact Store is implemented; its edges to config, contracts and catalogs check out (96 tests, ruff, schema and map checks pass). 10 stub stages are gaps, not conflicts.
 - Fri 11 Dec — Project map added (D6): `python scripts/build_project_map.py --open` shows every component and point, green done, red not started (193 points, ~38% done). Skill `code-chart` (`/code-chart`); a Stop hook in `.claude/settings.json` rebuilds it and reminds agents after big code changes. Update your points in `docs/project_map/map.json` with every feature. PR #5.
 - Fri 11 Dec — `/fast_check` skill added: checks every component edge and data flow, then opens the PR and squash-merges it when there is no conflict with `main`, no blocker and tests pass. Merge exception noted in AGENTS.md section 7.

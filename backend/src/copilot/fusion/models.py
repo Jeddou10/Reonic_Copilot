@@ -145,7 +145,8 @@ class Fact(ContractModel):
 
     @property
     def segments(self) -> list[int]:
-        return sorted({s for e in self.evidence for s in (e.segments or [])})
+        """Meeting-transcript segment indices. Voice-note segments are separate: see `evidence[].file`."""
+        return sorted({s for e in self.evidence if e.type == "transcript" for s in (e.segments or [])})
 
 
 class Claim(ContractModel):

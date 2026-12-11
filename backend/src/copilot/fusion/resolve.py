@@ -102,10 +102,13 @@ def resolve_topic(
     settings: ResolveSettings | None = None,
     text_judge: TextJudge | None = None,
 ) -> tuple[Claim, list[OpenQuestion]]:
-    """Resolve one entity and topic. `facts` are all facts recorded on it, in any status."""
+    """Resolve one entity and topic. `facts` are all facts recorded on it, in any status, in recording order
+    (the order matters only for planner edits: the latest edit wins)."""
     settings = settings or ResolveSettings()
     explicit_superseded = sorted(f.id for f in facts if f.status == "superseded")
     eligible = [f for f in facts if is_eligible(f, entity, catalog)]
+    eligible, replaced_edits = _latest_user_edit(eligible)
+    explicit_superseded = sorted(set(explicit_superseded) | set(replaced_edits))
     base = {"entity": entity.id, "topic": topic.key}
 
     if topic.multi:
@@ -116,7 +119,7 @@ def resolve_topic(
                       explanation="No eligible fact. Not mentioned and not visible are not evidence.")
         return claim, ([_missing_question(entity, topic, ctx)] if required else [])
 
-    eligible, auto_superseded = _correction_chains(topic, eligible, ctx, text_judge)
+    eligible, auto_superseded = _correction_chains(topic, eligible, ctx, text_judge, catalog)
     superseded = sorted(set(explicit_superseded) | set(auto_superseded))
 
     ranked = sorted(
@@ -137,7 +140,8 @@ def resolve_topic(
     winner = win.head.fact
     value, candidates = _cluster_value(topic, win)
     questions: list[OpenQuestion] = []
-    cross_source = any(m.fact.source != winner.source for c in others for m in c.members)
+    # a planner's edit settles the question: the losers stay in `opposing`, but there is nothing left to dispute
+    cross_source = winner.source != "user" and any(m.fact.source != winner.source for c in others for m in c.members)
     loser_keys = sorted({c.head.key for c in others})
     rule = f"{topic.compare}:{win.head.key}" + (f">{'|'.join(loser_keys)}" if loser_keys else "")
     if len(win.members) > 1 and not others:
@@ -239,6 +243,22 @@ def _resolve_multi(
     def low(f: Fact) -> bool:
         return f.source == "photo" and bool(set(f.photo_quality) & LOW_QUALITY)
 
+    def values_of(f: Fact) -> list:
+        return [v for v in (f.value if isinstance(f.value, list) else [f.value]) if v is not None]
+
+    # a planner's edit replaces the whole set (e.g. un-ticking an option), so the union does not apply
+    edits = [f for f in eligible if f.source == "user"]
+    if edits:
+        edit = edits[-1]
+        chosen = values_of(edit)
+        others = [f for f in eligible if f is not edit and f.kind != "absent_observed"
+                  and any(v not in chosen for v in values_of(f))]
+        claim = Claim(**base, value=sorted(chosen, key=str) if topic.value_type == "enum" else chosen,
+                      status="resolved", winner=edit.id, fact_ids=[edit.id], opposing=sorted(f.id for f in others),
+                      superseded=superseded, rule="multi:user", confidence=0.99,
+                      explanation="Set by the planner; other sources are kept in `opposing`.")
+        return claim, []
+
     support: dict[object, dict[str, list[Fact]]] = {}
     for f in sorted(eligible, key=lambda f: (_time_or_inf(f, ctx), f.id)):
         for v in (f.value if isinstance(f.value, list) else [f.value]):
@@ -272,16 +292,33 @@ def _resolve_multi(
         notes.append(f"Only on low-quality photos, not filled: {', '.join(map(str, weak))}.")
     if tied:
         notes.append(f"Equally strong sources disagree on: {', '.join(map(str, tied))}.")
+    # Photo and talk name different values and share none ("a small heater under the sink" vs a photo of a tank).
+    # Both may be true, so the union stays the suggested answer, but the planner has to confirm it.
+    by_source: dict[str, set] = {}
+    for f in eligible:
+        if f.kind != "absent_observed" and not low(f):
+            by_source.setdefault(f.source, set()).update(v for v in values_of(f) if v in present)
+    disjoint = sorted(
+        (a, b) for a in by_source for b in by_source if a < b and by_source[a] and by_source[b]
+        and not by_source[a] & by_source[b]
+    )
+    if disjoint:
+        sides = "; ".join(f"{src}: {', '.join(sorted(map(str, by_source[src])))}" for src in sorted(by_source))
+        notes.append(f"Sources name different values and share none ({sides}). Both may be true: confirm.")
+
     status = "conflict" if tied else "needs_human" if (weak and not present) else "resolved"
     claim = Claim(**base, value=value, status=status, winner=None, fact_ids=sorted(f.id for f in eligible),
                   opposing=sorted(set(opposing)), superseded=superseded, candidates=(weak + tied) or None,
-                  cross_source_disagreement=bool(opposing), rule="multi:union",
+                  cross_source_disagreement=bool(opposing) or bool(disjoint), rule="multi:union",
                   confidence=round(min(conf, 0.99), 3), explanation=" ".join(notes) or None)
     questions = []
     if tied:
         questions.append(_question(entity, topic, "conflict", "consultant", claim.explanation or "", ctx, []))
     elif weak and not present:
         questions.append(_question(entity, topic, "low_quality", "inspector", claim.explanation or "", ctx, []))
+    elif disjoint:
+        multi = _Cluster([_Ranked(f, 0.0, f.source, None) for f in eligible if f.kind != "absent_observed"])
+        questions.append(_question(entity, topic, "conflict", "consultant", claim.explanation or "", ctx, [multi]))
     return claim, questions
 
 
@@ -295,11 +332,21 @@ def _reading(f: Fact) -> str:
     return "ocr" if f.evidence_types == {"ocr"} else f.source
 
 
+def _latest_user_edit(facts: list[Fact]) -> tuple[list[Fact], list[str]]:
+    """Only the latest planner edit counts (facts arrive in recording order); earlier edits become history."""
+    edits = [f for f in facts if f.source == "user"]
+    if len(edits) <= 1:
+        return facts, []
+    replaced = {f.id for f in edits[:-1]}
+    return [f for f in facts if f.id not in replaced], sorted(replaced)
+
+
 def _correction_chains(
-    topic: Topic, facts: list[Fact], ctx: VisitContext, text_judge: TextJudge | None
+    topic: Topic, facts: list[Fact], ctx: VisitContext, text_judge: TextJudge | None, catalog: TopicCatalog
 ) -> tuple[list[Fact], list[str]]:
-    """Within one speaker, a later statement replaces an earlier one it disagrees with."""
-    talk = [f for f in facts if f.source == "talk" and f.segments]
+    """Within one speaker, a later statement replaces an earlier one it disagrees with, but only if it is at least
+    as strong: "seven forty" measured, then "roughly ten, I guess", keeps the measurement (precedence decides)."""
+    talk = [f for f in facts if f.source == "talk" and speaker_labels(f, ctx)]
     by_speaker: dict[str, list[Fact]] = {}
     for f in talk:
         labels = speaker_labels(f, ctx)
@@ -309,7 +356,9 @@ def _correction_chains(
         group.sort(key=lambda f: (_time_or_inf(f, ctx), f.id))
         for i, later in enumerate(group):
             for earlier in group[:i]:
-                if earlier.id not in dropped and not agree(topic, earlier, later, text_judge):
+                if earlier.id in dropped or agree(topic, earlier, later, text_judge):
+                    continue
+                if precedence(later, catalog)[0] <= precedence(earlier, catalog)[0]:
                     dropped.add(earlier.id)
     return [f for f in facts if f.id not in dropped], sorted(dropped)
 

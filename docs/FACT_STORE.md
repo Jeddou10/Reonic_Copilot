@@ -64,7 +64,8 @@ The only way into the store. It rejects, with a reason the agent sees:
 - a value that does not fit the topic's type, enum or unit,
 - a kind not in the topic's `eligibleKinds` (e.g. a proposal on a wish topic),
 - evidence pointing to a photo or segment that does not exist in this visit,
-- a transcript fact without a quote, a photo fact without a file.
+- a transcript fact without a quote, a photo fact without a file,
+- a voice-note fact whose audio file is not in the visit, or without the segment indices of its speech-to-text.
 
 Normalization happens here, in code: numbers in words ("seven forty" -> 7.40, "two oh two" -> 2.02, "sixty-six hundred" -> 6600), units, spelled IDs ("one E S Y, one one six one ..." -> `1ESY1161...`). Where a spelled character is ambiguous ("one" as 1 or I, "oh" as 0 or O) both versions go into `candidates`.
 
@@ -74,7 +75,7 @@ Fact ids are a hash of entity, topic, value and evidence, so reruns produce iden
 
 For each entity and topic, over facts that are `active`, verified, about the visited property, not `media`, not `proposal`:
 
-1. **Correction chains first.** Within one speaker, a later fact on the same entity and topic supersedes an earlier one. Corrections across speakers (consultant corrects homeowner) are not automatic: they go to step 3.
+1. **Correction chains first.** Within one speaker, a later fact on the same entity and topic supersedes an earlier one it disagrees with, **if the later one is at least as strong** by the precedence in step 3. A later guess ("roughly ten, I guess") does not erase an earlier measurement ("seven forty"): both stay and precedence decides. Corrections across speakers (consultant corrects homeowner) are not automatic: they go to step 3. Only the latest planner edit counts; earlier edits become `superseded`.
 2. **Compare** with the topic's method (`contracts/topics.json` -> `compareMethods`):
 
    | Method | Topics (examples) | Agreement means |
@@ -89,7 +90,8 @@ For each entity and topic, over facts that are `active`, verified, about the vis
 3. **Pick a winner** by precedence: user > measured > observed > stated by consultant > stated by homeowner > stated by other present person > estimated > hedged > inferred. Photo facts with `obstructed`, `dark`, `blur`, `reflection` or `ai_text_artifact` drop below `stated`.
 4. **Status:**
    - all eligible facts agree -> `resolved`;
-   - they disagree and precedence decides -> `resolved`, losers listed in `opposing`, a conflict flag is still raised when the loser came from a different source (photo vs. talk) so the planner sees it;
+   - they disagree and precedence decides -> `resolved`, losers listed in `opposing`. When the loser came from a different source (photo vs. talk), `crossSourceDisagreement` is set and the **item becomes `conflict` with the stronger value preselected** (`draft_for_item`: `suggested`, `alternatives`), so the planner sees and confirms it. A planner edit settles it: a claim won by `user` never has `crossSourceDisagreement`;
+   - multi-valued topics: when two sources name values and share none ("a small heater under the sink" vs. a photo of a tank), the union stays the suggestion, `crossSourceDisagreement` is set and a consultant question asks to confirm. A planner edit replaces the whole set;
    - they disagree and precedence cannot decide -> `conflict`, plus an open question;
    - only low-quality evidence -> `needs_human`, plus an open question;
    - no eligible fact -> `unknown`; if the checklist needs it, an open question.
@@ -114,7 +116,7 @@ The Inspector answers one question at a time, into the same typed topic, or answ
 
 The Verifier never trusts the writer; it recomputes. On every fact:
 
-- **Quote** appears verbatim (after whitespace and case normalization) in the cited segments; otherwise reject.
+- **Quote** appears verbatim (after whitespace and case normalization) in the cited segments, of the meeting transcript or of the voice note's speech-to-text; otherwise reject. Voice-note segments are addressed by (file, index) and their speaker is the consultant.
 - **Speaker role** recorded on the fact matches the speaker map for the cited segment.
 - **Number round-trip:** the normalized value can be re-derived from the quote ("seven forty" really gives 7.40).
 - **Correction order:** a superseding fact is later in time than the fact it replaces.
@@ -178,7 +180,7 @@ How to call it from a stage: `.claude/skills/fact-store/SKILL.md`. Choices and r
 |---|---|
 | `models.py` | Pydantic mirror of `contracts/fact_store.schema.json` (camelCase JSON, snake_case Python). `FactIn` is what extractors pass in; `WriteResult` is what they get back |
 | `topics.py` | Loads `contracts/topics.json`; buckets (`bucket_of`), default entity `<type>:main` |
-| `context.py` | `VisitContext`: segments, photo files, photo categories (from triage); builders from transcript files or a test-case `visit.json` |
+| `context.py` | `VisitContext`: segments, voice-note segments per audio file, photo files, photo categories (from triage); builders from transcript files or a test-case `visit.json` (`voiceNotes: [{audio, transcript}]`) |
 | `normalize.py` | Numbers in words with unit-aware pair readings, spelled ids with I/1 and O/0 candidates, dates, verbatim quote normalization |
 | `gate.py` | Write gate (section 4): topic, kind, entity type, value type and unit, evidence existence. Refused facts are not stored |
 | `verify.py` | Fact invariants (section 7): verbatim quote, speaker role, value round-trip from the quote, correction order, confidence cap by photo quality. Failing facts are stored as `rejected` |
@@ -189,12 +191,12 @@ How to call it from a stage: `.claude/skills/fact-store/SKILL.md`. Choices and r
 
 Behaviour worth knowing:
 - **Ids are deterministic**: fact ids hash entity, topic, value, kind and evidence; question ids hash entity, topic, reason and target. Reruns diff cleanly.
-- **Within-speaker corrections** are applied automatically only when the later statement disagrees; agreeing repeats corroborate.
+- **Within-speaker corrections** are applied automatically only when the later statement disagrees and is at least as strong; agreeing repeats corroborate.
 - **Clusters**: eligible facts are sorted by precedence and grouped by agreement. The strongest cluster wins; a tie in precedence between the two strongest clusters is a `conflict`. Confidence combines independent sources in the winning cluster and is lowered when there is opposition.
 - **`needs_human`** when: only low-quality photo evidence; digits read from a photo without an agreeing OCR fact or second source (`ResolveSettings.require_ocr_for_photo_digits`); personal data not stated by the customer side.
-- **Multi-valued topics** (`cardinality: multi`) resolve to the union of observed values; `absent_observed` values are reported in the explanation.
+- **Multi-valued topics** (`cardinality: multi`) resolve to the union of observed values; `absent_observed` values are reported in the explanation. Sources that name values without any overlap set `crossSourceDisagreement`; a planner edit replaces the set (`rule: multi:user`).
 - **Questions**: unknown required topics -> `missing` (target inspector if a photo can show it, else transcript, else consultant); ties -> `conflict`; ambiguous spelled ids -> `ambiguous_id`; announced but missing photos -> `announced_photo_missing` (needs `photo_categories`). After `max_question_rounds` or `mark_unanswerable`, a consultant follow-up is created and the original is not reopened.
-- **Item drafts**: conflict > needs_human > filled (at least one of the item's topics resolved) > missing. A resolved value with no checklist option (e.g. `terraced`, `combi_boiler`) gives `needs_human` with `unmappedValues`, never a forced option. `Signature`, `Title`, `Description` and `Image` items are never drafted from facts. Fact evidence of type `ocr` appears as `photo` evidence in the FilledChecklist.
+- **Item drafts**: conflict > needs_human > filled (at least one of the item's topics resolved) > missing. A disputed claim (resolved with `crossSourceDisagreement`) gives `conflict` with `suggested=True`, the stronger side in `part_ids` and the other side in `alternatives`; a tie gives `conflict` with no suggestion. A resolved value with no checklist option (e.g. `terraced`, `combi_boiler`) gives `needs_human` with `unmappedValues`, never a forced option. `Signature`, `Title`, `Description` and `Image` items are never drafted from facts. Fact evidence of type `ocr` appears as `photo` evidence in the FilledChecklist.
 - **Hardening from the review (2026-12-11)**: `user` evidence only through `record_user_correction`; the speaker is taken from the segment that holds the quote (a quote spanning two speakers is rejected); changing the speaker map re-verifies facts; order comes from segment time and quote position, never from an extractor's `time`; `supersedes` must stay on the same entity, topic and speaker, and is undone if the correcting fact is rejected; photo digits need two independent readings (a separate OCR fact, a vision read, talk or user); a resolved claim below `min_confidence` (0.5) becomes `needs_human`; `absent_observed` on number or text topics gives `unknown`; photo files fail closed without a photo list. Regression tests: `backend/tests/test_fact_store.py`, section "review regressions".
 - **Schema additions in v0.2** (additive): `Claim.superseded`, `Claim.crossSourceDisagreement`, `Claim.candidates`, `OpenQuestion.rounds`, `OpenQuestion.note`, `Evidence.note`, `ItemTopicLink.path/itemType/title`, snapshot `requiredTopics`.
 - **Open work**: an LLM `text_judge` for `text` topics (via `copilot.llm`); entity merging by alias across extractors (supported by `add_entity(..., aliases=...)`, not yet used by any extractor).

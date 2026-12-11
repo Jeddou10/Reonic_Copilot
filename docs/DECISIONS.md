@@ -2,6 +2,15 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — Fact Store: disputes are visible conflicts, voice notes are verified (C3 fixes)
+
+- **A claim won by precedence against a different source becomes a `conflict` item with a suggestion.** The kickoff deck shows "Hot water supply: Conflict" as expected output, so a silent "filled" plus a side flag was too easy to miss. The claim stays `resolved` (code and history unchanged); `draft_for_item` maps `crossSourceDisagreement` to `conflict`, preselects the stronger side (`suggested`) and lists the other side in `alternatives` (new optional field in `filled_checklist.schema.json`). Rejected: a new claim status (would ripple through resolver, schema and every consumer for no extra information); keeping `filled` (fails demo step 3).
+- **Multi-valued topics flag sources that share no value.** "A small heater under the sink" vs. a tank photo was ticked as both without any signal. Both can be true (transcripts 1 and 3 have tank and heater), so the union stays the suggestion and the planner confirms. Rejected: letting the photo win (would drop a real second system).
+- **Planner edits settle disputes**: the latest edit wins (two edits no longer tie into a conflict), a claim won by `user` has no `crossSourceDisagreement`, and on multi-valued topics an edit replaces the set.
+- **Same-speaker corrections only when the later statement is at least as strong.** A later guess must not erase an earlier measurement; precedence decides instead.
+- **Voice notes are verified like transcripts.** Speech-to-text segments live in `VisitContext.voice_notes[file]`, are cited by (file, segments) and checked verbatim; the speaker is the consultant. Rejected: merging voice notes into the transcript segment list (indices would shift and collide).
+- Owner: team (C3).
+
 ## 2026-12-11 — Project map: one JSON file, a generated page, checks against the code (D6)
 
 - **`docs/project_map/map.json` is the source of truth; `scripts/build_project_map.py` renders one self-contained HTML page** with every area, component and point coloured by status. Standard library only, so it runs on every machine and inside a hook in well under a second.

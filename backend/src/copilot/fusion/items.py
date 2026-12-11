@@ -30,10 +30,45 @@ class ItemDraft:
     item_id: str
     status: str  # filled | missing | conflict | needs_human
     part_ids: list[str] = field(default_factory=list)
+    """Selected options. For a `conflict` with `suggested=True` these are preselected for the planner to confirm."""
     claims: list[Claim] = field(default_factory=list)
     fact_ids: list[str] = field(default_factory=list)
     unmapped_values: list[Any] = field(default_factory=list)
     note: str | None = None
+    suggested: bool = False
+    """True when the item is a conflict but one side is stronger: `part_ids` hold that side as a suggestion."""
+    alternatives: list[dict[str, Any]] = field(default_factory=list)
+    """The other side of a disagreement: [{topic, entity, value, source, factIds}], shown next to the suggestion."""
+
+
+def is_disputed(claim: Claim) -> bool:
+    """Resolved by precedence, but a different source disagrees (photo vs talk): the planner must see and confirm it."""
+    return claim.status == "resolved" and claim.cross_source_disagreement
+
+
+def item_status(claim: Claim) -> str:
+    return "conflict" if is_disputed(claim) else CLAIM_TO_ITEM_STATUS[claim.status]
+
+
+def alternatives_for(store: FactStore, claim: Claim) -> list[dict[str, Any]]:
+    """The losing side of a disputed claim, grouped by source. For a multi-valued topic whose sources name different
+    values, every source's values are listed so both sides are visible."""
+    if not is_disputed(claim):
+        return []
+    ids = claim.opposing or claim.fact_ids
+    groups: dict[str, dict[str, Any]] = {}
+    for fid in ids:
+        f = store.fact(fid)
+        if f is None:
+            continue
+        g = groups.setdefault(f.source, {"topic": claim.topic, "entity": claim.entity, "source": f.source,
+                                         "factIds": [], "value": []})
+        value = False if f.kind == "absent_observed" and f.value is None else f.value
+        for v in (value if isinstance(value, list) else [value]):
+            if v not in g["value"]:
+                g["value"].append(v)
+        g["factIds"].append(fid)
+    return [g for _, g in sorted(groups.items())]
 
 
 class ItemTopicMap:
@@ -139,7 +174,9 @@ def select_claims(store: FactStore, link: ItemTopicLink) -> list[Claim]:
 def draft_for_item(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     """Draft answer for one item from the claims.
 
-    Status: conflict > needs_human > filled (at least one topic resolved) > missing. An item that reads several topics
+    Status: conflict > needs_human > filled (at least one topic resolved) > missing. A claim resolved by precedence
+    against a different source (photo vs talk) makes the item a `conflict` with `suggested=True`: the stronger value
+    is preselected in `part_ids` and the other side is listed in `alternatives`. An item that reads several topics
     (e.g. "More information about the hot water") is filled when any of them is known. A resolved value with no
     checklist option (e.g. 'terraced') is `needs_human` for the planner, never forced into a wrong option.
     Evidence of type `ocr` is shown as `photo` evidence in the FilledChecklist (filled_checklist.schema.json)."""
@@ -149,17 +186,22 @@ def draft_for_item(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     draft = ItemDraft(item_id=link.item_id, status="missing", claims=claims)
     if not claims:
         return draft
-    statuses = [CLAIM_TO_ITEM_STATUS[c.status] for c in claims]
+    statuses = [item_status(c) for c in claims]
     known = [c for c in claims if c.status == "resolved"]
-    # an item is filled when at least one topic is resolved and none is in conflict or needs a human
+    # an item is filled when at least one topic is resolved and none is in conflict or needs a human. A claim that
+    # precedence decided against a different source is a conflict with a suggestion (the stronger side preselected).
     if "conflict" in statuses:
         draft.status = "conflict"
+        draft.suggested = all(c.status != "conflict" for c in claims) and bool(known)
     elif "needs_human" in statuses:
         draft.status = "needs_human"
     elif known:
         draft.status = "filled"
     for c in claims:
         draft.fact_ids += [fid for fid in c.fact_ids if fid not in draft.fact_ids]
+        draft.alternatives += alternatives_for(store, c)
+    if draft.suggested:
+        draft.note = "Sources disagree; the stronger one is preselected. Confirm or correct it."
     if link.value_map:
         for c in known:
             topic = store.catalog.get(c.topic)
@@ -171,9 +213,13 @@ def draft_for_item(store: FactStore, link: ItemTopicLink) -> ItemDraft:
                     draft.part_ids.append(part)
                 elif not part:
                     draft.unmapped_values.append(v)
-        if draft.status == "filled" and not draft.part_ids:
+        if draft.suggested and not draft.part_ids:
+            draft.suggested = False
+            draft.note = f"Sources disagree and the stronger value {draft.unmapped_values} has no checklist option."
+        elif draft.status == "filled" and not draft.part_ids:
             draft.status = "needs_human"
             draft.note = f"No checklist option for {draft.unmapped_values}; the planner decides."
         elif draft.unmapped_values:
-            draft.note = f"Also seen, no checklist option: {draft.unmapped_values}; mention it in a note or flag."
+            extra = f"Also seen, no checklist option: {draft.unmapped_values}; mention it in a note or flag."
+            draft.note = f"{draft.note} {extra}" if draft.note else extra
     return draft
