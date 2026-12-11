@@ -108,7 +108,7 @@ All work, by humans and agents alike, goes through a branch and a pull request. 
 2. **Keep branches short-lived.** Aim to open the PR within a few hours. Sync with `main` often (`git pull --rebase origin main` on your own branch) so conflicts stay small.
 3. **Open a PR when the task is done or needs eyes.** Agents may push their own branch and open the PR with `gh pr create`. Use the template in `.github/pull_request_template.md`: what changed, which task, how it was tested, contract or eval impact. Open a draft PR early if others depend on your work.
 4. **Before opening:** tests pass (`cd backend && uv run pytest`), contracts and docs updated in the same PR, your task row in `docs/TASKS.md` and one handoff line in `docs/STATUS.md` updated.
-5. **Review, then merge.** A human teammate reviews and **squash-merges**. An agent never merges its own PR, and never approves one. Use the `grounding-auditor` and `contract-keeper` reviewers on pipeline and contract PRs and paste their findings into the PR.
+5. **Review, then merge.** A human teammate reviews and **squash-merges**. An agent never merges its own PR, and never approves one. **One exception:** when a human types `/fast_check`, the agent runs the integration check and squash-merges the PR itself if it has no conflict with `main`, no blocker findings and passing tests (`.claude/skills/fast_check/SKILL.md`). Use the `grounding-auditor` and `contract-keeper` reviewers on pipeline and contract PRs and paste their findings into the PR.
 6. **Never** push to `main`, force-push to `main`, or force-push a branch someone else is working on. On your own branch, only `git push --force-with-lease`, and only after a rebase.
 7. **Conflicts in `docs/STATUS.md` and `docs/TASKS.md`:** keep both sides; these files are shared logs, not code.
 8. **After merge:** delete the branch, switch back to `main`, pull.
@@ -129,6 +129,7 @@ Read the matching file before starting that kind of work. They live in `.claude/
 | `demo-prep` | You work on the demo flow, the video, the deck or the README for submission |
 | `branch-and-pr` | You start a task, commit, push, open, update or review a pull request |
 | `session-handoff` | You finish a work session or hand work to someone else |
+| `fast_check` | Only when a human types `/fast_check`: check every component edge and data flow, open the PR, squash-merge it if clean |
 
 ## 9. Deadlines
 
