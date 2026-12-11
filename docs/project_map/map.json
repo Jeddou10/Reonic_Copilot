@@ -1190,7 +1190,7 @@
               "status": "done",
               "task": "B3",
               "updated": "2026-12-12",
-              "detail": "Unusable-only slot -> retake flag; subject seen but requirement unmet (e.g. unreadable nameplate) -> retake flag with the strong model's reason; unsure candidates -> needs_human. The slot-check ladder (full-resolution rung) is unit-tested, not yet measured on real photos.",
+              "detail": "Unusable-only slot -> retake flag; subject seen but requirement unmet -> retake flag with the strong model's reason; unsure candidates -> needs_human. Measured on the unreadable boiler nameplate: sol -> full-resolution rung -> needs_human + retake request ($0.044).",
               "files": [
                 "backend/src/copilot/photos/slots.py"
               ],

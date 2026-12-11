@@ -359,7 +359,7 @@ def flags_and_followups(results: list[SlotResult]) -> tuple[list[dict], list[dic
         retakes = [p for p in r.placements if p.retake]
         if retakes and r.status == "needs_human" and len(retakes) == len(r.placements):
             flags.append({"id": f"photo-retake-{s.part_id[:8]}", "level": "low", "category": "quality",
-                          "text": f"{s.label}: the photo shows it, but {s.verify} is not met ({retakes[0].retake}).",
+                          "text": f"{s.label}: shown, but not usable yet. Needed: {s.verify}. Strong model: {retakes[0].retake}",
                           "itemIds": [s.item_id],
                           "evidence": [{"type": "photo", "file": p.file, "note": p.retake} for p in retakes],
                           "suggestedAction": "Retake closer, steady and without flash or glare."})
