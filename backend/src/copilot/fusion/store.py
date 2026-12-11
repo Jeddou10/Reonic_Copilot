@@ -9,7 +9,7 @@ Who calls what:
 - Flags (C5): `claims()`, `open_questions()`, claim `cross_source_disagreement`, topic `flags`
 - Grounding (A4): `fact`, `facts_for_segment`, `facts_for_photo`
 - UI and eval: `snapshot()` / `save()` -> contracts/fact_store.schema.json
-- User corrections: `record_fact` with evidence type `user` (beats everything)
+- User corrections: `record_user_correction` (beats everything; `record_fact` refuses `user` evidence)
 """
 from __future__ import annotations
 

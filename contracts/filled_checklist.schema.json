@@ -66,6 +66,20 @@
         "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
         "evidence": { "type": "array", "items": { "$ref": "#/$defs/Evidence" } },
         "note": { "type": ["string", "null"] },
+        "alternatives": {
+          "type": "array",
+          "description": "Conflicts only: the side that did not win, grouped by source. `value` then holds the stronger side as a suggestion, or null when the sides are equally strong.",
+          "items": {
+            "type": "object",
+            "required": ["source", "value", "evidence"],
+            "properties": {
+              "source": { "enum": ["photo", "talk", "document", "user"] },
+              "value": { "description": "Values as labels or text, e.g. [\"Instantaneous water heater\"]" },
+              "partIds": { "type": "array", "items": { "type": "string" } },
+              "evidence": { "type": "array", "items": { "$ref": "#/$defs/Evidence" } }
+            }
+          }
+        },
         "history": {
           "type": "array",
           "description": "Earlier values, e.g. before a user correction or a self-correction in the transcript",
@@ -83,7 +97,7 @@
           "type": "object",
           "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } }
         },
-        "segments": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "segments": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "0-based indices into the meeting transcript, or into the voice note's speech-to-text for voice_note evidence" },
         "time": { "type": "number" },
         "quote": { "type": "string" },
         "author": { "type": "string" },

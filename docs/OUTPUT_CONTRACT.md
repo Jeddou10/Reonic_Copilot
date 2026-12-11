@@ -62,9 +62,20 @@ The machine-readable version is `contracts/filled_checklist.schema.json`. Backen
 |---|---|
 | `filled` | Value present, evidence verified, no unresolved disagreement |
 | `missing` | No evidence found; for required items this also creates a follow-up |
-| `conflict` | Sources disagree; evidence from both sides is listed; `note` explains |
+| `conflict` | Sources disagree; evidence from both sides is listed; `note` explains. When one side is stronger (a photo over a spoken guess), `value` holds that side as a **suggestion** and `alternatives` holds the other side; when they are equally strong, `value` is `null`. A user correction turns it into `filled` |
 | `needs_human` | Can't be decided from data by design: signatures, personal data, hidden details (e.g. fuse behind a cover), low-quality evidence |
 | `not_applicable` | Hidden by a `conditionalAction`, or marked not applicable by the user |
+
+## Alternatives (conflicts only)
+
+`alternatives` lists the side that did not win, grouped by source, so the UI can show both sides next to each other:
+
+```json
+"alternatives": [
+  { "source": "talk", "value": ["Instantaneous water heater"], "partIds": ["<part id>"],
+    "evidence": [{ "type": "transcript", "segments": [14], "time": 812.4, "quote": "we just have a small heater under the sink" }] }
+]
+```
 
 ## Evidence
 
@@ -72,7 +83,7 @@ The machine-readable version is `contracts/filled_checklist.schema.json`. Backen
 |---|---|
 | `photo` | `file`, optional `region` `{x,y,w,h}` in 0..1, `note` |
 | `transcript` | `segments` (0-based indices), `time` (seconds of the first segment), `quote` (verbatim substring, verified by code) |
-| `voice_note` | `file`, `time`, `quote` |
+| `voice_note` | `file` (the audio), `segments` (0-based indices into its speech-to-text), `time`, `quote` (verbatim, verified by code) |
 | `email` | `file`, `quote` |
 | `user` | `author`, `at`, `note` — a manual correction, highest priority |
 

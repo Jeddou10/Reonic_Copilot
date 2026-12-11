@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from copilot.fusion.context import VisitContext
+from copilot.fusion.context import VOICE_PREFIX, Segment, VisitContext
 from copilot.fusion.models import Fact, SpeakerRole, Verification
 from copilot.fusion.normalize import norm_id, norm_text, number_candidates, parse_date, parse_spelled_id, quote_in
 from copilot.fusion.topics import Topic
@@ -31,13 +31,14 @@ def verify_fact(
     failures: list[str] = []
     talk = [e for e in fact.evidence if e.type in {"transcript", "voice_note"}]
 
-    # quotes are verbatim in the cited segments
+    # quotes are verbatim in the cited segments (meeting transcript or voice-note speech-to-text)
     for ev in talk:
-        if ev.type == "transcript":
-            if quote_in(ev.quote or "", ctx.text_of(ev.segments or [])):
-                checks.append("quote_verbatim")
-            else:
-                failures.append(f"quote {ev.quote!r} is not verbatim in segments {ev.segments}")
+        source_text = ctx.text_of(ev.segments or []) if ev.type == "transcript" else ctx.voice_text_of(ev.file or "", ev.segments or [])
+        if quote_in(ev.quote or "", source_text):
+            checks.append("quote_verbatim")
+        else:
+            where = "segments" if ev.type == "transcript" else f"voice note {ev.file!r} segments"
+            failures.append(f"quote {ev.quote!r} is not verbatim in {where} {ev.segments}")
 
     # speaker role matches the speaker map, using the segments that actually contain the quote
     labels = speaker_labels(fact, ctx)
@@ -46,6 +47,8 @@ def verify_fact(
     elif labels:
         label = next(iter(labels))
         mapped = speakers.get(label)
+        if mapped is None and label.startswith(VOICE_PREFIX):
+            mapped = SpeakerRole(label=label, role="consultant")  # the consultant records voice notes
         if mapped:
             if fact.speaker_role in (None, "unknown"):
                 fact = fact.model_copy(update={"speaker_role": mapped.role})
@@ -112,17 +115,25 @@ def _roundtrip(fact: Fact, topic: Topic, quote: str) -> bool | None:
     return None
 
 
+def _cited_segments(ev, ctx: VisitContext) -> list[Segment]:
+    """The segments a talk evidence entry cites, in order, from the transcript or from its voice note."""
+    if ev.type == "transcript":
+        segs = [ctx.segment(i) for i in sorted(ev.segments or [])]
+    elif ev.type == "voice_note" and ev.file:
+        segs = [ctx.voice_segment(ev.file, i) for i in sorted(ev.segments or [])]
+    else:
+        return []
+    return [s for s in segs if s is not None]
+
+
 def speaker_labels(fact: Fact, ctx: VisitContext) -> set[str]:
-    """Speaker labels of the segments that contain the fact's quotes (all cited segments if a quote spans them)."""
+    """Speaker labels of the segments that contain the fact's quotes (all cited segments if a quote spans them).
+    Voice-note segments carry the label 'voice:<file>'."""
     labels: set[str] = set()
     for ev in fact.evidence:
-        if ev.type != "transcript" or not ev.segments:
-            continue
-        holding = [i for i in ev.segments if ctx.segment(i) and quote_in(ev.quote or "", ctx.segments[i].text)]
-        for i in holding or ev.segments:
-            seg = ctx.segment(i)
-            if seg is not None:
-                labels.add(seg.speaker)
+        segs = _cited_segments(ev, ctx)
+        holding = [seg for seg in segs if quote_in(ev.quote or "", seg.text)]
+        labels |= {seg.speaker for seg in holding or segs}
     return labels
 
 
@@ -131,16 +142,11 @@ def fact_time(fact: Fact, ctx: VisitContext) -> float | None:
     quote plus a tiny offset for the quote's position, so "No, nothing. Well, the balcony kit." keeps its order."""
     times = []
     for ev in fact.evidence:
-        if ev.type == "transcript" and ev.segments:
-            for i in sorted(ev.segments):
-                seg = ctx.segment(i)
-                if seg is None:
-                    continue
-                text, q = norm_text(seg.text), norm_text(ev.quote or "").strip(" .,!?;:\"'")
-                pos = text.find(q) if q else -1
-                if pos >= 0 or i == max(ev.segments):
-                    times.append(seg.time + (max(pos, 0) / max(len(text), 1)) * 1e-3)
-                    break
-        elif ev.type == "voice_note" and ev.time is not None:
-            times.append(ev.time)
+        segs = _cited_segments(ev, ctx)  # voice notes use their own clock; they only order facts of the same note
+        for n, seg in enumerate(segs):
+            text, q = norm_text(seg.text), norm_text(ev.quote or "").strip(" .,!?;:\"'")
+            pos = text.find(q) if q else -1
+            if pos >= 0 or n == len(segs) - 1:
+                times.append(seg.time + (max(pos, 0) / max(len(text), 1)) * 1e-3)
+                break
     return min(times) if times else None

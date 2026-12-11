@@ -1,7 +1,10 @@
-"""What exists in one visit: transcript segments, photo files and (after triage) photo categories.
+"""What exists in one visit: transcript segments, voice-note segments, photo files and (after triage) photo categories.
 
-The Fact Store uses it to check evidence on entry: a segment index or photo file that is not in the visit is
-rejected, and quotes are checked against the cited segment text.
+The Fact Store uses it to check evidence on entry: a segment index, voice note or photo file that is not in the visit
+is rejected, and quotes are checked against the cited segment text.
+
+Voice notes are speech-to-text output in the same format as the meeting transcript ({"segments": [...]}), one per
+audio file. Their segments are addressed by (file, index), so they never collide with transcript indices.
 """
 from __future__ import annotations
 
@@ -28,6 +31,8 @@ class VisitContext:
     """Photo file names in this visit. None means unknown, so photo files are not checked."""
     photo_categories: dict[str, list[str]] | None = None
     """File -> categories from photo triage (B1). None until triage ran; then announced photos are checked."""
+    voice_notes: dict[str, list[Segment]] = field(default_factory=dict)
+    """Audio file name -> its speech-to-text segments (C6). Voice-note evidence is checked against these."""
 
     # ------------------------------------------------------------------ builders
 
@@ -40,10 +45,17 @@ class VisitContext:
         return cls(visit_id=visit_id, segments=segs, photos=set(photos) if photos is not None else None)
 
     @classmethod
-    def from_files(cls, transcript: Path | None, photos: list[Path] | None = None, visit_id: str = "visit") -> VisitContext:
+    def from_files(
+        cls, transcript: Path | None, photos: list[Path] | None = None, visit_id: str = "visit",
+        voice_notes: dict[Path, Path] | None = None,
+    ) -> VisitContext:
+        """`voice_notes` maps each audio file to the JSON file holding its speech-to-text segments."""
         data = json.loads(Path(transcript).read_text(encoding="utf-8")) if transcript else {"segments": []}
         names = [Path(p).name for p in photos] if photos is not None else None
-        return cls.from_transcript_json(data, visit_id=visit_id, photos=names)
+        ctx = cls.from_transcript_json(data, visit_id=visit_id, photos=names)
+        for audio, stt in (voice_notes or {}).items():
+            ctx.add_voice_note(Path(audio).name, json.loads(Path(stt).read_text(encoding="utf-8")))
+        return ctx
 
     @classmethod
     def from_visit_json(cls, path: Path) -> VisitContext:
@@ -51,7 +63,18 @@ class VisitContext:
         visit = json.loads(Path(path).read_text(encoding="utf-8"))
         transcript = REPO_ROOT / visit["transcript"] if visit.get("transcript") else None
         photos = [REPO_ROOT / p for p in visit.get("photos", [])]
-        return cls.from_files(transcript, photos, visit_id=visit.get("visitId", Path(path).parent.name))
+        notes = {REPO_ROOT / n["audio"]: REPO_ROOT / n["transcript"] for n in visit.get("voiceNotes", [])
+                 if isinstance(n, dict) and n.get("audio") and n.get("transcript")}
+        return cls.from_files(transcript, photos, visit_id=visit.get("visitId", Path(path).parent.name), voice_notes=notes)
+
+    def add_voice_note(self, file: str, data: dict) -> None:
+        """Register the speech-to-text segments of one voice note. The speaker of every segment is 'voice:<file>':
+        the consultant records voice notes, so their facts count as the consultant's."""
+        name = Path(file).name
+        self.voice_notes[name] = [
+            Segment(index=i, time=float(s.get("timeSeconds", 0.0)), speaker=voice_label(name), text=s["text"])
+            for i, s in enumerate(data.get("segments", []))
+        ]
 
     # ------------------------------------------------------------------ lookups
 
@@ -69,6 +92,22 @@ class VisitContext:
         segs = [self.segments[i] for i in sorted(indices) if 0 <= i < len(self.segments)]
         return segs[0].speaker if segs else None
 
+    def voice_segment(self, file: str, index: int) -> Segment | None:
+        segs = self.voice_notes.get(Path(file).name, [])
+        return segs[index] if 0 <= index < len(segs) else None
+
+    def voice_text_of(self, file: str, indices: list[int]) -> str:
+        segs = self.voice_notes.get(Path(file).name, [])
+        return " ".join(segs[i].text for i in sorted(set(indices)) if 0 <= i < len(segs))
+
     def has_photo(self, name: str) -> bool:
         """Fail closed: without a photo list no photo can be cited."""
         return self.photos is not None and Path(name).name in self.photos
+
+
+VOICE_PREFIX = "voice:"
+
+
+def voice_label(file: str) -> str:
+    """Speaker label of a voice note's segments. Voice notes are recorded by the consultant."""
+    return VOICE_PREFIX + Path(file).name

@@ -17,6 +17,7 @@ Design and reasons: `docs/FACT_STORE.md`. Code: `backend/src/copilot/fusion/`. C
 4. **Say how you know it**, using `kind`: `observed`, `absent_observed` (looked and it is not there), `measured`, `stated`, `estimated`, `hedged` ("I think", "roughly"), `wish`, `proposal` (the consultant's suggestion, never eligible), `inferred`, `announced` ("I'll take a photo of ..."). Not mentioned or not visible is **not** a fact: write nothing.
 5. **Evidence is required.**
    - Transcript: `segments` (0-based) plus a `quote` copied verbatim from those segments.
+   - Voice note: `file` (the audio), `segments` of its speech-to-text (registered with `ctx.add_voice_note(file, stt_json)`) and a verbatim `quote`. The speaker is the consultant. Voice-note indices never mix with transcript indices.
    - Photo: `file`, plus an optional `region` given as fractions (0..1) and an optional `note`.
    - OCR: type `ocr`, with the same file.
    - User correction: only through `store.record_user_correction(topic, value, author=...)`. It beats everything. Extractors that pass `user` evidence are refused.
@@ -26,7 +27,7 @@ Design and reasons: `docs/FACT_STORE.md`. Code: `backend/src/copilot/fusion/`. C
 7. **Entities**: ids look like `type:name`. If you omit `entity`, it defaults to `<topic entity>:main`.
    - Use other names for a second instance, for example `meter:attic` or `roof:dormer`.
    - Facts about another house, such as the neighbour's or a rented property, need `store.add_entity("heating_system:rented_house", scope="other_property")` before you record them. They are stored but never used.
-8. **Corrections**: put the earlier fact's id in `supersedes`. It must be on the same entity and topic, and said by the same speaker. Across speakers, record both facts and precedence decides. When the same speaker later contradicts themself, the resolver supersedes the earlier statement on its own.
+8. **Corrections**: put the earlier fact's id in `supersedes`. It must be on the same entity and topic, and said by the same speaker. Across speakers, record both facts and precedence decides. When the same speaker later contradicts themself, the resolver supersedes the earlier statement on its own, but only if the later one is at least as strong (a later guess never erases an earlier measurement).
 9. **Speakers**: the Transcript Analyst calls `store.set_speaker("Speaker 4", "media")` before writing facts. If you omit `speakerRole`, it is filled from this map. Facts from the `media` role (testimonial videos and similar) never count.
 10. **No model inside the store.** Resolution, precedence, buckets and verification are code. The only optional model hook is `text_judge`, for `text` topics. Pass it in from `copilot.llm`.
 
@@ -66,7 +67,8 @@ draft = draft_for_item(store, item_map.get(item_id))                            
 
 | Claim | Item status | Meaning |
 |---|---|---|
-| `resolved` | `filled` | Precedence decided. `opposing` lists the losing facts. `cross_source_disagreement=True` means a flag must still be shown |
+| `resolved` | `filled` | Precedence decided. `opposing` lists the losing facts |
+| `resolved` with `cross_source_disagreement=True` | `conflict`, suggested | A different source lost (photo vs talk), or a multi-valued topic's sources share no value. `draft_for_item` preselects the stronger side (`suggested=True`) and lists the other side in `alternatives`. Show both and a flag; a planner edit settles it |
 | `conflict` | `conflict` | Equally strong sources disagree. An open question exists |
 | `needs_human` | `needs_human` | There is only low-quality photo evidence, confidence is below 0.5, photo digits lack two independent readings, or personal data was not stated by the customer side |
 | `unknown` | `missing` | No eligible fact. If a required item needs it, an open question exists |

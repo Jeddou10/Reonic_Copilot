@@ -1217,7 +1217,7 @@
             },
             {
               "id": "fs.chains",
-              "title": "Same-speaker corrections and safe supersedes",
+              "title": "Same-speaker corrections (only by an equal or stronger statement) and safe supersedes",
               "status": "done",
               "task": "C3",
               "files": [
@@ -1260,6 +1260,36 @@
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
               "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.disputes",
+              "title": "Photo-vs-talk disputes become conflict items with the stronger side preselected",
+              "status": "done",
+              "task": "C3",
+              "detail": "draft_for_item sets suggested and alternatives; multi-valued sources with no shared value are flagged; the latest planner edit settles it.",
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "detect": {
+                "grep": "def alternatives_for",
+                "path": "backend/src/copilot/fusion/items.py"
+              }
+            },
+            {
+              "id": "fs.voice",
+              "title": "Voice-note quotes verified against their speech-to-text",
+              "status": "done",
+              "task": "C6",
+              "detail": "VisitContext.add_voice_note; evidence cites file and segments; the speaker is the consultant. Speech-to-text itself is still C6.",
+              "files": [
+                "backend/src/copilot/fusion/context.py",
+                "backend/src/copilot/fusion/verify.py"
+              ],
+              "detect": {
+                "grep": "def add_voice_note",
+                "path": "backend/src/copilot/fusion/context.py"
+              }
             },
             {
               "id": "fs.ocr",
@@ -1389,7 +1419,8 @@
               "task": "C0",
               "tests": [
                 "backend/tests/test_fact_store.py",
-                "backend/tests/test_fact_store_normalize.py"
+                "backend/tests/test_fact_store_normalize.py",
+                "backend/tests/test_fact_store_gaps.py"
               ],
               "detect": {
                 "tests": "backend/tests/test_fact_store*.py",

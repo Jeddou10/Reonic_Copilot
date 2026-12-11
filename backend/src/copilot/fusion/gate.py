@@ -5,6 +5,7 @@ A fact that fails here is not stored; the agent gets the reasons and can retry.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from copilot.fusion.context import VisitContext
@@ -87,8 +88,17 @@ def _check_evidence(fi: FactIn, ctx: VisitContext) -> list[str]:
                 for s in ev.segments or []:
                     if ctx.segment(s) is None:
                         errs.append(f"{where}: segment {s} does not exist in this visit ({len(ctx.segments)} segments)")
-            if ev.type == "voice_note" and not ev.file:
-                errs.append(f"{where}: voice_note evidence needs the file")
+            if ev.type == "voice_note":
+                if not ev.file:
+                    errs.append(f"{where}: voice_note evidence needs the audio file")
+                elif Path(ev.file).name not in ctx.voice_notes:
+                    errs.append(f"{where}: voice note '{ev.file}' is not in this visit")
+                else:
+                    if not ev.segments:
+                        errs.append(f"{where}: voice_note evidence needs segment indices of its speech-to-text")
+                    for s in ev.segments or []:
+                        if ctx.voice_segment(ev.file, s) is None:
+                            errs.append(f"{where}: segment {s} does not exist in voice note '{ev.file}'")
         if ev.type in {"photo", "ocr"}:
             if not ev.file:
                 errs.append(f"{where}: {ev.type} evidence needs the photo file")
