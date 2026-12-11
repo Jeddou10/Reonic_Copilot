@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — LLM wrapper budget: prices in .env, fail closed, per-machine share (A1)
+
+- **Model prices live in `.env` next to the model names; an uncached call without prices is refused.** Without a price the spend is unknown and the guard cannot work. Rejected: a price table in code (model names would be hardcoded, AGENTS.md rule 9).
+- **Each laptop has its own limit (`COPILOT_MACHINE_BUDGET_USD`, default 15).** The cost log is a local file, so a guard can only see local spend; four machines x 15 USD stays inside the 60 USD team limit. Rejected: a shared cost log service (setup time).
+- **Cache key uses the original image hash plus downscale settings**, not the re-encoded bytes, so a Pillow upgrade does not invalidate the cache.
+- Owner: workstream B (built for photo triage), reusable by everyone.
+
 ## 2026-12-11 — Fact Store: disputes are visible conflicts, voice notes are verified (C3 fixes)
 
 - **A claim won by precedence against a different source becomes a `conflict` item with a suggestion.** The kickoff deck shows "Hot water supply: Conflict" as expected output, so a silent "filled" plus a side flag was too easy to miss. The claim stays `resolved` (code and history unchanged); `draft_for_item` maps `crossSourceDisagreement` to `conflict`, preselects the stronger side (`suggested`) and lists the other side in `alternatives` (new optional field in `filled_checklist.schema.json`). Rejected: a new claim status (would ripple through resolver, schema and every consumer for no extra information); keeping `filled` (fails demo step 3).

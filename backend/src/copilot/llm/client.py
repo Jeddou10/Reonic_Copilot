@@ -1,0 +1,136 @@
+"""The only code that talks to OpenAI. Skill: llm-calls.
+
+`LLM.vision_json` sends one downscaled image and a prompt, and returns a Pydantic object (structured output).
+Every call goes: cache -> budget guard -> OpenAI (with retries) -> cost log -> cache.
+"""
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Generic, Literal, TypeVar
+
+from pydantic import BaseModel
+
+from copilot.config import Settings
+from copilot.config import settings as default_settings
+from copilot.llm.cache import DiskCache, request_key
+from copilot.llm.cost import CostLog, estimate_usd
+from copilot.llm.images import DEFAULT_JPEG_QUALITY, DEFAULT_LONG_SIDE, data_url, downscale_jpeg, file_sha256
+from copilot.llm.prompts import Prompt
+
+T = TypeVar("T", bound=BaseModel)
+
+RETRIES = 3
+BACKOFF_S = 2.0
+
+
+class LLMConfigError(RuntimeError):
+    """Missing key, model name or price in .env."""
+
+
+@dataclass
+class LLMResult(Generic[T]):
+    parsed: T
+    cache_hit: bool
+    usd: float
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class LLM:
+    def __init__(self, cfg: Settings | None = None, client: Any = None):
+        self.cfg = cfg or default_settings
+        self._client = client  # injected in tests; created lazily otherwise
+        self.cache = DiskCache(self.cfg.copilot_cache_dir)
+        self.costs = CostLog(self.cfg.copilot_cache_dir / "cost_log.jsonl")
+
+    # ------------------------------------------------------------------ public
+
+    def vision_json(
+        self,
+        *,
+        stage: str,
+        prompt: Prompt,
+        image_path: Path,
+        schema: type[T],
+        detail: Literal["low", "high", "auto"] = "auto",
+        long_side: int = DEFAULT_LONG_SIDE,
+        max_output_tokens: int = 2000,
+        no_cache: bool = False,
+    ) -> LLMResult[T]:
+        model = self.cfg.copilot_vision_model
+        if not model:
+            raise LLMConfigError("COPILOT_VISION_MODEL is empty in .env")
+        image_path = Path(image_path)
+        key = request_key(
+            kind="vision_json", model=model, prompt_name=prompt.name, prompt_version=prompt.version,
+            prompt_text=prompt.text, image_sha256=file_sha256(image_path), long_side=long_side,
+            jpeg_quality=DEFAULT_JPEG_QUALITY, detail=detail, schema=schema.model_json_schema(),
+            temperature=self.cfg.copilot_temperature,
+        )
+        log = {"stage": stage, "model": model, "prompt": f"{prompt.name}@{prompt.version}", "input": image_path.name}
+
+        if not no_cache and (hit := self.cache.get(key)) is not None:
+            self.costs.append({**log, "cacheHit": True, "usd": 0.0, "inputTokens": 0, "outputTokens": 0, "latencyS": 0})
+            return LLMResult(schema.model_validate(hit["parsed"]), True, 0.0, model)
+
+        price_in, price_out = self.cfg.copilot_vision_price_in_per_m, self.cfg.copilot_vision_price_out_per_m
+        if price_in <= 0 or price_out <= 0:
+            raise LLMConfigError("Set COPILOT_VISION_PRICE_IN_PER_M and _OUT_PER_M in .env so the budget guard works")
+        self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd))
+
+        content = [
+            {"type": "input_text", "text": prompt.text},
+            {"type": "input_image", "image_url": data_url(downscale_jpeg(image_path, long_side)), "detail": detail},
+        ]
+        kwargs: dict[str, Any] = {
+            "model": model, "input": [{"role": "user", "content": content}],
+            "text_format": schema, "max_output_tokens": max_output_tokens,
+        }
+        if self.cfg.copilot_temperature is not None:
+            kwargs["temperature"] = self.cfg.copilot_temperature
+
+        t0 = time.perf_counter()
+        resp = self._call_with_retries(kwargs)
+        latency = round(time.perf_counter() - t0, 2)
+
+        parsed = getattr(resp, "output_parsed", None)
+        usage = getattr(resp, "usage", None)
+        tin, tout = int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
+        usd = estimate_usd(tin, tout, price_in, price_out)
+        self.costs.append({**log, "cacheHit": False, "usd": round(usd, 6), "inputTokens": tin, "outputTokens": tout,
+                           "latencyS": latency, "ok": parsed is not None})
+        if parsed is None:
+            raise RuntimeError(f"{stage}: model returned no parseable output for {image_path.name}")
+        self.cache.put(key, {"parsed": json.loads(parsed.model_dump_json()), "model": model,
+                             "inputTokens": tin, "outputTokens": tout})
+        return LLMResult(parsed, False, usd, model, tin, tout)
+
+    # ------------------------------------------------------------------ internals
+
+    @property
+    def client(self) -> Any:
+        if self._client is None:
+            if not self.cfg.openai_api_key:
+                raise LLMConfigError("OPENAI_API_KEY is empty in .env")
+            from openai import OpenAI  # imported here so tests and offline runs never need a key
+
+            self._client = OpenAI(api_key=self.cfg.openai_api_key, max_retries=0)
+        return self._client
+
+    def _call_with_retries(self, kwargs: dict[str, Any]) -> Any:
+        import openai
+
+        transient = (openai.APIConnectionError, openai.APITimeoutError, openai.RateLimitError,
+                     openai.InternalServerError)
+        for attempt in range(RETRIES):
+            try:
+                return self.client.responses.parse(**kwargs)
+            except transient:
+                if attempt == RETRIES - 1:
+                    raise
+                time.sleep(BACKOFF_S * (2 ** attempt))
+        raise AssertionError("unreachable")
