@@ -16,19 +16,21 @@ from typing import Any
 from copilot.config import settings
 from copilot.fusion.gate import entity_type
 from copilot.fusion.models import Claim, ItemTopicLink
+from copilot.fusion.normalize import band_of_key, pick_band
 from copilot.fusion.store import FactStore
 from copilot.fusion.topics import TopicCatalog, default_catalog
 
 ITEM_MAP_PATH = settings.data_catalog / "item_topic_map.json"
 NOT_FROM_FACTS = {"Signature", "Title", "Description", "Image"}  # never answered from claims
 CLAIM_TO_ITEM_STATUS = {"resolved": "filled", "unknown": "missing", "conflict": "conflict", "needs_human": "needs_human"}
+SCOPE_LABELS = {"customer.wants_pv": "PV", "customer.wants_heat_pump": "a heat pump"}
 STATUS_ORDER = ["conflict", "needs_human", "missing", "filled"]  # worst first
 
 
 @dataclass
 class ItemDraft:
     item_id: str
-    status: str  # filled | missing | conflict | needs_human
+    status: str  # filled | missing | conflict | needs_human | not_applicable (suggested: the customer declined the product)
     part_ids: list[str] = field(default_factory=list)
     """Selected options. For a `conflict` with `suggested=True` these are preselected for the planner to confirm."""
     claims: list[Claim] = field(default_factory=list)
@@ -72,14 +74,17 @@ def alternatives_for(store: FactStore, claim: Claim) -> list[dict[str, Any]]:
 
 
 class ItemTopicMap:
-    def __init__(self, links: list[ItemTopicLink]):
+    def __init__(self, links: list[ItemTopicLink], scopes: dict[str, str] | None = None):
         self.links = {link.item_id: link for link in links}
+        self.scopes: dict[str, str] = dict(scopes or {})
+        """Item id -> product topic (e.g. customer.wants_pv) for every item of a PV or heat pump block or segment,
+        including Image items. When the customer declines the product, the item is suggested not applicable."""
 
     @classmethod
     def load(cls, path: Path = ITEM_MAP_PATH, checklist_items: list[dict] | None = None) -> ItemTopicMap:
         """Load the map. Pass the checklist's items to validate it at runtime (raises ValueError on any mismatch)."""
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-        item_map = cls([ItemTopicLink.model_validate(x) for x in data["links"]])
+        item_map = cls([ItemTopicLink.model_validate(x) for x in data["links"]], data.get("scopes"))
         if checklist_items is not None:
             errors = item_map.validate(checklist_items)
             if errors:
@@ -92,15 +97,33 @@ class ItemTopicMap:
     def dump(self) -> list[dict]:
         return [link.dump() for link in self.links.values()]
 
-    def required_topics(self, checklist_items: list[dict]) -> set[str]:
-        """Topics needed by required items: feed into FactStore(required_topics=...) to get gap questions."""
+    def required_topics(self, checklist_items: list[dict], store: FactStore | None = None) -> set[str]:
+        """Topics needed by required items: feed into FactStore(required_topics=...) to get gap questions.
+        With a store, items the customer declined (out of scope) are left out: update the store with
+        `store.set_required_topics(item_map.required_topics(items, store))` once the scope topics are known."""
         by_id = {i["id"]: i for i in checklist_items}
         out: set[str] = set()
         for item_id, link in self.links.items():
             item = by_id.get(item_id)
-            if item and _is_required(item):
+            if item and _is_required(item) and not (store is not None and self.out_of_scope(store, item_id)):
                 out.update(link.topics)
         return out
+
+    def out_of_scope(self, store: FactStore, item_id: str) -> Claim | None:
+        """The claim saying the customer does not want this item's product, or None. Works for every item type."""
+        topic = self.scopes.get(item_id)
+        if topic is None or store.catalog.get(topic) is None:
+            return None
+        claim = store.claim(store.catalog.get(topic).default_entity(), topic)
+        return claim if claim and claim.status == "resolved" and claim.value is False else None
+
+    def draft(self, store: FactStore, item_id: str) -> ItemDraft | None:
+        """Draft for one item, with the product scope applied. None when the item has no link and is in scope."""
+        declined = self.out_of_scope(store, item_id)
+        if declined is not None:
+            return _not_applicable(item_id, declined)
+        link = self.links.get(item_id)
+        return draft_for_item(store, link) if link else None
 
     def validate(self, checklist_items: list[dict], catalog: TopicCatalog | None = None) -> list[str]:
         """Every item id and part id exists in the checklist; every topic and value key exists in the catalog."""
@@ -135,18 +158,32 @@ def _is_required(item: dict) -> bool:
 def _value_key_valid(topic, key: str) -> bool:
     if topic.value_type == "bool":
         return key in {"true", "false"}
-    if topic.buckets and key in topic.buckets:
-        return True
+    if topic.value_type == "number":
+        return band_of_key(key) is not None or key in (topic.special or [])
     return bool(topic.values and key in topic.values)
 
 
-def value_key(topic, value: Any) -> str | None:
-    """Key into a value map: 'true'/'false', a bucket label for numbers, or the enum value."""
+def value_key(topic, value: Any, value_map: dict[str, str] | None = None) -> str | None:
+    """Key into a value map: 'true'/'false', the enum value, or for numbers the range key of the checklist option that
+    holds the value ('5-10'). Ranges come from the map, which reads them from the option texts, so another checklist
+    with other ranges works unchanged."""
     if isinstance(value, bool):
         return "true" if value else "false"
-    if topic is not None and topic.buckets:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)) and value_map is not None:
+        return pick_band(float(value), list(value_map))
+    if isinstance(value, (int, float)) and topic is not None and topic.buckets:
         return topic.bucket_of(value)
-    return None if value is None else str(value)
+    return str(value)
+
+
+def _not_applicable(item_id: str, declined: Claim) -> ItemDraft:
+    what = SCOPE_LABELS.get(declined.topic, declined.topic)
+    return ItemDraft(
+        item_id=item_id, status="not_applicable", claims=[declined], fact_ids=list(declined.fact_ids), suggested=True,
+        note=f"The customer does not want {what} in this project. Suggested not applicable: confirm.",
+    )
 
 
 def select_claims(store: FactStore, link: ItemTopicLink) -> list[Claim]:
@@ -207,7 +244,7 @@ def draft_for_item(store: FactStore, link: ItemTopicLink) -> ItemDraft:
             topic = store.catalog.get(c.topic)
             values = c.value if isinstance(c.value, list) else [c.value]
             for v in values:
-                key = value_key(topic, v)
+                key = value_key(topic, v, link.value_map)
                 part = link.value_map.get(key) if key is not None else None
                 if part and part not in draft.part_ids:
                     draft.part_ids.append(part)

@@ -66,7 +66,7 @@ Originals are about 0.6 to 1.2 MB. Downscale (e.g. long side 1024 to 1536 px, JP
 Full details: `docs/data/PHOTO_CATALOG.md` and `docs/data/TRANSCRIPT_DIGESTS.md`. Two catalog labels were checked by eye and are correct (asbestos roof `j2dsl7`, old cabinet `hsizg1`).
 
 **Photos** (short ids are the random part of the file name):
-- Categories: roof overview 9, open meter cabinet 8, meter reading 4, roof tile close-up 4, heating system 4, heat pump outdoor location 4, heat pump indoor location 3, scaffolding area 3, service connection box 3, solar thermal 2, wall penetration inside 1 and outside 1, hot water heater 1, other 1 (wallbox).
+- Categories: roof overview 9, open meter cabinet 8, meter reading 4, roof tile close-up 4, heating system 4, heat pump outdoor location 4, heat pump indoor location 3, scaffolding area 3, service connection box 3, solar thermal 2, wall penetration inside 1 and outside 1, hot water heater 1, wallbox 1. The category names are fixed in `contracts/photo_categories.json`.
 - Demo-grade red flags: asbestos-suspect corrugated fibre cement roof `j2dsl7`; old meter cabinets `hsizg1`, `1l7ird`, `jjtt1y`; main fuse hidden behind a closed cover `dick59`, `qej4l7`, `rmd9u5`, `z587n9`; narrow passage and outdoor unit under 5 m from neighbour `o3qo1s`; instantaneous heater, no tank `vytndz`; heavy tree shading `2ev91n`.
 - Deliberately bad photos: `fyapcn` (finger, blur, flare), `dojgfx` (glare on meter display), `z587n9` (very dark).
 - **Slots no provided photo can fill:** heating nameplate (none legible), meter 2.8.0, power of attorney, and service connection box with PV sticker visible. Good "missing" cases.

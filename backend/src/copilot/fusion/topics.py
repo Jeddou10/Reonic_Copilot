@@ -12,6 +12,7 @@ from pydantic.alias_generators import to_camel
 from copilot.config import REPO_ROOT
 
 TOPICS_PATH = REPO_ROOT / "contracts" / "topics.json"
+PHOTO_CATEGORIES_PATH = REPO_ROOT / "contracts" / "photo_categories.json"
 OTHER_PREFIX = "other."
 
 
@@ -97,3 +98,10 @@ class TopicCatalog:
 @lru_cache(maxsize=1)
 def default_catalog() -> TopicCatalog:
     return TopicCatalog.load()
+
+
+@lru_cache(maxsize=1)
+def photo_category_keys() -> tuple[str, ...]:
+    """The photo category vocabulary (contracts/photo_categories.json), shared by triage, topics and the catalog."""
+    data = json.loads(PHOTO_CATEGORIES_PATH.read_text(encoding="utf-8"))
+    return tuple(c["key"] for c in data["categories"])

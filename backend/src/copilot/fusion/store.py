@@ -211,6 +211,14 @@ class FactStore:
         name = Path(file).name
         return [f for f in self.facts.values() if any(e.file and Path(e.file).name == name for e in f.evidence)]
 
+    def set_required_topics(self, topics: Iterable[str]) -> None:
+        """Replace the required topics, e.g. after the customer declined PV (`ItemTopicMap.required_topics(items, store)`).
+        Gap questions for topics that are no longer required disappear at the next resolve."""
+        new = set(topics)
+        if new != self.required_topics:
+            self.required_topics = new
+            self._resolved_once = False  # forces a full resolve, which drops stale gap questions
+
     # ------------------------------------------------------------------------------------------- claims
 
     def resolve(self, entity: str | None = None, topic: str | None = None) -> list[Claim]:
@@ -220,6 +228,10 @@ class FactStore:
         else:
             keys = set(self._keys()) | self._required_keys()
             self._claims = {k: c for k, c in self._claims.items() if k in keys}
+            for qid in [qid for qid, q in self.questions.items()
+                        if q.asked_by == "resolver" and q.status == "open" and q.reason == "missing"
+                        and (q.entity, q.topic) not in keys]:
+                del self.questions[qid]  # a gap nobody needs any more (e.g. its item is out of scope)
         for key in sorted(keys):
             self._resolve_key(key)
         self._dirty -= keys

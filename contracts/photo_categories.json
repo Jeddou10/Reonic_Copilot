@@ -1,0 +1,24 @@
+{
+  "version": "0.1.0",
+  "description": "The one vocabulary for what a site-visit photo shows. Photo triage writes these categories (VisitContext.photo_categories), the topic evidence.photo_announced uses them, and data/catalog/photos.json labels with them. A photo can have several categories. Change this file, contracts/topics.json and the catalog together; a test keeps them aligned.",
+  "categories": [
+    { "key": "roof_overview", "description": "Roof surfaces from the ground, a window or a drone" },
+    { "key": "roof_tile_closeup", "description": "Close-up of one roof tile or covering, close enough to tell its type" },
+    { "key": "meter_cabinet_open", "description": "Meter cabinet with the door open" },
+    { "key": "meter_reading", "description": "Electricity meter display or counter, ideally with meter number and OBIS code" },
+    { "key": "service_connection_box", "description": "Service connection box (main fuse), closed or open" },
+    { "key": "heating_system", "description": "The current heating system: boiler, burner, tanks" },
+    { "key": "heating_nameplate", "description": "Nameplate of the current heating system, readable" },
+    { "key": "hot_water_heater", "description": "Hot water tank or instantaneous water heater on its own" },
+    { "key": "hp_indoor_location", "description": "Where the heat pump indoor unit would stand" },
+    { "key": "hp_outdoor_location", "description": "Where the heat pump outdoor unit would stand, with some surroundings" },
+    { "key": "wall_penetration_inside", "description": "Planned core hole, seen from inside" },
+    { "key": "wall_penetration_outside", "description": "Planned core hole, seen from outside" },
+    { "key": "scaffolding_area", "description": "Ground where scaffolding would stand" },
+    { "key": "solar_thermal", "description": "Solar thermal collectors" },
+    { "key": "existing_pv", "description": "Existing PV modules, including balcony kits" },
+    { "key": "wallbox", "description": "Existing wallbox or EV charger" },
+    { "key": "power_of_attorney", "description": "Photo or scan of the signed power of attorney" },
+    { "key": "other", "description": "Anything else; never fills a checklist slot by itself" }
+  ]
+}
