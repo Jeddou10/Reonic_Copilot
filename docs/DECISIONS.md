@@ -2,6 +2,18 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Vision escalation cascade: cheap first, stronger only on doubt, then a human (B2, B3)
+
+- **Decided with the user:** every vision decision runs on a ladder (`copilot.llm.cascade.run_cascade`). The next rung is asked only when a plain-code judge rejects the answer; when no rung is sure, the result is `needs_human`, never a guess.
+  - Triage: luna (low) -> a second luna read (medium, always) -> sol (low) -> sol-max (medium reasoning, 1536 px, detail high) -> human. Escalate when the two luna reads disagree on the category, either is not "high" confidence, they disagree on usability, a retake would be asked that the code gates do not back, or code measures dark while the model says good. Sol is accepted only at "high" confidence. Cheap primaries that sol did not choose stay as secondary categories (slot recall).
+  - Slot double-check: sol (1024 px) -> sol on the full-resolution photo (when a requirement such as readable text is not confirmed: a bigger image before a bigger model) -> sol-max -> human. Unsure candidates now give `needs_human`, not `missing`.
+- **Why not the model's own confidence alone:** on the 48 catalog photos luna said "high" for 44, including 7 of its 9 wrong first choices; a confidence threshold alone fixed 2 of 9. A second cheap read that disagrees is the better signal (simulated on cached runs, then measured).
+- **Measured (48 catalog photos, 2026-12-12, $0.20 per run):** first choice 43/48 (luna alone 39, sol everywhere 45), catalog category among the answers 48/48 (luna 46), unusable recall 1.0 with no false unusable. 9 photos went to sol (5 for category doubt, 3 for quality disagreement, 1 dark); 1 ended `needs_human` (the very dark basement, sol-max still unsure). The 5 remaining first-choice differences are two-subject photos (boiler + free floor, house + scaffolding) with the catalog category among the answers. Cost: $0.20 per 48 photos vs $0.024 luna and $0.62 sol everywhere; about $0.10-0.12 for a 25-photo visit.
+- **Low-quality photos:** a stronger model judges a bad photo better but cannot recover lost detail; the cascade ends in a specific retake request (slot flag `photo-retake-*` with the strong model's reason) instead of a guessed value. A slot whose only matching photo is unusable now asks for a retake, not for a "missing" photo. Image enhancement is not used for reading digits (it can invent strokes).
+- **Rejected:** a confidence threshold alone (catches 2 of 9 errors), sol everywhere (3x the cost for 2 more first choices), a numeric 0-100 confidence (no evidence it is better calibrated than low/medium/high).
+- **Not yet measured:** the slot-check ladder on real photos (the budget cap of this run was reached first); the full-resolution rung on the unreadable nameplate.
+- Owner: workstream B (decided with the user, 2026-12-12).
+
 ## 2026-12-11 — Slot assignment rules (B3)
 
 - **Image part → photo categories is a generated, title-keyed map** (`scripts/build_slot_category_map.py` → `data/catalog/slot_category_map.json`), like the item-topic map: no LLM call, part ids read from the checklist, and a part without a map entry is reported, never guessed. Each entry may carry a `verify` condition (e.g. "the 2.8.0 reading is readable") and a note (e.g. personal data for the power of attorney). Rejected: an LLM mapping slots to categories per checklist (non-deterministic for 18 parts that a table covers).

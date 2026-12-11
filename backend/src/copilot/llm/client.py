@@ -25,6 +25,7 @@ from copilot.llm.tracing import Tracer
 T = TypeVar("T", bound=BaseModel)
 
 RETRIES = 3
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 BACKOFF_S = 2.0
 
 
@@ -68,10 +69,15 @@ class LLM:
         max_output_tokens: int = 2000,
         no_cache: bool = False,
         strong: bool = False,
+        effort: str | None = None,
     ) -> LLMResult[T]:
         """`strong=True` uses COPILOT_VISION_STRONG_* for critical decisions (inspector, missing-photo double-check,
-        retake confirmation); the default model does routine work such as triage. See docs/DECISIONS.md."""
-        model, price_in, price_out, effort, env = self._vision_tier(strong)
+        retake confirmation); the default model does routine work such as triage. See docs/DECISIONS.md.
+        `effort` overrides the tier's reasoning effort for this call (escalation cascade, `copilot.llm.cascade`)."""
+        model, price_in, price_out, tier_effort, env = self._vision_tier(strong)
+        if effort is not None and effort not in REASONING_EFFORTS:
+            raise LLMConfigError(f"unknown reasoning effort {effort!r}; use one of {REASONING_EFFORTS}")
+        effort = effort or tier_effort
         image_path = Path(image_path)
         key = request_key(
             kind="vision_json", model=model, prompt_name=prompt.name, prompt_version=prompt.version,

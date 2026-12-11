@@ -38,6 +38,10 @@ class TriagedBy(ContractModel):
     stage: str = "triage"
     model: str | None = None
     prompt_version: str | None = None
+    escalations: list[str] = Field(default_factory=list)
+    """Why the escalation cascade asked a stronger rung (empty when the cheap model was trusted)."""
+    needs_human: bool = False
+    """True when no rung of the cascade was sure: category and quality are shown, not trusted."""
 
 
 class PhotoQuality(ContractModel):

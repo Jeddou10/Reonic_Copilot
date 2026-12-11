@@ -28,6 +28,10 @@ class Classification:
     error: str | None = None
     meta: dict = field(default_factory=dict)
     """Cost and token info from the model call, for the eval report."""
+    notes: list[str] = field(default_factory=list)
+    """Shown with the photo, e.g. why the cascade escalated to the strong model."""
+    escalations: list[str] = field(default_factory=list)
+    needs_human: bool = False
 
 
 Classifier = Callable[[Path], Classification]
@@ -43,7 +47,7 @@ def analyse(path: Path, classify: Classifier | None = None) -> PhotoAnalysis:
         except Exception as exc:  # noqa: BLE001 - a model failure must degrade, not crash, the visit
             result = Classification(vlm=None, error=f"{type(exc).__name__}: {exc}")
     verdict = merge(metrics, result.vlm)
-    notes = list(verdict.notes)
+    notes = list(verdict.notes) + list(result.notes)
     if result.error:
         notes.append(f"triage model failed: {result.error}"[:300])
     cats = categories_from(result.vlm, FALLBACK)
@@ -53,7 +57,8 @@ def analyse(path: Path, classify: Classifier | None = None) -> PhotoAnalysis:
         quality=PhotoQuality(blur_score=round(metrics.laplacian_var, 1), brightness=round(metrics.brightness_mean, 1),
                              metrics=metrics.as_dict(), issues=verdict.issues, usable=verdict.usable, notes=notes),
         confidence=result.vlm.confidence if result.vlm else "low",
-        triaged_by=TriagedBy(model=result.model, prompt_version=result.prompt_version),
+        triaged_by=TriagedBy(model=result.model, prompt_version=result.prompt_version,
+                             escalations=list(result.escalations), needs_human=result.needs_human),
     )
 
 

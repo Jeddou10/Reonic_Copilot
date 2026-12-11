@@ -59,6 +59,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="PAID: strong-model double-check of empty required slots")
     ap.add_argument("--max-usd", type=float, default=0.30, help="hard cap on NEW spend with --check")
     ap.add_argument("--label", default="")
+    ap.add_argument("--skip-loo", action="store_true", help="skip leave-one-out (saves most of the --check cost)")
     args = ap.parse_args()
 
     tri_path = (args.triage or latest_triage()).resolve()
@@ -81,9 +82,16 @@ def main() -> int:
     full = slotmod.assign(analyses, slots)
     full_score = pairs_score(full, expected)
 
+    # Full visit first (the real use), then leave-one-out: a budget cap then cuts the less important part.
+    if check is not None:
+        slotmod.double_check_missing(full, analyses, photo_dir, check)
+        full_score_checked = pairs_score(full, expected)
+    else:
+        full_score_checked = None
+
     # Leave-one-out: remove the catalog's photos for one required slot at a time.
     loo = []
-    for slot in (s for s in slots if s.required):
+    for slot in (s for s in slots if s.required and not args.skip_loo):
         keep = [a for a in analyses if slot.part_id not in expected.get(a.file, set())]
         if len(keep) == len(analyses):
             continue
@@ -94,13 +102,6 @@ def main() -> int:
         loo.append({"slot": slot.label, "status": r.status,
                     "wronglyFilledWith": [p.file for p in r.placements],
                     "candidatesChecked": r.checked, "notes": r.notes})
-
-    # Full visit with the double-check (only slots that are empty after code assignment).
-    if check is not None:
-        slotmod.double_check_missing(full, analyses, photo_dir, check)
-        full_score_checked = pairs_score(full, expected)
-    else:
-        full_score_checked = None
 
     out = RESULTS / f"{datetime.now():%Y%m%d-%H%M%S}-slots{'-' + args.label if args.label else ''}"
     out.mkdir(parents=True, exist_ok=True)
