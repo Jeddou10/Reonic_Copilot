@@ -495,7 +495,8 @@
             ".claude/skills/session-handoff",
             ".claude/skills/seek-for-best",
             ".claude/skills/fast_check",
-            ".claude/skills/code-chart"
+            ".claude/skills/code-chart",
+            ".claude/skills/check-and-merge"
           ],
           "points": [
             {
@@ -659,6 +660,19 @@
               "updated": "2026-12-11",
               "task": "D6",
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/5"
+            },
+            {
+              "id": "skill.check-and-merge",
+              "title": "/check-and-merge: solve conflicts, test and squash-merge all of my open PRs",
+              "status": "done",
+              "task": "D6",
+              "files": [
+                ".claude/skills/check-and-merge/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/check-and-merge/SKILL.md"
+              },
+              "updated": "2026-12-11"
             }
           ]
         },
