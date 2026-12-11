@@ -2,6 +2,11 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — Merged branches stay on GitHub
+
+- **After a merge only the local branch is deleted; the branch on GitHub stays.** Every merged PR keeps its full commit history on a named branch, so anyone (including the jury) can trace how a change was built, not only the squashed commit on `main`. `/fast_check` merged with `--delete-branch`, which had removed seven merged branches; they were restored from their PR head commits. The repository setting "Automatically delete head branches" is off. Rejected: deleting merged branches to keep the branch list short (traceability matters more during the hackathon).
+- Owner: team.
+
 ## 2026-12-11 — Product scope, any checklist, one photo vocabulary (C3b, review gaps 5-8)
 
 - **A declined product suggests `not_applicable` for its sections.** In transcript 3 the customer postpones PV; without a notion of scope, every PV item would show as `missing` with follow-up questions. New topics `customer.wants_pv` and `customer.wants_heat_pump` take only `wish` and `stated` facts (a consultant's proposal is not the customer's decision). The item map links each item to a product from its block and segment names (code, at runtime). It is a suggestion the planner confirms, because section names are coarse: the meter cabinet and building sections of the PV block count as PV. Rejected: hiding the items (a wrong guess would silently drop required data); asking the model per item (cost, and no better evidence).
