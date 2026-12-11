@@ -147,6 +147,28 @@ def test_downscale_long_side_and_no_upscale(tmp_path, photo):
         assert im.size == (400, 300)
 
 
+def test_strong_tier_uses_its_own_model_price_and_effort(tmp_path, photo):
+    llm, fake = make(tmp_path, copilot_vision_reasoning_effort="low", copilot_vision_strong_model="fake-strong",
+                     copilot_vision_strong_price_in_per_m=5.0, copilot_vision_strong_price_out_per_m=30.0,
+                     copilot_vision_strong_reasoning_effort="medium")
+    cheap = llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    strong = llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer, strong=True)
+    assert [c["model"] for c in fake.calls] == ["fake-vision", "fake-strong"]  # different cache keys
+    assert fake.calls[1]["reasoning"] == {"effort": "medium"}
+    assert strong.usd == pytest.approx((1000 * 5.0 + 100 * 30.0) / 1e6) and strong.usd > cheap.usd
+    assert [r["tier"] for r in llm.costs.records()] == ["default", "strong"]
+
+
+def test_strong_tier_unset_fails_closed(tmp_path, photo):
+    llm, fake = make(tmp_path)
+    with pytest.raises(LLMConfigError, match="COPILOT_VISION_STRONG_MODEL"):
+        llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer, strong=True)
+    llm, fake = make(tmp_path / "b", copilot_vision_strong_model="s")
+    with pytest.raises(LLMConfigError, match="COPILOT_VISION_STRONG_PRICE"):
+        llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer, strong=True)
+    assert fake.calls == []
+
+
 def test_empty_env_values_mean_unset():
     cfg = Settings(_env_file=None, copilot_vision_price_in_per_m="", copilot_temperature="",
                    copilot_vision_reasoning_effort="")

@@ -2,6 +2,52 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — Vision models: cheap model for routine work, strong model for critical decisions (B2, B3, B4)
+
+- **Routine vision work uses `gpt-5.6-luna`, reasoning `low` (`COPILOT_VISION_*`). Critical decisions use `gpt-5.6-sol`, reasoning `low` (`COPILOT_VISION_STRONG_*`, `vision_json(..., strong=True)`).** "Critical" is defined by consequence: anything that becomes a checklist answer, a flag or a follow-up for the planner or the homeowner.
+- **Who uses which model:**
+
+  | Step | Model | Why |
+  |---|---|---|
+  | Photo triage (category + quality of every photo) | luna | Sorting only; the right category is among luna's categories for 46/48 photos |
+  | Slot assignment | code | Rules over **all** triage categories (primary and secondary), never the primary alone |
+  | Missing-photo double-check (a required slot looks empty) | sol | Luna's misses would become false "photo missing" flags; e.g. the only inside-wall-penetration photo was called "outside" by luna |
+  | Inspector / photo facts (tile, cabinet signs, hidden main fuse, nameplate, meter digits) | sol | These become answers; sol caught the hidden main fuse on both covered cabinets and the blurred boiler label, luna rated them "good" |
+  | Second independent reading of digits | luna | Two different models make less correlated errors than the same model twice; cheap |
+  | Confirming "unusable, please retake" | sol | A retake request bothers the homeowner; rare |
+
+- **Evidence (48 catalog photos, prompt v1.0 frozen before the first run, official OpenAI prices 2026-12-11):**
+
+  | Model, reasoning | Category first choice | Among its categories | Cost / 48 photos |
+  |---|---|---|---|
+  | gpt-5.6-sol, low | 45/48 (94%) | 100% | $0.62 |
+  | gpt-5.6-terra, low | 39/48 (81%) | 98% | $0.23 |
+  | gpt-5.6-luna, low | 39/48 (81%) | 96% | $0.024 |
+  | gpt-5.6-luna, medium | 38/48 | 98% | $0.028 |
+  | gpt-5.6-luna, none | 38/48 | 96% | $0.023 |
+  | gpt-5.4-mini, low | 36/48 (75%) | 98% | $0.095 |
+  | gpt-5.4-nano, low | 33/48 (69%) | 75% | $0.025 |
+
+  All models mark the finger/flare photo unusable and no good photo unusable. More reasoning did not help (luna none/low/medium: 38-39). Expected cost per 30-photo visit: about $0.35-0.40, paid once (cached).
+- **Rejected:** sol everywhere (same cost per visit but spent on sorting); luna everywhere (misses hidden main fuse, blurred labels, would create false missing-photo flags); "escalate to sol when luna is unsure" (simulated on cached results: luna is confidently wrong, only 2 photos gained); terra (10x luna's cost, same accuracy); gpt-5.5 / gpt-5.4 (older, same price as sol / terra).
+- **Open:** the inspector and the missing-photo double-check are not measured yet; B3 and B4 each get their own eval like triage. Report: `docs/research/photo-pipeline.md`.
+- Owner: workstream B (decided with the user, 2026-12-11).
+
+## 2026-12-11 — Photo triage design: OpenCV hard gates + one structured vision call per photo (B1, B2)
+
+- **Code decides only the extreme cases; the vision model judges the rest.** Spike on all 48 photos: Laplacian variance < 40 (only the finger/flare photo, 16; next lowest 74), blown-out area > 8 % and mean brightness < 75 are safe gates. A sharp meter-display close-up (76) scores lower than a motion-blurred meter (175), so blur is not a code label.
+- **Any doubt gives `degraded`, never `good`**; no model answer gives at most `degraded`; a model failure degrades the photo instead of failing the visit.
+- **Accuracy is measured as "the catalog category is among the triage categories"**, with first-choice accuracy reported next to it. Many photos honestly show two slot subjects (a boiler and free floor space; a house side and its roof), and the slot assigner uses all categories. The original target of 90 % first-choice was the wrong measure.
+- **Prompt v1.0 is frozen**; the 48 photos are our only labelled set, so later prompt versions are reported as "tuned on the same set" until synthetic test photos exist. No few-shot examples from the 48.
+- **Quality-issue recall is low for every model** (20-50 % for blur, dark, reflection, obstructed, partial view against the catalog's labels, many of which the catalog calls minor). Accepted for triage; critical quality questions go to the strong model in the inspector.
+- **Rejected:** CLIP/SigLIP zero-shot (no evidence on site photos, about 2 GB of PyTorch), pyiqa BRISQUE/NIQE (heavy, measures natural distortions, not fingers or covers), FFT blur (no gain over Laplacian in the spike), skin-colour finger detection (fires on wood and clay tiles).
+- Owner: workstream B.
+
+## 2026-12-11 — One photo category list for triage, slots and the Fact Store (B0)
+
+- **`contracts/photo_categories.json` (17 categories) is the single source of photo category ids.** The announced-photo value `roof` was renamed to `roof_overview` (topics 0.2.0) so the announced-photo check matches triage. An announcement is mapped to a category only when it clearly fits; otherwise it is not recorded. Rejected: keeping `roof` and aliasing it in code (two names for one thing).
+- Owner: workstream B.
+
 ## 2026-12-11 — LLM wrapper budget: prices in .env, fail closed, per-machine share (A1)
 
 - **Model prices live in `.env` next to the model names; an uncached call without prices is refused.** Without a price the spend is unknown and the guard cannot work. Rejected: a price table in code (model names would be hardcoded, AGENTS.md rule 9).

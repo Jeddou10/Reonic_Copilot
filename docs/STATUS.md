@@ -31,12 +31,13 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Blockers and open questions
 
-- Which OpenAI models for vision, text and speech-to-text? Decide by measuring on two test visits; log in DECISIONS.md.
+- Models: **vision decided** (luna for routine work, sol for critical decisions, see DECISIONS.md 2026-12-11). Text and speech-to-text models still open.
 - Confirm the submission deadline and channel with Reonic.
 - Ask Reonic: is there a preferred output format for importing into Reonic? Any real-world flag list they care most about?
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Fri 11 Dec — B2 photo triage with the vision model (`feat/B2-photo-triage`): `triage.run(photos, classify=model_classifier())`; 7 model setups measured on 48 photos ($1.05 total); **decision: gpt-5.6-luna for triage, gpt-5.6-sol (`strong=True`) for inspector and missing-photo double-check.** Set in `.env`: `COPILOT_VISION_*` and the new `COPILOT_VISION_STRONG_*` (see `.env.example`). Eval: `cd backend && uv run python ../eval/triage_eval.py` (cached = free). Report: `docs/research/photo-pipeline.md`. Next: B3 slot assignment using all categories.
 - Fri 11 Dec — B1 photo quality (`feat/B1-photo-quality`, stacked on B0): `copilot.photos.triage.run(photos, run_dir=...)` works **offline now** (code metrics, category `other`, usable `degraded`/`unusable`) so A3 can wire stage 2 into the M1 skeleton; `apply_to_context(ctx, analyses)` fills `photo_categories`. Code gates calibrated on all 48 photos: only `fyapcn` is unusable by code, `z587n9` dark. Next: B2 vision classification.
 - Fri 11 Dec — **Contract change (B0, `feat/B0-photo-taxonomy`):** new `contracts/photo_categories.json` (17 photo categories). `topics.json` 0.2.0: `evidence.photo_announced` value `roof` renamed to `roof_overview` so announced photos match triage categories (transcript extractors: use `roof_overview`). `PhotoSummary` gains `categories` and `quality.usable` (additive). `item_topic_map.json` regenerated.
 - Fri 11 Dec — A1 minimal slice (`feat/A1-llm-min`): `copilot.llm.LLM.vision_json(stage, prompt, image_path, schema)` with structured outputs, disk cache (`.cache/llm/responses`), cost log (`.cache/llm/cost_log.jsonl`), budget guard, downscale to 1024 px, retries. **New .env lines:** `COPILOT_VISION_PRICE_IN_PER_M` / `_OUT_PER_M` (calls refuse to run without prices), `COPILOT_MACHINE_BUDGET_USD=15` (guard sees only this laptop), `COPILOT_TEMPERATURE` (optional). `llm`-marked tests now skip unless `RUN_LLM_TESTS=1`. Next: B1/B2 photo triage (plan in `docs/research/photo-pipeline.md`, coming).

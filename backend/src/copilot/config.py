@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     """Sent only when set: some models reject a temperature parameter."""
     copilot_vision_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
     """Reasoning effort for the vision model, sent only when set (reasoning models only). Chosen by measurement."""
+    # Strong vision model for critical decisions (inspector, missing-photo double-check, retake confirmation).
+    copilot_vision_strong_model: str = ""
+    copilot_vision_strong_price_in_per_m: float = 0.0
+    copilot_vision_strong_price_out_per_m: float = 0.0
+    copilot_vision_strong_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
     copilot_cache_dir: Path = REPO_ROOT / ".cache" / "llm"
 
     @field_validator("copilot_cache_dir")
@@ -39,12 +44,14 @@ class Settings(BaseSettings):
         return v if v.is_absolute() else REPO_ROOT / v
 
     @field_validator("copilot_vision_price_in_per_m", "copilot_vision_price_out_per_m", "copilot_text_price_in_per_m",
-                     "copilot_text_price_out_per_m", mode="before")
+                     "copilot_text_price_out_per_m", "copilot_vision_strong_price_in_per_m",
+                     "copilot_vision_strong_price_out_per_m", mode="before")
     @classmethod
     def _empty_price_is_unset(cls, v):
         return 0.0 if v in ("", None) else v
 
-    @field_validator("copilot_temperature", "copilot_vision_reasoning_effort", mode="before")
+    @field_validator("copilot_temperature", "copilot_vision_reasoning_effort", "copilot_vision_strong_reasoning_effort",
+                     mode="before")
     @classmethod
     def _empty_is_none(cls, v):
         return None if v in ("", None) else v

@@ -64,9 +64,9 @@ Status: **agreed starting point, not implemented yet.** Change it through `docs/
 | # | Stage | Kind | Input | Output | Notes |
 |---|---|---|---|---|---|
 | 1 | Ingest | code | files | `VisitInput` | Accept any number of photos, a transcript JSON in Reonic format, optional audio |
-| 2 | Photo triage | code + VLM | photo | `PhotoAnalysis` | Quality from classic CV (blur via Laplacian variance, brightness, glare) plus model judgement; category and description from a vision model; downscale before sending |
-| 3 | Slot assignment | VLM/LLM + code | `PhotoAnalysis[]`, checklist Image parts | slot -> files | Many-to-many; respects `maxAttachments`; each assignment has a reason |
-| 4 | Photo facts | VLM | photo + category | `Fact[]` | Category-specific prompts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate data, surroundings, obstacles |
+| 2 | Photo triage | code + VLM (default model) | photo | `PhotoAnalysis` | Code hard gates for extreme blur, flare and darkness; category (primary + up to two secondary), description and quality judgement from one structured call with the default (cheap) vision model. `copilot.photos.triage`. Decision 2026-12-11 |
+| 3 | Slot assignment | code + strong VLM double-check | `PhotoAnalysis[]`, checklist Image parts | slot -> files | Many-to-many over **all** triage categories; respects `maxAttachments`; each assignment has a reason; a required slot that looks empty is double-checked with the strong model before it is reported missing |
+| 4 | Photo facts | strong VLM (+ default VLM second read for digits) | photo + category | `Fact[]` | Category-specific prompts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate data, surroundings, obstacles |
 | 5 | Transcript facts | LLM | segments | `Fact[]`, speaker roles | Chunk by time windows with overlap; every fact cites segment indices; keep hedges ("I think") and corrections |
 | 6 | Fusion (Fact Store) | code (+ optional text judge) | facts via `record_fact` | claims, open questions | `copilot.fusion`: write gate, verifier, resolver with precedence and compare methods; later statement beats earlier from the same speaker; photo beats a rough statement but `crossSourceDisagreement` keeps it visible. See `docs/FACT_STORE.md` |
 | 7 | Item answering | LLM | segment items + facts | `ItemAnswer[]` | One call per checklist segment, structured output generated from the item types; must allow `unknown` |

@@ -16,6 +16,9 @@ description: Conventions for every OpenAI call in this repo (vision, text, speec
 8. **Prompts live in files** next to the stage (`prompts/<name>.md`) with a version string included in the cache key. Small, focused prompts per stage; never one giant prompt.
 9. **Temperature low** for extraction; same inputs should give the same outputs.
 10. **No real personal data** in prompts; all our data is fictional.
+11. **Two vision tiers.** `vision_json(...)` uses the default model (`COPILOT_VISION_*`, cheap) for routine work such as triage. `vision_json(..., strong=True)` uses `COPILOT_VISION_STRONG_*` for critical decisions: anything that becomes an answer, a flag or a follow-up (inspector facts, missing-photo double-check, retake confirmation). Why and numbers: `docs/DECISIONS.md` 2026-12-11.
+12. **Reasoning effort** comes from `.env` (`COPILOT_VISION_REASONING_EFFORT`, `..._STRONG_REASONING_EFFORT`); measured: more reasoning did not improve triage.
+13. **Ask before paid runs.** Evals and `RUN_LLM_TESTS=1` cost money when uncached: say what runs and the expected cost first. `eval/triage_eval.py --max-usd` caps a run.
 
 ## Typical call budget per visit (target, measure it)
 One triage call per photo, one fact call per relevant photo, a few transcript window calls, one item-answering call per checklist segment. Report the real numbers in the eval.
