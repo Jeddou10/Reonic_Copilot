@@ -128,18 +128,19 @@ def _set_status(res: SlotResult) -> None:
         res.status = "missing"
         return
     confirmed = any(p.confirmed_by == "strong_check" for p in res.placements)
-    if not confirmed and not any(p.primary for p in res.placements):
+    side_note, verify_note = _SIDE_NOTE, f"To confirm on the photo: {slot.verify}."
+    res.notes = [n for n in res.notes if n not in (side_note, verify_note)]  # recomputed after every change
+    if slot.verify and not confirmed:
         res.status = "needs_human"
-        msg = "Only photos where this is a side subject (secondary category); please confirm."
-        if msg not in res.notes:
-            res.notes.append(msg)
-    elif slot.verify and not confirmed:
+        res.notes.append(verify_note)
+    elif not confirmed and not any(p.primary for p in res.placements):
         res.status = "needs_human"
-        msg = f"To confirm on the photo: {slot.verify}."
-        if msg not in res.notes:
-            res.notes.append(msg)
+        res.notes.append(side_note)
     else:
         res.status = "filled"
+
+
+_SIDE_NOTE = "Only photos where this is a side subject (secondary category); please confirm."
 
 
 # ------------------------------------------------------------------------------------------------ strong-model double-check

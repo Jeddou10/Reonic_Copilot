@@ -172,6 +172,20 @@ def test_double_check_unconfirmed_requirement_stays_needs_human(tmp_path):
     assert results[0].status == "needs_human" and results[0].placements[0].confirmed_by == "triage"
 
 
+def test_status_notes_are_recomputed_after_the_double_check(tmp_path):
+    # Confirmed side-subject slot: the "please confirm" note must not survive.
+    s = slot(("hp_indoor_location",))
+    photos = [photo("room.jpg", ["heating_system", "hp_indoor_location"])]
+    results = S.assign(photos, [s])
+    S.double_check_missing(results, photos, tmp_path, FakeChecker(yes={"room.jpg"}))
+    assert results[0].status == "filled" and not any("side subject" in n for n in results[0].notes)
+
+    # Unmet requirement: the note names the requirement, not "side subject".
+    s = slot(("heating_nameplate",), verify="the nameplate text is readable", title="Nameplate")
+    results = S.assign([photo("heat.jpg", ["heating_system", "heating_nameplate"])], [s])
+    assert results[0].notes == ["To confirm on the photo: the nameplate text is readable."]
+
+
 # ------------------------------------------------------------------ output
 
 def test_image_answers_and_flags_match_the_contract():

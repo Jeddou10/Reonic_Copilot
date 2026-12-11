@@ -1149,10 +1149,10 @@
             {
               "id": "slots.doublecheck",
               "title": "Strong-model double-check before a required slot is reported missing",
-              "status": "doing",
+              "status": "done",
               "task": "B3",
-              "detail": "Code done and unit-tested with a fake checker: up to 4 candidates per empty required slot (same category family, other, low confidence, shared words) and pruning of secondary-only slots, via vision_json(strong=True). Real sol run on the catalog not yet done (paid, needs OK).",
-              "updated": "2026-12-11",
+              "detail": "Up to 4 code-chosen candidates per empty required slot, and pruning of secondary-only slots, via vision_json(strong=True). Measured on 48 catalog photos ($0.21): finds the inside wall penetration luna sorted as outside; 12/12 required slots not missing; known error: a PV roof confirmed as solar thermal.",
+              "updated": "2026-12-12",
               "files": [
                 "backend/src/copilot/photos/slots.py",
                 "backend/src/copilot/photos/prompts/slot_check.md"

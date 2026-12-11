@@ -120,6 +120,15 @@ def main() -> int:
     for s in full_score["perSlot"]:
         lines.append(f"| {s['slot']} | {'y' if s['required'] else ''} | {s['status']} | {s['got']} | {s['expected']} "
                      f"| {s['tp']} | {', '.join(f[23:29] for f in s['extra'])} | {', '.join(f[23:29] for f in s['missed'])} |")
+    if full_score_checked is not None:
+        fc = full_score_checked
+        lines += ["", "## After the strong-model double-check", "",
+                  (f"Pairs: precision {fc['pairs']['precision']}, recall {fc['pairs']['recall']}; "
+                   f"required slots filled: {fc['requiredFilled']}/{fc['requiredSlots']}; cost ${metrics['costUsd']}"), ""]
+        for r in (r for r in full if r.checked):
+            lines.append(f"- {r.slot.label}: {r.status}")
+            lines += [f"  - {p.file[23:29]} ({p.confirmed_by}): {p.reason}" for p in r.placements]
+            lines += [f"  - note: {n}" for n in r.notes]
     lines += ["", (f"Leave-one-out (catalog photos removed): wrongly filled {metrics['leaveOneOutFalseFill']}/{len(loo)}, "
              f"needs_human {metrics['leaveOneOutNeedsHuman']}/{len(loo)}"), ""]
     for x in loo:
