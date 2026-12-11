@@ -55,6 +55,7 @@ git push                                   # after a rebase only: git push --for
 ## Merge
 
 - A human teammate reviews and **squash-merges**. Agents never merge or approve their own PR.
+- Exception: a human types `/fast_check`. The agent then checks every component edge and flow and squash-merges the PR itself only if there is no conflict with `main`, no blocker and tests pass (`.claude/skills/fast_check/SKILL.md`).
 - Under time pressure, reviews should take minutes, not hours: keep PRs small and say exactly how to test.
 - After merge:
 
