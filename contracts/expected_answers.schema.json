@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reonic-copilot.local/contracts/expected_answers.schema.json",
+  "title": "ExpectedAnswers",
+  "description": "Answer key for one test visit in data/testcases/<id>/expected.json. Only list items you are sure about; unlisted items are not scored.",
+  "type": "object",
+  "required": ["visitId", "items"],
+  "properties": {
+    "visitId": { "type": "string" },
+    "description": { "type": "string" },
+    "items": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": { "enum": ["filled", "missing", "conflict", "needs_human", "not_applicable"] },
+          "partIds": { "type": "array", "items": { "type": "string" } },
+          "textContains": { "type": "array", "items": { "type": "string" }, "description": "Freetext must contain each string, case-insensitive" },
+          "slots": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } },
+          "why": { "type": "string" }
+        }
+      }
+    },
+    "flags": {
+      "type": "array",
+      "description": "Flags that must be raised; matched by keywords",
+      "items": {
+        "type": "object",
+        "required": ["keywords"],
+        "properties": {
+          "keywords": { "type": "array", "items": { "type": "string" } },
+          "level": { "enum": ["high", "medium", "low"] },
+          "itemIds": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "mustNotFill": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Item ids that must stay unfilled (traps: invention bait, signatures, personal data)"
+    }
+  }
+}

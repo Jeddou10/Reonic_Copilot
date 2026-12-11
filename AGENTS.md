@@ -1,0 +1,120 @@
+# AGENTS.md — Reonic Site Visit Copilot
+
+This file is the entry point for every AI coding agent (Codex, Claude Code, Cursor, others) and for every human on the team.
+Read it fully before touching anything. It is short on purpose; the details live in `docs/`.
+
+## 1. Mission in two sentences
+
+We build a copilot for solar, battery and heat pump installers. It takes the **unsorted photos** and the **conversation transcript or voice note** from a home visit, fills out the installer's **Reonic checklist**, shows **evidence for every answer**, and **flags** what is missing, contradictory or easy to overlook.
+
+Event: CSEE x OpenAI Hackathon, Munich, 11 to 13 December 2026. Team of 4. Goal: win the Reonic track, get noticed, build something genuinely good.
+
+## 2. Read before you work
+
+1. `docs/STATUS.md` — what is happening right now, who owns what, what is broken. **Always read first.**
+2. `docs/CHALLENGE.md` — the full problem, judging criteria, demo story, deliverables, deadlines.
+3. `docs/ARCHITECTURE.md` — the pipeline we agreed on and the module boundaries.
+4. `docs/OUTPUT_CONTRACT.md` — the JSON every stage produces and the final output format.
+5. The skill that matches your task, listed in section 8.
+
+Organizer originals are in `docs/reference/` (CONTEXT.md, brief, one-pager, kickoff deck). When our docs and the originals disagree, the originals win; note the conflict in `docs/STATUS.md`.
+
+## 3. Non-negotiable rules
+
+These come straight from the judging criteria. Breaking one loses points in front of the jury.
+
+1. **Flag, never invent.** If the evidence does not support an answer, the item stays empty with status `missing` or `needs_human`. A wrong confident answer is worse than an empty one.
+2. **Evidence for every filled answer.** Each value points to a photo file or to transcript segment indices. Transcript quotes must be **verbatim** and are verified by code, not trusted from the model.
+3. **Show conflicts, don't resolve them silently.** When the homeowner says one thing and a photo shows another, status is `conflict` with both pieces of evidence. A photo usually beats a spoken guess, but say so.
+4. **Signatures stay empty. Always.** Never fill a `Signature` item.
+5. **Personal data is never guessed.** Date of birth, IBAN, power of attorney and similar fields are only filled from an explicit source, otherwise `needs_human`.
+6. **A pipeline, not one giant prompt.** Separate stages for photo triage, slot assignment, fact extraction, cross-checking and grounding. Each stage has typed input and output and can be tested on its own.
+7. **Work for any checklist built from the same blocks.** Never hardcode item ids, option texts or answers from the example checklist or the three example transcripts in pipeline logic. Read them from the checklist JSON at runtime. Hardcoding to pass a demo is forbidden.
+8. **All LLM calls go through `backend/src/copilot/llm/`.** That wrapper owns structured outputs, the disk cache, retries, token and cost logging, and the budget guard. Model names come from `.env`, never from code.
+9. **Budget.** The team has 75 USD of OpenAI credit. Cache everything, downscale images before sending, run the full evaluation only when needed. Check spend with the cost log.
+10. **Data hygiene.** Never commit `data/raw/` or `.env`. Use only fictional data. Public images may only be used if their license allows it, and must be listed in the README.
+11. **Every team member must be able to explain every line.** Prefer simple, readable code over clever code.
+
+## 4. Repository map
+
+```
+AGENTS.md                  you are here (CLAUDE.md imports it)
+README.md                  human quick start, later the submission README
+docs/
+  STATUS.md                live board: current state, owners, blockers, handoff notes
+  TASKS.md                 work breakdown by workstream with status
+  CHALLENGE.md             full problem statement, judging, demo, deliverables, timeline
+  ARCHITECTURE.md          pipeline stages and module boundaries
+  OUTPUT_CONTRACT.md       data shapes between stages and the final output
+  DATA.md                  what data we have, its quirks and traps
+  DOMAIN.md                solar / heat pump / meter cabinet knowledge for the pipeline
+  EVALUATION.md            how we test: synthetic visits, perturbations, metrics
+  DEMO_AND_SUBMISSION.md   5-minute demo script and submission checklist
+  DECISIONS.md             decision log, one entry per decision
+  data/                    generated and reviewed views of the data (checklist map, photo catalog, transcript digests)
+  reference/               organizer originals, do not edit
+contracts/                 JSON Schemas shared by backend, frontend and eval
+data/
+  raw/                     organizer data, gitignored, created by scripts/setup_data.py
+  catalog/                 derived metadata: photos.json, checklist_items.json
+  testcases/               our hand-built test visits with expected answers
+  generated/               synthetic photos, transcripts, voice notes (media gitignored)
+backend/                   Python pipeline + FastAPI service (see backend/AGENTS.md)
+frontend/                  React + TypeScript UI (see frontend/AGENTS.md)
+eval/                      evaluation runner, metrics, reports (see eval/AGENTS.md)
+scripts/                   setup and maintenance scripts
+.claude/skills/            task playbooks, readable by any agent as plain Markdown
+.claude/agents/            reviewer subagents for Claude Code
+```
+
+## 5. The pipeline at a glance
+
+`ingest -> photo triage (quality + category) -> slot assignment -> photo facts | transcript facts -> fusion & cross-check -> grounding verifier -> checklist assembly (conditions, required) -> flags -> UI with evidence -> user correction -> incremental recompute`
+
+Details, owners and interfaces: `docs/ARCHITECTURE.md`.
+
+## 6. Commands
+
+```bash
+# one-time setup
+cp .env.example .env                                 # then add OPENAI_API_KEY and model names
+uv run python scripts/setup_data.py                  # unpack organizer zips into data/raw/
+uv run python scripts/check_setup.py                 # verify the machine is ready
+cd backend && uv sync                                # Python dependencies
+
+# daily
+cd backend && uv run pytest                          # unit tests, no network, no LLM calls
+uv run python scripts/build_checklist_map.py         # regenerate docs/data/CHECKLIST_MAP.md
+# eval and app commands are added to this list as soon as they exist
+```
+
+## 7. How we work together
+
+- **Start of a session:** read `docs/STATUS.md`, pick or confirm your task in `docs/TASKS.md`.
+- **Small steps.** Keep each change runnable. Do not break `main`; if you must, say so in STATUS.md.
+- **Contracts first.** If you change a data shape, update `contracts/` and `docs/OUTPUT_CONTRACT.md` in the same change and tell the others in STATUS.md.
+- **Decisions get logged.** Anything a teammate could disagree with goes in `docs/DECISIONS.md` with the alternatives you rejected.
+- **End of a session:** follow `.claude/skills/session-handoff/SKILL.md`: update STATUS.md and TASKS.md so the next agent knows exactly where things stand.
+- **Tests before claims.** Do not mark a task done until its tests or its eval numbers back it up.
+- **Commits:** small, descriptive, English. Never commit secrets or raw data. Do not push or force-push without a human asking.
+
+## 8. Skills (task playbooks)
+
+Read the matching file before starting that kind of work. They live in `.claude/skills/<name>/SKILL.md`.
+
+| Skill | Use when |
+|---|---|
+| `reonic-domain` | You need to understand a checklist question, a photo, or what a planner cares about |
+| `checklist-schema` | You parse, fill, validate or render a checklist, or handle conditions and required fields |
+| `evidence-grounding` | You produce or verify evidence, quotes, conflicts, confidence or flags |
+| `llm-calls` | You add or change any OpenAI call: vision, text, speech-to-text, structured outputs |
+| `build-test-case` | You create a synthetic site visit with known expected answers |
+| `run-eval` | You measure quality, compare runs, or report numbers |
+| `demo-prep` | You work on the demo flow, the video, the deck or the README for submission |
+| `session-handoff` | You finish a work session or hand work to someone else |
+
+## 9. Deadlines
+
+- Organizer deck: **submission Saturday 12 December 2026, 23:59** (demo video, code, deck). CONTEXT.md says Sunday; plan for **Saturday 23:59** until an organizer confirms otherwise.
+- Track winner picked Sunday 13 December with the jury; finalist pitches Sunday afternoon.
+- Internal: feature freeze Saturday 20:00, then only fixes, eval numbers, video and deck.

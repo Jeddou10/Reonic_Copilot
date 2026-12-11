@@ -1,0 +1,13 @@
+{
+  "visitId": "c-000-template",
+  "kind": "composed",
+  "heldOut": false,
+  "description": "What this visit tests, in one or two sentences.",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/raw/transcripts/transcript-1.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_j2dsl7j2dsl7j2ds.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "For perturbed visits: exactly which segments were changed or removed, and how."
+}

@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reonic-copilot.local/contracts/filled_checklist.schema.json",
+  "title": "FilledChecklist",
+  "description": "Final output of the Site Visit Copilot. v0. Keep in sync with docs/OUTPUT_CONTRACT.md.",
+  "type": "object",
+  "required": ["visitId", "checklistType", "pipelineVersion", "items", "flags"],
+  "properties": {
+    "visitId": { "type": "string" },
+    "checklistType": { "type": "string" },
+    "pipelineVersion": { "type": "string" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "items": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/ItemAnswer" }
+    },
+    "flags": { "type": "array", "items": { "$ref": "#/$defs/Flag" } },
+    "followUps": { "type": "array", "items": { "$ref": "#/$defs/FollowUp" } },
+    "photos": { "type": "array", "items": { "$ref": "#/$defs/PhotoSummary" } },
+    "stats": {
+      "type": "object",
+      "properties": {
+        "costUsd": { "type": "number" },
+        "durationS": { "type": "number" },
+        "llmCalls": { "type": "integer" }
+      }
+    }
+  },
+  "$defs": {
+    "Status": { "enum": ["filled", "missing", "conflict", "needs_human", "not_applicable"] },
+    "ItemAnswer": {
+      "type": "object",
+      "required": ["itemId", "type", "status", "value", "evidence"],
+      "properties": {
+        "itemId": { "type": "string" },
+        "type": { "enum": ["Radio", "Checkbox", "Freetext", "Image", "Signature"] },
+        "status": { "$ref": "#/$defs/Status" },
+        "value": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["partIds", "labels"],
+              "properties": {
+                "partIds": { "type": "array", "items": { "type": "string" } },
+                "labels": { "type": "array", "items": { "type": "string" } }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["text"],
+              "properties": { "text": { "type": "string" } },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["slots"],
+              "properties": {
+                "slots": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "confidence": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/Evidence" } },
+        "note": { "type": ["string", "null"] },
+        "history": {
+          "type": "array",
+          "description": "Earlier values, e.g. before a user correction or a self-correction in the transcript",
+          "items": { "type": "object" }
+        }
+      }
+    },
+    "Evidence": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["photo", "transcript", "voice_note", "email", "user"] },
+        "file": { "type": "string" },
+        "region": {
+          "type": "object",
+          "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } }
+        },
+        "segments": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "time": { "type": "number" },
+        "quote": { "type": "string" },
+        "author": { "type": "string" },
+        "at": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    },
+    "Flag": {
+      "type": "object",
+      "required": ["id", "level", "category", "text"],
+      "properties": {
+        "id": { "type": "string" },
+        "level": { "enum": ["high", "medium", "low"] },
+        "category": { "enum": ["missing", "conflict", "overlooked", "quality", "safety"] },
+        "text": { "type": "string" },
+        "itemIds": { "type": "array", "items": { "type": "string" } },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/Evidence" } },
+        "suggestedAction": { "type": "string" }
+      }
+    },
+    "FollowUp": {
+      "type": "object",
+      "required": ["question", "audience"],
+      "properties": {
+        "itemIds": { "type": "array", "items": { "type": "string" } },
+        "audience": { "enum": ["homeowner", "consultant", "planner"] },
+        "question": { "type": "string" }
+      }
+    },
+    "PhotoSummary": {
+      "type": "object",
+      "required": ["file"],
+      "properties": {
+        "file": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "quality": {
+          "type": "object",
+          "properties": {
+            "blurScore": { "type": "number" },
+            "brightness": { "type": "number" },
+            "issues": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "slots": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

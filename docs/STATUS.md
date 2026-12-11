@@ -1,0 +1,40 @@
+# STATUS — the team's shared memory
+
+**Every agent and every teammate reads this first and updates it last** (see `.claude/skills/session-handoff/SKILL.md`).
+Keep it short. Replace stale lines instead of appending forever. Times are Munich time.
+
+## Now
+
+- Phase: **setup done, build not started** (Fri 11 Dec, evening).
+- Next milestone: **M1 walking skeleton** — one test visit goes through every stage end to end, even with naive stages.
+- Submission: **Sat 12 Dec 23:59** per kickoff deck (CONTEXT.md says Sunday). **Confirm with Reonic on site, then fix this line.**
+
+## Milestones
+
+| Id | Target time | Definition of done | State |
+|---|---|---|---|
+| M0 | Fri 19:00 | Repo, docs, data catalogs, skills ready | done |
+| M1 | Fri 23:59 | Walking skeleton end to end on one composed test visit; UI shows the checklist | todo |
+| M2 | Sat 12:00 | Minimum requirements: filled checklist, evidence, flags, refine loop | todo |
+| M3 | Sat 18:00 | Eval numbers on all test visits; photo quality check; voice note | todo |
+| Freeze | Sat 20:00 | Feature freeze: only fixes, numbers, video, deck | todo |
+| Submit | Sat 23:59 | Video, repo with README, deck submitted | todo |
+
+## Owners (fill in names)
+
+| Workstream | Owner | Scope |
+|---|---|---|
+| A. Core platform | _name_ | LLM wrapper, checklist engine, pipeline orchestration, grounding verifier, API, eval runner |
+| B. Photos | _name_ | Quality metrics, classification, slot assignment, photo facts |
+| C. Conversation | _name_ | Speaker roles, transcript facts, fusion and conflicts, flags, voice notes |
+| D. Product | _name_ | Frontend, refine loop UX, test visits, demo video and deck |
+
+## Blockers and open questions
+
+- Which OpenAI models for vision, text and speech-to-text? Decide by measuring on two test visits; log in DECISIONS.md.
+- Confirm the submission deadline and channel with Reonic.
+- Ask Reonic: is there a preferred output format for importing into Reonic? Any real-world flag list they care most about?
+
+## Handoff log (newest first, keep at most 10 lines)
+
+- Fri 11 Dec 19:00 — Setup complete: docs, catalogs (photos, transcripts, checklist map), skills, contracts, backend skeleton. Catalog labels are AI-made; two spot-checked OK.

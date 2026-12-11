@@ -1,0 +1,111 @@
+# Architecture (proposed, v0)
+
+Status: **agreed starting point, not implemented yet.** Change it through `docs/DECISIONS.md`.
+
+## Principles
+
+1. **Stages with typed contracts.** Every stage reads and writes the shapes in `docs/OUTPUT_CONTRACT.md`. Each stage is testable alone, with cached LLM calls.
+2. **Facts in the middle.** Photos and the transcript are first turned into neutral *facts* with evidence. Only then are facts mapped onto checklist items. This keeps the pipeline independent of one checklist: a new checklist only changes the last mapping step.
+3. **Checklist-driven, not hardcoded.** Item ids, titles, option texts and image slots are read from the checklist JSON at runtime and given to the model as context.
+4. **Deterministic code wherever possible.** Quote verification, quality metrics, conditions, required-field logic, status rules and the dependency graph are plain code. LLMs do perception and language understanding only.
+5. **Everything is explainable.** Every value carries evidence; every flag points to items and evidence.
+
+## Stage diagram
+
+```text
+             ┌──────────────┐
+ photos ───▶ │ 1 ingest     │ ◀── transcript JSON / voice note audio / checklist JSON / emails (stretch)
+             └──────┬───────┘
+                    │ VisitInput
+      ┌─────────────┴──────────────┐
+      ▼                            ▼
+┌────────────────┐         ┌──────────────────┐
+│ 2 photo triage │         │ 5 transcript     │
+│  quality (CV)  │         │  speaker roles   │
+│  category (VLM)│         │  fact extraction │
+└──────┬─────────┘         │  (per topic,     │
+       ▼                   │   with segments) │
+┌────────────────┐         └────────┬─────────┘
+│ 3 slot assign  │                  │ Fact[] (transcript)
+└──────┬─────────┘                  │
+       ▼                            │
+┌────────────────┐                  │
+│ 4 photo facts  │ Fact[] (photo)   │
+│  per category  │──────────┐       │
+└────────────────┘          ▼       ▼
+                     ┌─────────────────────┐
+                     │ 6 fusion &          │  latest statement wins within a source,
+                     │   cross-check       │  photo vs. speech -> conflict, both kept
+                     └─────────┬───────────┘
+                               ▼
+                     ┌─────────────────────┐
+                     │ 7 item answering    │  per segment: checklist items + relevant facts
+                     │   (checklist-driven)│  -> ItemAnswer with evidence or "unknown"
+                     └─────────┬───────────┘
+                               ▼
+                     ┌─────────────────────┐
+                     │ 8 grounding verifier│  code: quotes verbatim, files exist, option ids valid,
+                     │   + status rules    │  no evidence -> missing; signatures empty
+                     └─────────┬───────────┘
+                               ▼
+                     ┌─────────────────────┐
+                     │ 9 checklist assembly│  conditions (show/hide), required tasks,
+                     │   + flags           │  domain flag rules, follow-up questions
+                     └─────────┬───────────┘
+                               ▼ FilledChecklist
+                     ┌─────────────────────┐
+                     │ 10 UI + refine loop │  user edits / adds photo -> recompute only
+                     │                     │  affected stages and items
+                     └─────────────────────┘
+```
+
+## Stages
+
+| # | Stage | Kind | Input | Output | Notes |
+|---|---|---|---|---|---|
+| 1 | Ingest | code | files | `VisitInput` | Accept any number of photos, a transcript JSON in Reonic format, optional audio |
+| 2 | Photo triage | code + VLM | photo | `PhotoAnalysis` | Quality from classic CV (blur via Laplacian variance, brightness, glare) plus model judgement; category and description from a vision model; downscale before sending |
+| 3 | Slot assignment | VLM/LLM + code | `PhotoAnalysis[]`, checklist Image parts | slot -> files | Many-to-many; respects `maxAttachments`; each assignment has a reason |
+| 4 | Photo facts | VLM | photo + category | `Fact[]` | Category-specific prompts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate data, surroundings, obstacles |
+| 5 | Transcript facts | LLM | segments | `Fact[]`, speaker roles | Chunk by time windows with overlap; every fact cites segment indices; keep hedges ("I think") and corrections |
+| 6 | Fusion | code + LLM | all facts | fused facts, conflicts | Rules: later statement beats earlier from same speaker; photo beats rough statement but conflict is still shown |
+| 7 | Item answering | LLM | segment items + facts | `ItemAnswer[]` | One call per checklist segment, structured output generated from the item types; must allow `unknown` |
+| 8 | Grounding verifier | code | answers + sources | answers with final status | Rejects unverifiable quotes, invalid option ids, missing evidence; enforces signature and personal-data rules |
+| 9 | Assembly + flags | code (+ LLM wording) | answers | `FilledChecklist` | Applies `conditionalAction`; required-but-empty -> `missing`; flag rules from `backend/src/copilot/flags/rules` |
+| 10 | Refine | code | user edit | updated `FilledChecklist` | Edits are evidence of type `user` with top priority; dependency graph from conditions and fact usage |
+
+## Module layout (backend)
+
+```text
+backend/src/copilot/
+  config.py          settings from .env
+  llm/               the only place that talks to OpenAI: structured outputs, cache, cost log, budget guard
+  ingest/            loading visits from folders or uploads
+  checklist/         parse checklist, item index, conditions, required logic, output assembly
+  photos/            quality metrics, classification, slot assignment, photo facts
+  transcript/        speaker roles, fact extraction, speech-to-text for voice notes
+  fusion/            merge facts, detect conflicts
+  grounding/         verify evidence, apply status rules
+  flags/             domain flag rules and follow-up question generation
+  refine/            user corrections, dependency graph, incremental recompute
+  api/               FastAPI app used by the frontend
+  pipeline.py        orchestrates the stages, saves every intermediate result per run
+```
+
+Every pipeline run writes its intermediate outputs to `out/runs/<visit>/<timestamp>/` so we can inspect and replay any stage.
+
+## Frontend (planned)
+
+Three panes for the consultant and planner:
+1. **Checklist** with status chips (filled, missing, conflict, needs human) and confidence.
+2. **Evidence** for the selected item: the photo with its slot, or the transcript snippet with timestamp, highlighted.
+3. **Flags and follow-ups**: what the planner must know and what to ask the homeowner.
+
+Editing a field or dropping in a photo triggers the refine endpoint and visibly updates the affected items.
+
+## Open questions (decide early, log in DECISIONS.md)
+
+- Exact model choice per stage and image resolution; measure cost per visit.
+- Do we call the vision model once per photo with all questions, or per category? Start with one triage call plus one category-specific fact call.
+- How to present confidence: numbers or three levels?
+- Voice note path: speech-to-text into the same transcript format, so the rest of the pipeline is unchanged.

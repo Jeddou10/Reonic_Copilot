@@ -1,0 +1,41 @@
+# --- secrets
+.env
+.env.*
+!.env.example
+
+# --- provided hackathon data: not redistributed, recreate with scripts/setup_data.py
+data/raw/
+# generated test-case media can get large; commit only the small spec files
+data/generated/**/*.jpg
+data/generated/**/*.jpeg
+data/generated/**/*.png
+data/generated/**/*.mp3
+data/generated/**/*.wav
+
+# --- caches and outputs
+.cache/
+eval/results/*
+!eval/results/.gitkeep
+out/
+
+# --- python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# --- node
+node_modules/
+dist/
+.vite/
+
+# --- os / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.claude/settings.local.json

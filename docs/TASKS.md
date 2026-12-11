@@ -1,0 +1,50 @@
+# Tasks
+
+Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before starting. Keep tasks small enough to finish in 1 to 2 hours.
+
+## A. Core platform
+
+| Id | Task | Status |
+|---|---|---|
+| A1 | `llm/` wrapper: structured outputs with Pydantic, disk cache keyed by request hash, retries, token and cost log, budget guard, image downscaling helper | todo |
+| A2 | `checklist/`: load checklist JSON into typed models, item index by id, visibility from `conditionalAction`, required-task logic, empty `FilledChecklist` skeleton | todo |
+| A3 | `pipeline.py`: run stages in order, save every intermediate output under `out/runs/` | todo |
+| A4 | `grounding/`: verbatim quote check (normalized whitespace and case), file existence, option id validity, status rules, signature and personal-data rules | todo |
+| A5 | `api/`: FastAPI endpoints: create visit, upload photos/transcript/audio, run, get result, patch item, add photo | todo |
+| A6 | `eval/`: runner over `data/testcases/`, metrics from `docs/EVALUATION.md`, markdown report | todo |
+
+## B. Photos
+
+| Id | Task | Status |
+|---|---|---|
+| B1 | Quality metrics in code: blur (Laplacian variance), brightness, glare; calibrate thresholds on the catalog's bad photos | todo |
+| B2 | Classification prompt: category, description, readable values, quality judgement; compare against `data/catalog/photos.json` | todo |
+| B3 | Slot assignment from checklist Image parts (titles and descriptions read at runtime), many-to-many, with reasons | todo |
+| B4 | Category-specific photo facts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate, surroundings, obstacles | todo |
+
+## C. Conversation
+
+| Id | Task | Status |
+|---|---|---|
+| C1 | Speaker role inference (consultant, homeowner, other people, media) with evidence | todo |
+| C2 | Transcript fact extraction in overlapping time windows; every fact cites segment indices; keep hedges and corrections | todo |
+| C3 | Fusion: latest statement wins within a source, earlier kept in history; photo vs. speech conflicts | todo |
+| C4 | Item answering per checklist segment with structured outputs generated from item types; explicit unknown | todo |
+| C5 | Flag rules and follow-up questions (see `docs/DOMAIN.md` flag table) | todo |
+| C6 | Voice note: speech-to-text into the transcript format (stretch) | todo |
+
+## D. Product
+
+| Id | Task | Status |
+|---|---|---|
+| D1 | Scaffold frontend (Vite + React + TypeScript), import types from `checklist.types.ts` and the output contract | todo |
+| D2 | Checklist view with status chips, evidence pane (photo and transcript highlight), flags panel | todo |
+| D3 | Refine UX: edit a field, add a photo, see updates and history | todo |
+| D4 | Build test visits: 3 composed, 3 perturbed, 2 synthetic, 1 adversarial, 1 other-checklist (see `build-test-case` skill) | todo |
+| D5 | Demo video, pitch deck, final README | todo |
+
+## Ideas parking lot (only after M2)
+
+- Ask the homeowner: generate a WhatsApp-style message listing missing photos and answers.
+- Live "on-site mode": while the consultant is still at the house, show which required photos are missing.
+- Emails as an extra source.

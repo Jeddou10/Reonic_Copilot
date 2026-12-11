@@ -1,0 +1,19 @@
+{
+  "visitId": "c-000-template",
+  "description": "Only list items you are certain about. Unlisted items are not scored.",
+  "items": {
+    "d9a11fbf-48f0-41ce-a06a-4ff3ad12a64b": {
+      "status": "filled",
+      "partIds": ["ffd2bb0f-a95b-4646-9773-2b72075e369d"],
+      "why": "Tile type: corrugated fibre cement sheets in the photo -> Other"
+    },
+    "e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    }
+  },
+  "flags": [
+    { "keywords": ["asbestos"], "level": "high", "itemIds": ["d9a11fbf-48f0-41ce-a06a-4ff3ad12a64b"] }
+  ],
+  "mustNotFill": ["e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd"]
+}

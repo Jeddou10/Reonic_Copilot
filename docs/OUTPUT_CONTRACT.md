@@ -1,0 +1,85 @@
+# Output contract (v0)
+
+The machine-readable version is `contracts/filled_checklist.schema.json`. Backend, frontend and eval all depend on it.
+**Change both files in the same commit and announce it in `docs/STATUS.md`.**
+
+## Final output: `FilledChecklist`
+
+```json
+{
+  "visitId": "tc-001",
+  "checklistType": "h360Offer",
+  "pipelineVersion": "0.1.0",
+  "generatedAt": "2026-12-12T10:00:00Z",
+  "items": {
+    "<item id>": {
+      "itemId": "d9a11fbf-48f0-41ce-a06a-4ff3ad12a64b",
+      "type": "Radio",
+      "status": "filled",
+      "value": { "partIds": ["60547455-9b00-432e-81f4-38548958e783"], "labels": ["Frankfurt pan tile"] },
+      "confidence": 0.9,
+      "evidence": [
+        { "type": "photo", "file": "Gemini_Generated_Image_xxx.jpeg", "note": "Close-up of tile, double wave profile" },
+        { "type": "transcript", "segments": [112], "time": 812.4, "quote": "the tiles are the usual Frankfurt ones" }
+      ],
+      "note": null,
+      "history": []
+    }
+  },
+  "flags": [
+    {
+      "id": "flag-1",
+      "level": "high",
+      "category": "overlooked",
+      "text": "Old meter cabinet with screw-in fuses: replacement likely needed.",
+      "itemIds": ["9e18fc3f-02f8-4064-bc94-9179ee9393de"],
+      "evidence": [{ "type": "photo", "file": "Gemini_Generated_Image_yyy.jpeg" }],
+      "suggestedAction": "Plan a meter cabinet replacement in the offer; confirm with an electrician."
+    }
+  ],
+  "followUps": [
+    { "itemIds": ["2dd18f63-5bfd-474b-81d0-f7a8f4ebc287"], "audience": "homeowner", "question": "Could you send a photo of the closed service connection box with the sticker visible?" }
+  ],
+  "photos": [ { "file": "...", "category": "roof_tile_closeup", "quality": { "issues": [] }, "slots": ["a21f5534-..."] } ],
+  "stats": { "costUsd": 0.42, "durationS": 61.0, "llmCalls": 23 }
+}
+```
+
+## Value shape per item type
+
+| Item type | `value` |
+|---|---|
+| `Radio` | `{ "partIds": [one id], "labels": [text] }` |
+| `Checkbox` | `{ "partIds": [ids], "labels": [texts] }` |
+| `Freetext` | `{ "text": "short answer, Markdown allowed" }` |
+| `Image` | `{ "slots": { "<part id>": ["file", ...] } }` |
+| `Signature` | always `null`, status `needs_human` |
+| `Title`, `Description`, `PlannedLayout`, `Datasheets`, `ComponentList`, `CircuitPlan` | not included |
+
+## Status rules
+
+| Status | When |
+|---|---|
+| `filled` | Value present, evidence verified, no unresolved disagreement |
+| `missing` | No evidence found; for required items this also creates a follow-up |
+| `conflict` | Sources disagree; evidence from both sides is listed; `note` explains |
+| `needs_human` | Can't be decided from data by design: signatures, personal data, hidden details (e.g. fuse behind a cover), low-quality evidence |
+| `not_applicable` | Hidden by a `conditionalAction`, or marked not applicable by the user |
+
+## Evidence
+
+| `type` | Fields |
+|---|---|
+| `photo` | `file`, optional `region` `{x,y,w,h}` in 0..1, `note` |
+| `transcript` | `segments` (0-based indices), `time` (seconds of the first segment), `quote` (verbatim substring, verified by code) |
+| `voice_note` | `file`, `time`, `quote` |
+| `email` | `file`, `quote` |
+| `user` | `author`, `at`, `note` — a manual correction, highest priority |
+
+## Intermediate shapes
+
+- `PhotoAnalysis`: `file`, `category`, `description`, `quality {blurScore, brightness, issues[]}`, `readableValues {}`, `observations[]`.
+- `Fact`: `id`, `topic` (e.g. `roof.tile_type`, `hot_water.supply`), `value`, `statement`, `source` (`photo`/`transcript`/...), `speakerRole`, `hedged` (bool), `evidence[]`, `confidence`, `supersededBy`.
+- `ItemAnswer`: one entry of `items` above.
+
+Topic names for facts are listed and extended in `backend/src/copilot/fusion/TOPICS.md` once fusion starts; keep them generic (not tied to item ids).
