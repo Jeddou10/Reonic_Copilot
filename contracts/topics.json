@@ -126,6 +126,38 @@
       "personalData": false
     },
     {
+      "key": "customer.wants_pv",
+      "entity": "customer",
+      "valueType": "bool",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "eligibleKinds": [
+        "wish",
+        "stated"
+      ],
+      "cardinality": "single",
+      "notes": "Whether the customer wants PV in this project. False when they decline or postpone it ('first the heating, the PV maybe next year'): the checklist parts for it are then suggested not applicable. Never from the consultant's proposal.",
+      "personalData": false
+    },
+    {
+      "key": "customer.wants_heat_pump",
+      "entity": "customer",
+      "valueType": "bool",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "eligibleKinds": [
+        "wish",
+        "stated"
+      ],
+      "cardinality": "single",
+      "notes": "Whether the customer wants a heat pump in this project. False when they decline or postpone it ('first the heating, the PV maybe next year'): the checklist parts for it are then suggested not applicable. Never from the consultant's proposal.",
+      "personalData": false
+    },
+    {
       "key": "customer.wallbox_wish",
       "entity": "customer",
       "valueType": "bool",
@@ -1243,14 +1275,19 @@
         "service_connection_box",
         "heating_system",
         "heating_nameplate",
+        "hot_water_heater",
         "hp_indoor_location",
         "hp_outdoor_location",
         "wall_penetration_inside",
         "wall_penetration_outside",
         "scaffolding_area",
-        "solar_thermal"
+        "solar_thermal",
+        "existing_pv",
+        "wallbox",
+        "power_of_attorney",
+        "document"
       ],
-      "notes": "The consultant says a photo is being taken. No matching photo means a specific missing-photo flag. Values are photo category ids (contracts/photo_categories.json). Map an announcement to the closest value only when it clearly fits (a terrace shown as a heat pump spot -> hp_outdoor_location); otherwise do not record it, because no missing-photo check is possible.",
+      "notes": "The consultant says a photo is being taken. Values are the photo category ids of contracts/photo_categories.json (all but other). No photo of that category means a specific missing-photo flag. Map an announcement to the closest value only when it clearly fits (a terrace shown as a heat pump spot -> hp_outdoor_location); otherwise do not record it, because no missing-photo check is possible.",
       "personalData": false
     }
   ]

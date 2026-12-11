@@ -54,7 +54,7 @@ File names are shortened: drop the `Gemini_Generated_Image_` prefix and the `.jp
 | a7y88la7y88la7y8 | meter_reading | Ferraris meter close-up: 27519.4 kWh, 5(60)A | Meter 1.8.0 (PV), Meter 1.8.0 (HP) | blur | Old Ferraris meter with screw fuses |
 | dojgfxdojgfxdojg | meter_reading | eBZ electronic meter, display unreadable due to glare | Meter 1.8.0 (PV), Meter 1.8.0 (HP) | reflection, obstructed | Meter reading not legible (glare) |
 | r6syotr6syotr6sy | meter_reading | Electronic meter LCD: 1.8.0 = 48312.7 kWh (clean) | Meter 1.8.0 (PV), Meter 1.8.0 (HP) | none | none |
-| lqvh9llqvh9llqvh | other | Garage with installed EV wallbox and car | none | none | none |
+| lqvh9llqvh9llqvh | wallbox | Garage with installed EV wallbox and car | none | none | none |
 | 1q04fs1q04fs1q04 | roof_overview | House with 8 PV-looking modules on concrete-tile roof, chimney | Roof to cover, Roof not to cover | none | Existing PV array on roof (reduces free area; check meter/registration); Chimney on roof |
 | 2ev91n2ev91n2ev9 | roof_overview | House front, roof heavily shaded/obstructed by large tree, dormer | Roof not to cover, Scaffolding | obstructed, partial_view | Heavy shading from large tree; Dormer on roof; Roof largely hidden by tree |
 | 6rqpx36rqpx36rqp | roof_overview | Street view, dark tiled roof, chimney, 2 skylights | Roof to cover, Roof not to cover, Scaffolding | none | Chimney on roof; Two roof windows (skylights) |

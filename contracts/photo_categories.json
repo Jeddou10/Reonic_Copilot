@@ -1,6 +1,6 @@
 {
-  "version": "0.1.0",
-  "description": "What a site-visit photo shows. Photo triage picks one primary and up to two secondary categories per photo. Descriptions are shown to the vision model, so keep them generic (never about one example photo). Every value of the topic evidence.photo_announced must be a category here.",
+  "version": "0.2.0",
+  "description": "The one vocabulary for what a site-visit photo shows. Photo triage picks one primary and up to two secondary categories per photo (VisitContext.photo_categories); the topic evidence.photo_announced uses every category but other; data/catalog/photos.json labels with them. Descriptions are shown to the vision model, so keep them generic (never about one example photo). Change this file, contracts/topics.json and the catalog together; tests keep them aligned.",
   "categories": [
     {
       "id": "roof_overview",
@@ -81,6 +81,16 @@
       "id": "wallbox",
       "title": "Wallbox or EV charger",
       "description": "An electric vehicle charging station (wallbox), installed or its planned place."
+    },
+    {
+      "id": "existing_pv",
+      "title": "Existing PV system",
+      "description": "Existing photovoltaic modules on a roof, facade or balcony (including balcony kits), seen from outside, as the main subject."
+    },
+    {
+      "id": "power_of_attorney",
+      "title": "Power of attorney",
+      "description": "A photo or scan of the signed power of attorney form."
     },
     {
       "id": "other",

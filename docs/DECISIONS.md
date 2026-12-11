@@ -48,6 +48,35 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **`contracts/photo_categories.json` (17 categories) is the single source of photo category ids.** The announced-photo value `roof` was renamed to `roof_overview` (topics 0.2.0) so the announced-photo check matches triage. An announcement is mapped to a category only when it clearly fits; otherwise it is not recorded. Rejected: keeping `roof` and aliasing it in code (two names for one thing).
 - Owner: workstream B.
 
+## 2026-12-11 — Langfuse tracing of pipeline model calls (A1)
+
+- **Every model call made through `copilot.llm` becomes a Langfuse generation, and the trace includes the downscaled photo.** It is the same Langfuse project as the Claude Code plugin, so agent sessions and pipeline runs can be read side by side when debugging and shown in the demo. The cost on each trace is our own estimate, so it matches the cost log.
+- **Optional and fail-safe.** Tracing is off while `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` are empty, and `COPILOT_TRACING=0` turns it off even when they are set. Any SDK or network error is logged once and the run continues.
+- **The tracing calls live in the wrapper**, so no stage has to know about tracing. A stage only wraps a visit in `llm.tracer.run(...)` to group its calls. Rejected: the `langfuse.openai` drop-in client, because it never sees cache hits, our stage and prompt names, or our cost estimate. Rejected for now: OpenTelemetry instrumentation of the OpenAI Agents SDK, because we have no agents yet; add it when the first agent loop lands.
+- Owner: workstream A.
+## 2026-12-11 — Merged branches stay on GitHub
+
+- **After a merge only the local branch is deleted; the branch on GitHub stays.** Every merged PR keeps its full commit history on a named branch, so anyone (including the jury) can trace how a change was built, not only the squashed commit on `main`. `/fast_check` merged with `--delete-branch`, which had removed seven merged branches; they were restored from their PR head commits. The repository setting "Automatically delete head branches" is off. Rejected: deleting merged branches to keep the branch list short (traceability matters more during the hackathon).
+- Owner: team.
+
+## 2026-12-11 — `/check-and-merge`: batch-merge my open PRs
+
+- **A human can type `/check-and-merge` to have an agent take all of their open PRs in order (stacked PRs after their base), solve conflicts with `main`, run the tests and squash-merge each one.** Several sessions open PRs in parallel; merging them one by one by hand was slow and conflicts piled up in the shared boards.
+- **Conflicts are solved by merging `main` into the PR branch, never by rebasing**, so pushes are fast-forwards and no session's branch is ever force-pushed. The squash-merge hides the merge commits.
+- **All work happens in a separate worktree**, because other sessions share the working folder and switch branches (a commit once landed on another session's branch that way).
+- Shared logs keep both sides; the project map merges by point id; generated files are regenerated; code conflicts are solved only when both behaviours can be kept, otherwise the PR is skipped with a comment.
+- Rejected: GitHub auto-merge (does not solve conflicts or run our tests; we have no CI), rebasing PR branches (needs force-push on branches other sessions may hold).
+- Owner: team.
+
+## 2026-12-11 — Product scope, any checklist, one photo vocabulary (C3b, review gaps 5-8)
+
+- **A declined product suggests `not_applicable` for its sections.** In transcript 3 the customer postpones PV; without a notion of scope, every PV item would show as `missing` with follow-up questions. New topics `customer.wants_pv` and `customer.wants_heat_pump` take only `wish` and `stated` facts (a consultant's proposal is not the customer's decision). The item map links each item to a product from its block and segment names (code, at runtime). It is a suggestion the planner confirms, because section names are coarse: the meter cabinet and building sections of the PV block count as PV. Rejected: hiding the items (a wrong guess would silently drop required data); asking the model per item (cost, and no better evidence).
+- **The item-topic map is built by code for any checklist.** Title hints (`data/catalog/item_topic_hints.json`, the former hand list) are matched by normalized title; option value maps are read from the option texts (Yes/Ja, No/Nein, ranges like `< 3 m` or `more than 8 m`, enum words), so a number lands in the checklist's own ranges instead of ranges copied into `topics.json`. Items without a hint go to an optional proposer whose topics and value map are validated in code and dropped when wrong. Short titles must match exactly ("Meter type" never borrows "Meter number"). Rejected: a model-only mapping (unverifiable at demo time); keeping ids or option texts in pipeline logic (breaks the "any checklist" requirement). The model proposer is not wired yet: `copilot.llm` (A1) has only `vision_json` so far and needs a text JSON call.
+- **`contracts/photo_categories.json` is the only photo category vocabulary**, shared by triage, `evidence.photo_announced` and the catalog; `ctx.set_photo_categories` rejects other names. The fact store used `roof`, the catalog `roof_overview`, so announced-photo checks could never match.
+- **Talk facts from a speaker with no role yet do not count** (fail closed). Before, an unmapped speaker counted as a present person, so a TV testimonial could answer items until someone mapped it.
+- **Architecture stage 7 corrected**: choice items are drafted from claims in code; the LLM writes Freetext wording and handles items without topics.
+- Owner: team (C3).
+
 ## 2026-12-11 — LLM wrapper budget: prices in .env, fail closed, per-machine share (A1)
 
 - **Model prices live in `.env` next to the model names; an uncached call without prices is refused.** Without a price the spend is unknown and the guard cannot work. Rejected: a price table in code (model names would be hardcoded, AGENTS.md rule 9).
