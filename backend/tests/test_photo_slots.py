@@ -1,0 +1,210 @@
+"""Slot assignment (B3): category map, assignment rules, strong-model double-check (fake), contract output."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+from copilot.config import REPO_ROOT, settings
+from copilot.photos import slots as S
+from copilot.photos.models import PhotoAnalysis, PhotoQuality
+from copilot.photos.taxonomy import category_ids
+
+ITEMS = json.loads((settings.data_catalog / "checklist_items.json").read_text(encoding="utf-8"))
+SLOT_MAP = json.loads((settings.data_catalog / "slot_category_map.json").read_text(encoding="utf-8"))
+SCHEMA = json.loads((REPO_ROOT / "contracts" / "filled_checklist.schema.json").read_text(encoding="utf-8"))
+
+
+def photo(file, cats, usable="good", confidence="high", description="", issues=()):
+    return PhotoAnalysis(file=file, sha256="0" * 64, category=cats[0], categories=list(cats), description=description,
+                         quality=PhotoQuality(blur_score=200, brightness=120, usable=usable, issues=list(issues)),
+                         confidence=confidence)
+
+
+def slot(cats=("wall_penetration_inside",), required=True, max_att=10, verify=None, title="Wall penetration, inside"):
+    return S.Slot(part_id="p-" + cats[0], item_id="i-" + cats[0], path="9.9", item_title=title,
+                  item_description="Where the pipes go through the wall", part_title=title, part_description="",
+                  categories=tuple(cats), required=required, max_attachments=max_att, verify=verify)
+
+
+# ------------------------------------------------------------------ map
+
+def test_slot_map_covers_every_image_part_with_known_categories():
+    parts = {p["id"] for i in ITEMS if i["type"] == "Image" for p in i["parts"]}
+    links = SLOT_MAP["links"]
+    assert {link["partId"] for link in links} == parts
+    known = set(category_ids())
+    for link in links:
+        assert link["categories"] and set(link["categories"]) <= known, link
+
+
+def test_load_slots_reads_required_and_limits_from_the_checklist():
+    slots, warnings = S.load_slots(ITEMS)
+    assert not warnings
+    assert len(slots) == len(SLOT_MAP["links"])
+    part = next(p for i in ITEMS if i["type"] == "Image" for p in i["parts"])
+    s = next(s for s in slots if s.part_id == part["id"])
+    assert s.required == bool(part["required"]) and s.max_attachments == part["maxAttachments"]
+
+
+def test_unknown_part_is_reported_not_guessed():
+    item = {"id": "x", "type": "Image", "title": "New photo", "parts": [{"id": "new-part", "title": "New", "required": True}]}
+    slots, warnings = S.load_slots([item])
+    assert slots == [] and "no category map entry" in warnings[0]
+
+
+# ------------------------------------------------------------------ assignment
+
+def test_secondary_category_counts_and_primary_ranks_first():
+    s = slot(("hp_outdoor_location",), title="HP outdoor")
+    photos = [photo("a.jpg", ["scaffolding_area", "hp_outdoor_location"]), photo("b.jpg", ["hp_outdoor_location"])]
+    [r] = S.assign(photos, [s])
+    assert [p.file for p in r.placements] == ["b.jpg", "a.jpg"]
+    assert r.placements[0].primary and not r.placements[1].primary
+    assert r.status == "filled"
+
+
+def test_unusable_never_assigned_degraded_assigned_and_ranked_after_good():
+    s = slot(("roof_overview",), title="Roof")
+    photos = [photo("bad.jpg", ["roof_overview"], usable="unusable"),
+              photo("dim.jpg", ["roof_overview"], usable="degraded", issues=["dark"]),
+              photo("ok.jpg", ["roof_overview"], confidence="medium")]
+    [r] = S.assign(photos, [s])
+    assert [p.file for p in r.placements] == ["ok.jpg", "dim.jpg"]
+    assert "degraded" in r.placements[1].reason and "dark" in r.placements[1].reason
+
+
+def test_cap_at_max_attachments_with_note():
+    s = slot(("roof_overview",), max_att=2, title="Roof")
+    [r] = S.assign([photo(f"{n}.jpg", ["roof_overview"]) for n in range(4)], [s])
+    assert len(r.placements) == 2 and "2 more" in r.notes[0]
+
+
+def test_secondary_only_is_needs_human_and_verify_is_needs_human():
+    [r] = S.assign([photo("a.jpg", ["scaffolding_area", "hp_outdoor_location"])], [slot(("hp_outdoor_location",))])
+    assert r.status == "needs_human" and "side subject" in r.notes[0]
+    [r] = S.assign([photo("m.jpg", ["meter_reading"])], [slot(("meter_reading",), verify="the 2.8.0 reading is readable")])
+    assert r.status == "needs_human" and "2.8.0" in r.notes[0]
+
+
+def test_empty_slot_is_missing():
+    [r] = S.assign([photo("a.jpg", ["roof_overview"])], [slot()])
+    assert r.status == "missing" and r.placements == []
+
+
+# ------------------------------------------------------------------ double-check
+
+class FakeChecker:
+    def __init__(self, yes=(), unsure=(), fail=()):
+        self.yes, self.unsure, self.fail, self.calls = set(yes), set(unsure), set(fail), []
+
+    def __call__(self, s, path: Path):
+        self.calls.append(path.name)
+        if path.name in self.fail:
+            raise RuntimeError("boom")
+        ans = "yes" if path.name in self.yes else "unsure" if path.name in self.unsure else "no"
+        return S.SlotCheckVLM(shows_subject=ans, meets_requirement="not_applicable", reason=f"saw {path.name}")
+
+
+def test_candidates_prefer_same_family_and_skip_unusable():
+    s = slot()
+    photos = [photo("roof.jpg", ["roof_overview"]),
+              photo("outside.jpg", ["wall_penetration_outside"]),
+              photo("blurry.jpg", ["wall_penetration_outside"], usable="unusable"),
+              photo("misc.jpg", ["other"], confidence="low")]
+    names = [a.file for a in S.candidates_for(s, photos)]
+    assert names[0] == "outside.jpg" and "misc.jpg" in names
+    assert "blurry.jpg" not in names and "roof.jpg" not in names
+
+
+def test_double_check_fills_missing_slot_when_strong_model_confirms(tmp_path):
+    s = slot()
+    photos = [photo("outside.jpg", ["wall_penetration_outside"]), photo("misc.jpg", ["other"])]
+    results = S.assign(photos, [s])
+    check = FakeChecker(yes={"outside.jpg"})
+    S.double_check_missing(results, photos, tmp_path, check)
+    [r] = results
+    assert r.status == "filled" and r.checked
+    assert r.placements[0].confirmed_by == "strong_check" and "triage said" in r.placements[0].reason
+    assert set(check.calls) == {"outside.jpg", "misc.jpg"}
+
+
+def test_double_check_keeps_missing_when_rejected_or_failing(tmp_path):
+    s = slot()
+    photos = [photo("outside.jpg", ["wall_penetration_outside"]), photo("misc.jpg", ["other"])]
+    results = S.assign(photos, [s])
+    S.double_check_missing(results, photos, tmp_path, FakeChecker(fail={"outside.jpg"}))
+    [r] = results
+    assert r.status == "missing" and any("failed" in n for n in r.notes)
+    flags, followups = S.flags_and_followups(results)
+    assert "double-checked" in flags[0]["text"] and followups[0]["audience"] == "consultant"
+
+
+def test_double_check_skips_optional_and_primary_filled_slots(tmp_path):
+    photos = [photo("outside.jpg", ["wall_penetration_outside"])]
+    results = S.assign(photos, [slot(required=False), slot(("wall_penetration_outside",))])
+    check = FakeChecker(yes={"outside.jpg"})
+    S.double_check_missing(results, photos, tmp_path, check)
+    assert check.calls == [] and results[0].status == "missing"
+
+
+def test_double_check_prunes_rejected_secondary_photos(tmp_path):
+    s = slot(("hp_outdoor_location",))
+    photos = [photo("yes.jpg", ["scaffolding_area", "hp_outdoor_location"]),
+              photo("no.jpg", ["roof_overview", "hp_outdoor_location"])]
+    results = S.assign(photos, [s])
+    S.double_check_missing(results, photos, tmp_path, FakeChecker(yes={"yes.jpg"}))
+    [r] = results
+    assert [p.file for p in r.placements] == ["yes.jpg"] and r.status == "filled"
+
+
+def test_double_check_unconfirmed_requirement_stays_needs_human(tmp_path):
+    s = slot(("heating_nameplate",), verify="the nameplate text is readable", title="Nameplate")
+
+    def check(_s, path):
+        return S.SlotCheckVLM(shows_subject="yes", meets_requirement="no", reason="nameplate too blurry")
+
+    photos = [photo("heat.jpg", ["heating_system"])]
+    results = S.assign(photos, [s])
+    S.double_check_missing(results, photos, tmp_path, check)
+    assert results[0].status == "needs_human" and results[0].placements[0].confirmed_by == "triage"
+
+
+# ------------------------------------------------------------------ output
+
+def test_image_answers_and_flags_match_the_contract():
+    slots, _ = S.load_slots(ITEMS)
+    photos = [photo("roof.jpg", ["roof_overview", "scaffolding_area"]),
+              photo("dim.jpg", ["meter_cabinet_open"], usable="degraded", issues=["dark"]),
+              photo("meter.jpg", ["meter_reading"])]
+    results = S.assign(photos, slots)
+    answers = S.image_answers(results, ITEMS)
+    flags, followups = S.flags_and_followups(results)
+    defs = SCHEMA["$defs"]
+
+    def validate(obj, name):
+        jsonschema.validate(obj, {"$defs": defs, "$ref": f"#/$defs/{name}"})
+
+    for a in answers:
+        validate(a, "ItemAnswer")
+        if a["status"] != "missing":
+            assert a["evidence"], a
+        else:
+            assert a["confidence"] is None
+    for f in flags:
+        validate(f, "Flag")
+    for q in followups:
+        validate(q, "FollowUp")
+    assert any(f["category"] == "quality" for f in flags)
+    assert {"roof.jpg", "dim.jpg", "meter.jpg"} <= set(S.slots_by_file(results))
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_item_status_missing_only_when_required_part_empty(missing):
+    slots, _ = S.load_slots(ITEMS)
+    roof_parts = [s for s in slots if "roof_overview" in s.categories]
+    photos = [] if missing else [photo("roof.jpg", ["roof_overview"])]
+    answers = S.image_answers(S.assign(photos, roof_parts), ITEMS)
+    assert answers[0]["status"] == ("missing" if missing else "filled")

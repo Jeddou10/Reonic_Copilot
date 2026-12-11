@@ -2,6 +2,16 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — Slot assignment rules (B3)
+
+- **Image part → photo categories is a generated, title-keyed map** (`scripts/build_slot_category_map.py` → `data/catalog/slot_category_map.json`), like the item-topic map: no LLM call, part ids read from the checklist, and a part without a map entry is reported, never guessed. Each entry may carry a `verify` condition (e.g. "the 2.8.0 reading is readable") and a note (e.g. personal data for the power of attorney). Rejected: an LLM mapping slots to categories per checklist (non-deterministic for 18 parts that a table covers).
+- **Assignment is code over all triage categories.** Primary matches rank first, then good before degraded, then confidence; capped at `maxAttachments`. Unusable photos are never assigned; degraded ones are assigned with the issue in the reason and a quality flag when a slot has only degraded photos.
+- **Status rules (flag, don't invent):** a slot filled only by secondary-category matches is `needs_human`, and so is a slot with a `verify` condition (until the inspector or the strong check confirms it). Only a primary match without a `verify` condition, or a strong-model confirmation, gives `filled`.
+- **Strong-model double-check (sol, `strong=True`, prompt `slot_check.md`) runs only for required slots that are empty or hold only secondary matches.** Secondary-only slots: the placed photos are checked; rejected ones are removed. Empty slots: up to 4 candidates, chosen by code (same category family, e.g. `wall_penetration_outside` for `wall_penetration_inside`; `other`; low confidence; words shared with the slot text). A failed call leaves the slot as it was, never filled.
+- **Evidence (cached luna triage, 48 catalog photos, free):** photo→slot pair recall 0.91 with all categories vs 0.74 with the primary only (12 correct pairs gained, 31 extra pairs); precision 0.59 against the catalog's single "best slot" per photo, which undercounts photos that honestly fit two slots (e.g. the roof "to cover" and "not to cover" parts get the same roof photos, because photos cannot tell the planner's intent). Required slots filled: 10/12; the two empty ones are the boiler nameplate (no nameplate photo in the catalog) and the inside wall penetration (luna called its only photo "outside"), exactly the double-check case. Leave-one-out (remove a slot's catalog photos): 4/11 slots still `filled` by other photos (both roof parts, heating system, outside wall penetration), 4/11 `needs_human`, 3/11 `missing`.
+- **Open:** the sol double-check is unit-tested with a fake checker but not yet measured on real photos (paid run, needs OK).
+- Owner: workstream B.
+
 ## 2026-12-11 — Vision models: cheap model for routine work, strong model for critical decisions (B2, B3, B4)
 
 - **Routine vision work uses `gpt-5.6-luna`, reasoning `low` (`COPILOT_VISION_*`). Critical decisions use `gpt-5.6-sol`, reasoning `low` (`COPILOT_VISION_STRONG_*`, `vision_json(..., strong=True)`).** "Critical" is defined by consequence: anything that becomes a checklist answer, a flag or a follow-up for the planner or the homeowner.
