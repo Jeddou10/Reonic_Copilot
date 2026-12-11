@@ -2,6 +2,15 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — `/check-and-merge`: batch-merge my open PRs
+
+- **A human can type `/check-and-merge` to have an agent take all of their open PRs in order (stacked PRs after their base), solve conflicts with `main`, run the tests and squash-merge each one.** Several sessions open PRs in parallel; merging them one by one by hand was slow and conflicts piled up in the shared boards.
+- **Conflicts are solved by merging `main` into the PR branch, never by rebasing**, so pushes are fast-forwards and no session's branch is ever force-pushed. The squash-merge hides the merge commits.
+- **All work happens in a separate worktree**, because other sessions share the working folder and switch branches (a commit once landed on another session's branch that way).
+- Shared logs keep both sides; the project map merges by point id; generated files are regenerated; code conflicts are solved only when both behaviours can be kept, otherwise the PR is skipped with a comment.
+- Rejected: GitHub auto-merge (does not solve conflicts or run our tests; we have no CI), rebasing PR branches (needs force-push on branches other sessions may hold).
+- Owner: team.
+
 ## 2026-12-11 — LLM wrapper budget: prices in .env, fail closed, per-machine share (A1)
 
 - **Model prices live in `.env` next to the model names; an uncached call without prices is refused.** Without a price the spend is unknown and the guard cannot work. Rejected: a price table in code (model names would be hardcoded, AGENTS.md rule 9).
