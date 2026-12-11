@@ -6,7 +6,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 
 | Id | Task | Status |
 |---|---|---|
-| A1 | `llm/` wrapper: structured outputs with Pydantic, disk cache keyed by request hash, retries, token and cost log, budget guard, image downscaling helper | partial: minimal slice `LLM.vision_json` (structured output, cache, cost log, budget guard, downscale, retries), branch `feat/A1-llm-min`; text and speech-to-text calls todo |
+| A1 | `llm/` wrapper: structured outputs with Pydantic, disk cache keyed by request hash, retries, token and cost log, budget guard, image downscaling helper | partial: minimal slice `LLM.vision_json` (structured output, cache, cost log, budget guard, downscale, retries, reasoning effort, `strong=True` tier), branch `feat/A1-llm-min`; text and speech-to-text calls todo |
 | A2 | `checklist/`: load checklist JSON into typed models, item index by id, visibility from `conditionalAction`, required-task logic, empty `FilledChecklist` skeleton | todo |
 | A3 | `pipeline.py`: run stages in order, save every intermediate output under `out/runs/` | todo |
 | A4 | `grounding/`: verbatim quote check (normalized whitespace and case), file existence, option id validity, status rules, signature and personal-data rules | todo |
@@ -19,9 +19,9 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 |---|---|---|
 | B0 | Photo category list `contracts/photo_categories.json`, shared by triage, slot assignment and the announced-photo check | done (branch `feat/B0-photo-taxonomy`) |
 | B1 | Quality metrics in code: blur (Laplacian variance), brightness, glare; calibrate thresholds on the catalog's bad photos | done: `photos/quality.py` hard gates + merge rules, offline `triage.run` (branch `feat/B1-photo-quality`) |
-| B2 | Classification prompt: category (only from `contracts/photo_categories.json`; primary + up to two secondary), description, quality judgement; compare against `data/catalog/photos.json` | todo |
-| B3 | Slot assignment from checklist Image parts (titles and descriptions read at runtime), many-to-many, with reasons | todo |
-| B4 | Category-specific photo facts (incl. readable values such as meter digits and fuse labels): tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate, surroundings, obstacles | todo |
+| B2 | Classification prompt: category (only from `contracts/photo_categories.json`; primary + up to two secondary), description, quality judgement; compare against `data/catalog/photos.json` | done: luna, 96 % category coverage, `eval/triage_eval.py` (branch `feat/B2-photo-triage`) |
+| B3 | Slot assignment from checklist Image parts (titles and descriptions read at runtime), many-to-many, with reasons. Use **all** triage categories; before reporting a required slot as missing, double-check candidate photos with the strong model (DECISIONS 2026-12-11) | todo |
+| B4 | Category-specific photo facts with the strong model (`strong=True`); second digit reading with the default model (incl. readable values such as meter digits and fuse labels): tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate, surroundings, obstacles | todo |
 
 ## C. Conversation
 

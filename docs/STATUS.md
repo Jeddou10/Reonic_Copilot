@@ -31,12 +31,13 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Blockers and open questions
 
-- Which OpenAI models for vision, text and speech-to-text? Decide by measuring on two test visits; log in DECISIONS.md.
+- Models: **vision decided** (luna for routine work, sol for critical decisions, see DECISIONS.md 2026-12-11). Text and speech-to-text models still open.
 - Confirm the submission deadline and channel with Reonic.
 - Ask Reonic: is there a preferred output format for importing into Reonic? Any real-world flag list they care most about?
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Fri 11 Dec — B2 photo triage with the vision model (`feat/B2-photo-triage`): `triage.run(photos, classify=model_classifier())`; 7 model setups measured on 48 photos ($1.05 total); **decision: gpt-5.6-luna for triage, gpt-5.6-sol (`strong=True`) for inspector and missing-photo double-check.** Set in `.env`: `COPILOT_VISION_*` and the new `COPILOT_VISION_STRONG_*` (see `.env.example`). Eval: `cd backend && uv run python ../eval/triage_eval.py` (cached = free). Report: `docs/research/photo-pipeline.md`. Next: B3 slot assignment using all categories.
 - Fri 11 Dec — `/fast_check` on `feat/A1-langfuse-tracing`: **PASS WITH GAPS**, 0 blockers, 0 majors. PR #11 had been merged into `feat/A1-llm-min` after #9 was already on `main`, so tracing never reached `main`; this branch, rebased on `main`, brings it in, plus the fix for blank `.env` values. Open PR #16 (B2) already conflicts with `main` in `llm/client.py` and `config.py`; when resolving it, keep the `tracer` lines. 162 tests.
 - Fri 11 Dec — Langfuse tracing of pipeline model calls (branch `feat/A1-langfuse-tracing`): each `vision_json` call, including cache hits, becomes a Langfuse generation with the photo, output, tokens and cost. Wrap a visit in `llm.tracer.run("visit", session_id=...)` to see it as one trace. Off until you put `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` in `.env` (same project as the Claude Code plugin). 121 tests.
 - Fri 11 Dec — Merged branches now stay on GitHub (branch `chore/D-keep-remote-branches`): after a merge delete only the local branch (`git branch -D`, git does not see squash merges as merged); never `--delete-branch` or `git push --delete`. `/fast_check`, `/check-and-merge`, `branch-and-pr`, AGENTS.md and CLAUDE.md updated. Seven deleted merged branches (#3 to #8, #10) and `fix/C3-gaps-5-to-8` (#13) were restored on GitHub from their PR heads.

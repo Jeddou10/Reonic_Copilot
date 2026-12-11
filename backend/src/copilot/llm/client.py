@@ -40,6 +40,10 @@ class LLMResult(Generic[T]):
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
+    reasoning_tokens: int = 0
+    original_usd: float = 0.0
+    """What the call cost when it was first made (also on cache hits), for cost-per-visit reports."""
+    latency_s: float = 0.0
 
 
 class LLM:
@@ -63,32 +67,35 @@ class LLM:
         long_side: int = DEFAULT_LONG_SIDE,
         max_output_tokens: int = 2000,
         no_cache: bool = False,
+        strong: bool = False,
     ) -> LLMResult[T]:
-        model = self.cfg.copilot_vision_model
-        if not model:
-            raise LLMConfigError("COPILOT_VISION_MODEL is empty in .env")
+        """`strong=True` uses COPILOT_VISION_STRONG_* for critical decisions (inspector, missing-photo double-check,
+        retake confirmation); the default model does routine work such as triage. See docs/DECISIONS.md."""
+        model, price_in, price_out, effort, env = self._vision_tier(strong)
         image_path = Path(image_path)
         key = request_key(
             kind="vision_json", model=model, prompt_name=prompt.name, prompt_version=prompt.version,
             prompt_text=prompt.text, image_sha256=file_sha256(image_path), long_side=long_side,
             jpeg_quality=DEFAULT_JPEG_QUALITY, detail=detail, schema=schema.model_json_schema(),
-            temperature=self.cfg.copilot_temperature,
+            temperature=self.cfg.copilot_temperature, reasoning_effort=effort,
         )
-        log = {"stage": stage, "model": model, "prompt": f"{prompt.name}@{prompt.version}", "input": image_path.name}
+        log = {"stage": stage, "tier": "strong" if strong else "default", "model": model, "reasoningEffort": effort, "prompt": f"{prompt.name}@{prompt.version}",
+               "input": image_path.name}
         trace = {"name": f"{stage}:{prompt.name}", "model": model, "version": prompt.version,
                  "metadata": {**log, "schema": schema.__name__},
                  "model_parameters": {"detail": detail, "long_side": long_side, "max_output_tokens": max_output_tokens,
-                                      "temperature": self.cfg.copilot_temperature}}
+                                      "temperature": self.cfg.copilot_temperature, "reasoning_effort": effort}}
 
         if not no_cache and (hit := self.cache.get(key)) is not None:
             self.costs.append({**log, "cacheHit": True, "usd": 0.0, "inputTokens": 0, "outputTokens": 0, "latencyS": 0})
             with self.tracer.generation(**trace, input={"prompt": prompt.text, "image": image_path.name}) as gen:
                 gen.record(output=hit["parsed"], cacheHit=True)
-            return LLMResult(schema.model_validate(hit["parsed"]), True, 0.0, model)
+            return LLMResult(schema.model_validate(hit["parsed"]), True, 0.0, model,
+                             int(hit.get("inputTokens", 0)), int(hit.get("outputTokens", 0)),
+                             int(hit.get("reasoningTokens", 0)), float(hit.get("usd", 0.0)), float(hit.get("latencyS", 0.0)))
 
-        price_in, price_out = self.cfg.copilot_vision_price_in_per_m, self.cfg.copilot_vision_price_out_per_m
         if price_in <= 0 or price_out <= 0:
-            raise LLMConfigError("Set COPILOT_VISION_PRICE_IN_PER_M and _OUT_PER_M in .env so the budget guard works")
+            raise LLMConfigError(f"Set {env}_PRICE_IN_PER_M and _OUT_PER_M in .env so the budget guard works")
         self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd))
 
         content = [
@@ -101,6 +108,8 @@ class LLM:
         }
         if self.cfg.copilot_temperature is not None:
             kwargs["temperature"] = self.cfg.copilot_temperature
+        if effort:
+            kwargs["reasoning"] = {"effort": effort}
 
         # The photo goes to Langfuse as a data URL (uploaded as media) unless COPILOT_TRACE_IMAGES=0.
         trace_input = (kwargs["input"] if self.cfg.copilot_trace_images
@@ -113,18 +122,34 @@ class LLM:
             parsed = getattr(resp, "output_parsed", None)
             usage = getattr(resp, "usage", None)
             tin, tout = int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
+            details = getattr(usage, "output_tokens_details", None)
+            treason = int(getattr(details, "reasoning_tokens", 0) or 0)  # already counted (and billed) in output_tokens
             usd = estimate_usd(tin, tout, price_in, price_out)
-            self.costs.append({**log, "cacheHit": False, "usd": round(usd, 6), "inputTokens": tin,
-                               "outputTokens": tout, "latencyS": latency, "ok": parsed is not None})
+            self.costs.append({**log, "cacheHit": False, "usd": round(usd, 6), "inputTokens": tin, "outputTokens": tout,
+                               "reasoningTokens": treason, "latencyS": latency, "ok": parsed is not None})
             gen.record(output=json.loads(parsed.model_dump_json()) if parsed is not None else None,
                        input_tokens=tin, output_tokens=tout, usd=usd, cacheHit=False, latencyS=latency)
             if parsed is None:
                 raise RuntimeError(f"{stage}: model returned no parseable output for {image_path.name}")
-        self.cache.put(key, {"parsed": json.loads(parsed.model_dump_json()), "model": model,
-                             "inputTokens": tin, "outputTokens": tout})
-        return LLMResult(parsed, False, usd, model, tin, tout)
+        self.cache.put(key, {"parsed": json.loads(parsed.model_dump_json()), "model": model, "reasoningEffort": effort,
+                             "inputTokens": tin, "outputTokens": tout, "reasoningTokens": treason,
+                             "usd": round(usd, 6), "latencyS": latency})
+        return LLMResult(parsed, False, usd, model, tin, tout, treason, usd, latency)
 
     # ------------------------------------------------------------------ internals
+
+    def _vision_tier(self, strong: bool) -> tuple[str, float, float, str | None, str]:
+        c = self.cfg
+        if strong:
+            t = (c.copilot_vision_strong_model, c.copilot_vision_strong_price_in_per_m,
+                 c.copilot_vision_strong_price_out_per_m, c.copilot_vision_strong_reasoning_effort,
+                 "COPILOT_VISION_STRONG")
+        else:
+            t = (c.copilot_vision_model, c.copilot_vision_price_in_per_m, c.copilot_vision_price_out_per_m,
+                 c.copilot_vision_reasoning_effort, "COPILOT_VISION")
+        if not t[0]:
+            raise LLMConfigError(f"{t[4]}_MODEL is empty in .env")
+        return t
 
     @property
     def client(self) -> Any:

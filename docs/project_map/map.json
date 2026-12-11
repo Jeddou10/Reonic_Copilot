@@ -892,19 +892,19 @@
             {
               "id": "triage.module",
               "title": "Photo module implemented (not a stub)",
-              "status": "partial",
+              "status": "done",
               "detect": {
-                "grep": "def run",
-                "path": "backend/src/copilot/photos/triage.py"
+                "grep": "def model_classifier",
+                "path": "backend/src/copilot/photos/vision.py"
               },
-              "task": "B1",
-              "detail": "Offline triage works (code metrics, category 'other'); vision classification comes with B2.",
+              "task": "B2",
+              "detail": "Code gates + one structured call per photo with the default model (gpt-5.6-luna, low); offline mode without a model.",
               "files": [
                 "backend/src/copilot/photos/triage.py",
-                "backend/src/copilot/photos/quality.py",
-                "backend/src/copilot/photos/models.py"
+                "backend/src/copilot/photos/vision.py"
               ],
               "tests": [
+                "backend/tests/test_triage_vision.py",
                 "backend/tests/test_photo_quality.py"
               ],
               "updated": "2026-12-11"
@@ -967,11 +967,12 @@
             {
               "id": "triage.glare",
               "title": "Glare and reflection detection",
-              "status": "partial",
-              "task": "B1",
-              "detail": "Code catches large blown-out areas (> 8% of the image). Glare on the subject (e.g. a meter display) needs the model (B2).",
+              "status": "done",
+              "task": "B2",
+              "detail": "Code catches large blown-out areas; the model flags glare on the subject (meter display photo degraded by every model).",
               "files": [
-                "backend/src/copilot/photos/quality.py"
+                "backend/src/copilot/photos/quality.py",
+                "backend/src/copilot/photos/vision.py"
               ],
               "detect": {
                 "grep": "UNUSABLE_MIN_SATURATED_BLOB",
@@ -1003,14 +1004,40 @@
             {
               "id": "triage.classify",
               "title": "Vision classification: category, description, readable values",
-              "status": "todo",
-              "task": "B2"
+              "status": "done",
+              "task": "B2",
+              "detail": "Primary + up to two secondary categories, description, quality judgement; prompt v1.0 frozen.",
+              "files": [
+                "backend/src/copilot/photos/vision.py",
+                "backend/src/copilot/photos/prompts/triage.md"
+              ],
+              "detect": {
+                "grep": "def triage_prompt",
+                "path": "backend/src/copilot/photos/vision.py"
+              },
+              "tests": [
+                "backend/tests/test_triage_vision.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "triage.accuracy",
               "title": "Accuracy measured against data/catalog/photos.json",
-              "status": "todo",
-              "task": "B2"
+              "status": "done",
+              "task": "B2",
+              "detail": "48 catalog photos: category among triage categories 96 % (luna), first choice 81 %; sol 100 % / 94 %. 7 setups compared, $1.05. Issue recall low (20-50 %), see docs/research/photo-pipeline.md.",
+              "files": [
+                "eval/triage_eval.py",
+                "docs/research/photo-pipeline.md"
+              ],
+              "detect": {
+                "grep": "def score",
+                "path": "eval/triage_eval.py"
+              },
+              "tests": [
+                "backend/tests/test_triage_vision.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "triage.categories",
@@ -1052,7 +1079,8 @@
               "id": "slots.many",
               "title": "Many-to-many assignment with a reason for each",
               "status": "todo",
-              "task": "B3"
+              "task": "B3",
+              "detail": "Use all triage categories (primary and secondary), never the primary alone."
             },
             {
               "id": "slots.max",
@@ -1065,6 +1093,14 @@
               "title": "Report required Image parts with no photo",
               "status": "todo",
               "task": "B3"
+            },
+            {
+              "id": "slots.doublecheck",
+              "title": "Strong-model double-check before a required slot is reported missing",
+              "status": "todo",
+              "task": "B3",
+              "detail": "Decision 2026-12-11: luna's misses must not become false missing-photo flags.",
+              "updated": "2026-12-11"
             }
           ]
         },
@@ -2002,7 +2038,7 @@
                 "grep": "def vision_json",
                 "path": "backend/src/copilot/llm/client.py"
               },
-              "detail": "Minimal slice for photo triage: vision_json only. Text and speech-to-text calls not built yet.",
+              "detail": "vision_json with default and strong tier and reasoning effort. Text and speech-to-text calls not built yet.",
               "files": [
                 "backend/src/copilot/llm/client.py"
               ],
@@ -2112,6 +2148,25 @@
               "detect": {
                 "grep": "(?i)model",
                 "path": "backend/src/copilot/config.py"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "llm.strong",
+              "title": "Two vision tiers: default model for routine work, strong model for critical decisions",
+              "status": "done",
+              "task": "A1",
+              "detail": "COPILOT_VISION_* (luna) and COPILOT_VISION_STRONG_* (sol), vision_json(strong=True). Decision 2026-12-11.",
+              "files": [
+                "backend/src/copilot/llm/client.py",
+                "backend/src/copilot/config.py"
+              ],
+              "tests": [
+                "backend/tests/test_llm.py"
+              ],
+              "detect": {
+                "grep": "def _vision_tier",
+                "path": "backend/src/copilot/llm/client.py"
               },
               "updated": "2026-12-11"
             },

@@ -10,7 +10,7 @@ import hashlib
 import json
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -26,6 +26,8 @@ class Classification:
     model: str | None = None
     prompt_version: str | None = None
     error: str | None = None
+    meta: dict = field(default_factory=dict)
+    """Cost and token info from the model call, for the eval report."""
 
 
 Classifier = Callable[[Path], Classification]
