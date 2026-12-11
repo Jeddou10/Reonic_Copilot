@@ -34,15 +34,15 @@ def test_photo_issue_values_match_fact_store_schema():
     from copilot.fusion.models import PhotoIssue
 
     schema = json.loads((REPO_ROOT / "contracts" / "fact_store.schema.json").read_text(encoding="utf-8"))
-    text = json.dumps(schema)
-    for issue in get_args(PhotoIssue):
-        assert f'"{issue}"' in text, issue
+    enum = schema["$defs"]["Fact"]["properties"]["photoQuality"]["items"]["enum"]
+    assert set(enum) == set(get_args(PhotoIssue))
 
 
 def test_output_schema_photo_summary_has_triage_fields():
     schema = json.loads((REPO_ROOT / "contracts" / "filled_checklist.schema.json").read_text(encoding="utf-8"))
     props = schema["$defs"]["PhotoSummary"]["properties"]
     assert {"category", "categories", "description", "quality"} <= set(props)
+    assert (props["categories"]["minItems"], props["categories"]["maxItems"]) == (1, 3)
     assert props["quality"]["properties"]["usable"]["enum"] == ["good", "degraded", "unusable"]
 
 

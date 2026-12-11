@@ -1250,7 +1250,7 @@
         "scaffolding_area",
         "solar_thermal"
       ],
-      "notes": "The consultant says a photo is being taken. No matching photo means a specific missing-photo flag.",
+      "notes": "The consultant says a photo is being taken. No matching photo means a specific missing-photo flag. Values are photo category ids (contracts/photo_categories.json). Map an announcement to the closest value only when it clearly fits (a terrace shown as a heat pump spot -> hp_outdoor_location); otherwise do not record it, because no missing-photo check is possible.",
       "personalData": false
     }
   ]

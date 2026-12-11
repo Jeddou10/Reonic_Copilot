@@ -133,7 +133,7 @@
       "properties": {
         "file": { "type": "string" },
         "category": { "type": "string", "description": "Primary category id from contracts/photo_categories.json" },
-        "categories": { "type": "array", "items": { "type": "string" }, "description": "Primary first, then up to two secondary categories" },
+        "categories": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 3, "description": "Primary first, then up to two secondary categories" },
         "description": { "type": "string" },
         "quality": {
           "type": "object",
