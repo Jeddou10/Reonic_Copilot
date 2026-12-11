@@ -115,7 +115,7 @@ All work, by humans and agents alike, goes through a branch and a pull request. 
 2. **Keep branches short-lived.** Aim to open the PR within a few hours. Sync with `main` often (`git pull --rebase origin main` on your own branch) so conflicts stay small.
 3. **Open a PR when the task is done or needs eyes.** Agents may push their own branch and open the PR with `gh pr create`. Use the template in `.github/pull_request_template.md`: what changed, which task, how it was tested, contract or eval impact. Open a draft PR early if others depend on your work.
 4. **Before opening:** tests pass (`cd backend && uv run pytest`), contracts and docs updated in the same PR, your task row in `docs/TASKS.md`, your points in `docs/project_map/map.json` and one handoff line in `docs/STATUS.md` updated.
-5. **Review, then merge.** A human teammate reviews and **squash-merges**. An agent never merges its own PR, and never approves one. **One exception:** when a human types `/fast_check`, the agent runs the integration check and squash-merges the PR itself if it has no conflict with `main`, no blocker findings and passing tests (`.claude/skills/fast_check/SKILL.md`). Use the `grounding-auditor` and `contract-keeper` reviewers on pipeline and contract PRs and paste their findings into the PR.
+5. **Review, then merge.** A human teammate reviews and **squash-merges**. An agent never merges its own PR, and never approves one. **One exception:** when a human types `/fast_check`, the agent runs the integration check and squash-merges the PR itself if it has no conflict with `main`, no blocker findings and passing tests (`.claude/skills/fast_check/SKILL.md`). **Second exception:** when a human types `/check-and-merge`, the agent takes that human's open PRs one by one, solves merge conflicts (keeping both sides), runs the tests, and squash-merges each one that passes (`.claude/skills/check-and-merge/SKILL.md`). Use the `grounding-auditor` and `contract-keeper` reviewers on pipeline and contract PRs and paste their findings into the PR.
 6. **Never** push to `main`, force-push to `main`, or force-push a branch someone else is working on. On your own branch, only `git push --force-with-lease`, and only after a rebase.
 7. **Conflicts in `docs/STATUS.md` and `docs/TASKS.md`:** keep both sides; these files are shared logs, not code.
 8. **After merge:** switch back to `main`, pull, and delete only the **local** branch (`git branch -D <branch>` once the PR shows `MERGED`; git does not see squash merges as merged). **Keep the branch on GitHub** so every merged PR stays traceable: never `gh pr merge --delete-branch`, never `git push origin --delete`.
@@ -139,6 +139,7 @@ Read the matching file before starting that kind of work. They live in `.claude/
 | `session-handoff` | You finish a work session or hand work to someone else |
 | `code-chart` | `/code-chart`, "where are we?", or after any change that adds, finishes or breaks a feature: update and open the project map |
 | `fast_check` | Only when a human types `/fast_check`: check every component edge and data flow, open the PR, squash-merge it if clean |
+| `check-and-merge` | Only when a human types `/check-and-merge`: for each of their open PRs, solve conflicts with `main`, run the tests, squash-merge |
 
 ## 9. Deadlines
 
