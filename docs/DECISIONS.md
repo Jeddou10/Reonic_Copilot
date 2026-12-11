@@ -2,6 +2,15 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — Project map: one JSON file, a generated page, checks against the code (D6)
+
+- **`docs/project_map/map.json` is the source of truth; `scripts/build_project_map.py` renders one self-contained HTML page** with every area, component and point coloured by status. Standard library only, so it runs on every machine and inside a hook in well under a second.
+- **Every done point carries a `detect` rule** (file exists, grep, code lines, test count). The build flags "done but the check fails" and code, skills or tasks that are not on the map, so the map cannot drift into wishful thinking.
+- **A project Stop hook rebuilds the page after every turn** and asks the agent once per change set to update the map when 15+ lines of code changed without a map edit. Rejected: a hook on every file edit (noisy, slows agents), and a prompt-type LLM hook (costs tokens on every turn).
+- **`index.html` is gitignored.** It changes on every build (timestamp, branch), so committing it would cause constant diffs and merge conflicts. Rejected: committing it so it opens without Python (every teammate has Python).
+- Rejected: GitHub Projects or a Kanban board (not tied to the code, nobody updates it under time pressure), Mermaid in Markdown (no filtering, no drill-down, no checks).
+- Owner: team.
+
 ## 2026-12-11 — Fact Store implementation choices (C0, C3)
 
 - **Own number and id normalizer, no new dependency.** We tested `text2num` (alpha2digit) on 16 phrases from our transcripts: it handles plain cardinals but returns "7 40" for "seven forty", ignores "two oh two" and mangles spelled meter ids ("2 04 9 3 7"). Our normalizer (`fusion/normalize.py`) reads colloquial pairs by unit, keeps alternative readings as candidates, and is tested on every phrase in the transcript digests. Rejected: text2num, word2number (cardinals only).

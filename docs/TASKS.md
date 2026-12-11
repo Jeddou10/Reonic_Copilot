@@ -44,6 +44,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | D3 | Refine UX: edit a field, add a photo, see updates and history | todo |
 | D4 | Build test visits: 3 composed, 3 perturbed, 2 synthetic, 1 adversarial, 1 other-checklist (see `build-test-case` skill) | todo |
 | D5 | Demo video, pitch deck, final README | todo |
+| D6 | Project map: `docs/project_map/map.json` + `scripts/build_project_map.py` page with detect checks, skill `code-chart`, Stop hook that keeps it current | done |
 
 ## Ideas parking lot (only after M2)
 

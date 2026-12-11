@@ -39,3 +39,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .claude/settings.local.json
+
+# --- project map page: generated locally by scripts/build_project_map.py (and the Stop hook)
+docs/project_map/index.html

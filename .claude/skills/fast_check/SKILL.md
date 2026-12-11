@@ -174,6 +174,8 @@ Write the report in this shape. It goes into your final message and into the PR 
 pytest, ruff, schema validation, wrapper grep, hardcoded-id grep, tsc: result of each, or "skipped: not present".
 ```
 
+Run `python scripts/build_project_map.py --check`. An `[error]` (a point marked done whose check fails, or code that is not on the map) is a **major** finding: fix the map in this branch (skill `code-chart`) before Part B.
+
 Add one line to the `docs/STATUS.md` handoff log: the verdict and blocker count. It is committed with the branch in B1, so it reaches `main` with the squash-merge.
 
 ---
