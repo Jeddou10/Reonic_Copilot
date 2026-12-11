@@ -29,6 +29,18 @@ class Settings(BaseSettings):
     """Sent only when set: some models reject a temperature parameter."""
     copilot_cache_dir: Path = REPO_ROOT / ".cache" / "llm"
 
+    # Langfuse tracing of pipeline model calls (copilot.llm.tracing). Off unless both keys are set. Use the same
+    # Langfuse project as the Claude Code plugin, so agent sessions and pipeline runs sit side by side.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_user_id: str = ""
+    """Who ran the pipeline (first name is enough), shown as the user on each trace."""
+    copilot_tracing: bool = True
+    """Kill switch: COPILOT_TRACING=0 turns tracing off even when keys are set."""
+    copilot_trace_images: bool = True
+    """Upload the downscaled photo with each vision trace. All test data is fictional; set 0 to send names only."""
+
     @field_validator("copilot_cache_dir")
     @classmethod
     def _repo_relative(cls, v: Path) -> Path:
