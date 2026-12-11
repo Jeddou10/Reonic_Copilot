@@ -12,6 +12,7 @@ Event: CSEE x OpenAI Hackathon, Munich, 11 to 13 December 2026. Team of 4. Goal:
 ## 2. Read before you work
 
 1. `docs/STATUS.md` — what is happening right now, who owns what, what is broken. **Always read first.**
+   `docs/project_map/` — the project map: every component and small point, green done, red not started. Open the page (`python scripts/build_project_map.py --open`) to see where the whole project stands.
 2. `docs/CHALLENGE.md` — the full problem, judging criteria, demo story, deliverables, deadlines.
 3. `docs/ARCHITECTURE.md` — the pipeline we agreed on and the module boundaries.
 4. `docs/OUTPUT_CONTRACT.md` — the JSON every stage produces and the final output format.
@@ -54,6 +55,7 @@ docs/
   EVALUATION.md            how we test: synthetic visits, perturbations, metrics
   DEMO_AND_SUBMISSION.md   5-minute demo script and submission checklist
   DECISIONS.md             decision log, one entry per decision
+  project_map/             map.json: every component and point with its status (skill code-chart); index.html is generated
   data/                    generated and reviewed views of the data (checklist map, photo catalog, transcript digests)
   reference/               organizer originals, do not edit
 contracts/                 JSON Schemas and the topic catalog (topics.json) shared by backend, frontend and eval
@@ -90,6 +92,7 @@ cd backend && uv sync                                # Python dependencies
 cd backend && uv run pytest                          # unit tests, no network, no LLM calls
 uv run python scripts/build_checklist_map.py         # regenerate docs/data/CHECKLIST_MAP.md
 uv run python scripts/build_item_topic_map.py        # regenerate + validate data/catalog/item_topic_map.json
+python scripts/build_project_map.py --open           # rebuild the project map page, check it against the code, open it
 # eval and app commands are added to this list as soon as they exist
 ```
 
@@ -101,6 +104,7 @@ uv run python scripts/build_item_topic_map.py        # regenerate + validate dat
 - **Decisions get logged.** Anything a teammate could disagree with goes in `docs/DECISIONS.md` with the alternatives you rejected.
 - **End of a session:** follow `.claude/skills/session-handoff/SKILL.md`: update STATUS.md and TASKS.md so the next agent knows exactly where things stand.
 - **Tests before claims.** Do not mark a task done until its tests or its eval numbers back it up.
+- **Keep the project map true.** When you add, finish, change or remove a feature, update its points in `docs/project_map/map.json` in the same branch, in detail (skill `code-chart`), and run `python scripts/build_project_map.py` until it shows no `[error]`. A Claude Code Stop hook rebuilds the page after every turn and reminds you once when code changed but the map did not.
 - **Commits:** small, descriptive, English. Never commit secrets or raw data.
 
 ### Git workflow: always branches and pull requests
@@ -110,7 +114,7 @@ All work, by humans and agents alike, goes through a branch and a pull request. 
 1. **One task, one branch.** Start from an up-to-date `main` and name the branch `<type>/<task-id>-<short-name>`, e.g. `feat/C0-fact-store`, `fix/A4-quote-check`, `docs/fact-store-design`. Types: `feat`, `fix`, `test`, `docs`, `data`, `eval`, `chore`.
 2. **Keep branches short-lived.** Aim to open the PR within a few hours. Sync with `main` often (`git pull --rebase origin main` on your own branch) so conflicts stay small.
 3. **Open a PR when the task is done or needs eyes.** Agents may push their own branch and open the PR with `gh pr create`. Use the template in `.github/pull_request_template.md`: what changed, which task, how it was tested, contract or eval impact. Open a draft PR early if others depend on your work.
-4. **Before opening:** tests pass (`cd backend && uv run pytest`), contracts and docs updated in the same PR, your task row in `docs/TASKS.md` and one handoff line in `docs/STATUS.md` updated.
+4. **Before opening:** tests pass (`cd backend && uv run pytest`), contracts and docs updated in the same PR, your task row in `docs/TASKS.md`, your points in `docs/project_map/map.json` and one handoff line in `docs/STATUS.md` updated.
 5. **Review, then merge.** A human teammate reviews and **squash-merges**. An agent never merges its own PR, and never approves one. **One exception:** when a human types `/fast_check`, the agent runs the integration check and squash-merges the PR itself if it has no conflict with `main`, no blocker findings and passing tests (`.claude/skills/fast_check/SKILL.md`). Use the `grounding-auditor` and `contract-keeper` reviewers on pipeline and contract PRs and paste their findings into the PR.
 6. **Never** push to `main`, force-push to `main`, or force-push a branch someone else is working on. On your own branch, only `git push --force-with-lease`, and only after a rebase.
 7. **Conflicts in `docs/STATUS.md` and `docs/TASKS.md`:** keep both sides; these files are shared logs, not code.
@@ -133,6 +137,7 @@ Read the matching file before starting that kind of work. They live in `.claude/
 | `demo-prep` | You work on the demo flow, the video, the deck or the README for submission |
 | `branch-and-pr` | You start a task, commit, push, open, update or review a pull request |
 | `session-handoff` | You finish a work session or hand work to someone else |
+| `code-chart` | `/code-chart`, "where are we?", or after any change that adds, finishes or breaks a feature: update and open the project map |
 | `fast_check` | Only when a human types `/fast_check`: check every component edge and data flow, open the PR, squash-merge it if clean |
 
 ## 9. Deadlines

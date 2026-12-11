@@ -11,4 +11,5 @@ Python 3.11, managed with uv. Read the root `AGENTS.md` first.
 - Each stage exposes a pure function `run(input) -> output` so it can be tested and replayed alone.
 - Fact Store (`copilot.fusion`): extractors write with `FactStore.record_fact`, later stages read claims, questions and item drafts. Never build `Fact`/`Claim` objects by hand. Skill `fact-store`.
 - Save intermediate outputs of every run to `out/runs/` for debugging and the demo.
+- New or finished feature: update its points in `docs/project_map/map.json` with a `detect` rule (a grep for the function, a test count) so the map can prove it. Skill `code-chart`.
 - Git: work on a task branch and open a pull request; never commit to `main` (root `AGENTS.md`, section 7).

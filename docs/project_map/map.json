@@ -1,0 +1,2136 @@
+{
+  "project": "Reonic Site Visit Copilot",
+  "tagline": "Unsorted photos + a conversation → a filled Reonic checklist with evidence, conflicts and flags.",
+  "deadline": "2026-12-12T23:59:00+01:00",
+  "deadlineLabel": "Sat 12 Dec 2026, 23:59 (Munich)",
+  "howToUpdate": "Edit this file (skill: code-chart), then run: python scripts/build_project_map.py",
+  "areas": [
+    {
+      "id": "foundation",
+      "title": "Foundation and data",
+      "icon": "🧱",
+      "description": "Docs every agent reads, the organizer data turned into catalogs, shared contracts and the backend skeleton.",
+      "components": [
+        {
+          "id": "docs",
+          "title": "Docs and shared boards",
+          "tasks": [],
+          "description": "What the challenge is, how we build it and where we stand.",
+          "paths": [
+            "docs",
+            "AGENTS.md",
+            "CLAUDE.md"
+          ],
+          "points": [
+            {
+              "id": "docs.agents",
+              "title": "AGENTS.md + CLAUDE.md entry points for every agent",
+              "status": "done",
+              "files": [
+                "AGENTS.md",
+                "CLAUDE.md"
+              ],
+              "detect": {
+                "file": [
+                  "AGENTS.md",
+                  "CLAUDE.md"
+                ]
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.challenge",
+              "title": "Challenge, judging criteria, deliverables",
+              "status": "done",
+              "files": [
+                "docs/CHALLENGE.md"
+              ],
+              "detect": {
+                "file": "docs/CHALLENGE.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.architecture",
+              "title": "Pipeline architecture and module boundaries",
+              "status": "done",
+              "files": [
+                "docs/ARCHITECTURE.md"
+              ],
+              "detect": {
+                "file": "docs/ARCHITECTURE.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.contract",
+              "title": "Output contract between stages",
+              "status": "done",
+              "files": [
+                "docs/OUTPUT_CONTRACT.md"
+              ],
+              "detect": {
+                "file": "docs/OUTPUT_CONTRACT.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.factstore",
+              "title": "Fact Store design and implementation notes",
+              "status": "done",
+              "files": [
+                "docs/FACT_STORE.md"
+              ],
+              "detect": {
+                "file": "docs/FACT_STORE.md"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.domain",
+              "title": "Domain knowledge and flag table",
+              "status": "done",
+              "files": [
+                "docs/DOMAIN.md"
+              ],
+              "detect": {
+                "file": "docs/DOMAIN.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.data",
+              "title": "Data quirks and traps",
+              "status": "done",
+              "files": [
+                "docs/DATA.md"
+              ],
+              "detect": {
+                "file": "docs/DATA.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.eval",
+              "title": "Evaluation plan: perturbations and metrics",
+              "status": "done",
+              "files": [
+                "docs/EVALUATION.md"
+              ],
+              "detect": {
+                "file": "docs/EVALUATION.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.demo",
+              "title": "5-minute demo script and submission checklist",
+              "status": "done",
+              "files": [
+                "docs/DEMO_AND_SUBMISSION.md"
+              ],
+              "detect": {
+                "file": "docs/DEMO_AND_SUBMISSION.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.boards",
+              "title": "STATUS, TASKS and DECISIONS boards",
+              "status": "done",
+              "files": [
+                "docs/STATUS.md",
+                "docs/TASKS.md",
+                "docs/DECISIONS.md"
+              ],
+              "detect": {
+                "file": [
+                  "docs/STATUS.md",
+                  "docs/TASKS.md",
+                  "docs/DECISIONS.md"
+                ]
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.reference",
+              "title": "Organizer originals (context, brief, one-pager, kickoff deck)",
+              "status": "done",
+              "files": [
+                "docs/reference/"
+              ],
+              "detect": {
+                "glob": "docs/reference/*",
+                "min": 1
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.figure",
+              "title": "Agentic architecture figure",
+              "status": "done",
+              "files": [
+                "docs/figures/"
+              ],
+              "detect": {
+                "glob": "docs/figures/*",
+                "min": 1
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.research",
+              "title": "Research notes from /seek-for-best",
+              "status": "done",
+              "files": [
+                "docs/research/fact-store.md"
+              ],
+              "detect": {
+                "file": "docs/research/fact-store.md"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "docs.deadline",
+              "title": "Deadline confirmed with Reonic",
+              "status": "todo",
+              "detail": "The kickoff deck says Saturday 23:59, CONTEXT.md says Sunday. Ask on site and write the answer into docs/STATUS.md."
+            }
+          ]
+        },
+        {
+          "id": "data",
+          "title": "Data and catalogs",
+          "tasks": [],
+          "description": "Organizer zips unpacked locally (never committed) and turned into reviewed catalogs.",
+          "paths": [
+            "data/catalog",
+            "scripts/setup_data.py",
+            "scripts/check_setup.py",
+            "scripts/build_checklist_map.py",
+            "scripts/build_item_topic_map.py"
+          ],
+          "points": [
+            {
+              "id": "data.unpack",
+              "title": "Unpack organizer zips into data/raw (gitignored)",
+              "status": "done",
+              "files": [
+                "scripts/setup_data.py"
+              ],
+              "detect": {
+                "file": "scripts/setup_data.py"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "data.check",
+              "title": "Machine readiness check",
+              "status": "done",
+              "files": [
+                "scripts/check_setup.py"
+              ],
+              "detect": {
+                "file": "scripts/check_setup.py"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "data.photos",
+              "title": "Photo catalog: every photo with category, hints, quality issues",
+              "status": "done",
+              "files": [
+                "data/catalog/photos.json",
+                "docs/data/PHOTO_CATALOG.md"
+              ],
+              "detect": {
+                "file": "data/catalog/photos.json"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "data.items",
+              "title": "Checklist catalog: every item with source hints",
+              "status": "done",
+              "files": [
+                "data/catalog/checklist_items.json",
+                "docs/data/CHECKLIST_MAP.md",
+                "scripts/build_checklist_map.py"
+              ],
+              "detect": {
+                "file": "data/catalog/checklist_items.json"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "data.digests",
+              "title": "Transcript digests with verbatim quotes and traps",
+              "status": "done",
+              "files": [
+                "docs/data/TRANSCRIPT_DIGESTS.md"
+              ],
+              "detect": {
+                "file": "docs/data/TRANSCRIPT_DIGESTS.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "data.itemmap",
+              "title": "Item-topic map: checklist items linked to Fact Store topics",
+              "status": "done",
+              "task": "C3b",
+              "files": [
+                "data/catalog/item_topic_map.json",
+                "scripts/build_item_topic_map.py"
+              ],
+              "detect": {
+                "file": "data/catalog/item_topic_map.json"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "data.verify",
+              "title": "Catalog labels verified by a human",
+              "status": "partial",
+              "detail": "Catalog labels are AI-made and only spot-checked. Check more before using them as eval labels.",
+              "updated": "2026-12-11"
+            }
+          ]
+        },
+        {
+          "id": "contracts",
+          "title": "Contracts (one source of truth for shapes)",
+          "tasks": [],
+          "description": "JSON schemas and the topic catalog shared by backend, frontend and eval.",
+          "paths": [
+            "contracts"
+          ],
+          "points": [
+            {
+              "id": "contracts.filled",
+              "title": "FilledChecklist schema (final output)",
+              "status": "done",
+              "files": [
+                "contracts/filled_checklist.schema.json"
+              ],
+              "detect": {
+                "file": "contracts/filled_checklist.schema.json"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "contracts.expected",
+              "title": "Expected answers schema (test cases)",
+              "status": "done",
+              "files": [
+                "contracts/expected_answers.schema.json"
+              ],
+              "detect": {
+                "file": "contracts/expected_answers.schema.json"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "contracts.factstore",
+              "title": "Fact Store schema (facts, claims, questions)",
+              "status": "done",
+              "files": [
+                "contracts/fact_store.schema.json"
+              ],
+              "detect": {
+                "file": "contracts/fact_store.schema.json"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "contracts.topics",
+              "title": "Topic catalog with compare methods and precedence",
+              "status": "done",
+              "files": [
+                "contracts/topics.json"
+              ],
+              "detect": {
+                "file": "contracts/topics.json"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "contracts.parity",
+              "title": "Parity test: Pydantic models match the JSON schema",
+              "status": "done",
+              "tests": [
+                "backend/tests/test_fact_store.py"
+              ],
+              "detect": {
+                "grep": "schema",
+                "path": "backend/tests/test_fact_store.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "contracts.ts",
+              "title": "TypeScript types for the frontend from the contracts",
+              "status": "todo",
+              "task": "D1"
+            }
+          ]
+        },
+        {
+          "id": "skeleton",
+          "title": "Backend skeleton",
+          "tasks": [],
+          "description": "Python 3.11 package managed with uv, one subpackage per stage.",
+          "paths": [
+            "backend/src/copilot/config.py",
+            "backend/src/copilot/__init__.py",
+            "backend/pyproject.toml"
+          ],
+          "points": [
+            {
+              "id": "skeleton.uv",
+              "title": "uv project, lock file, dependencies",
+              "status": "done",
+              "files": [
+                "backend/pyproject.toml"
+              ],
+              "detect": {
+                "file": "backend/pyproject.toml"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skeleton.config",
+              "title": "Settings from .env (model names, budget, paths)",
+              "status": "done",
+              "files": [
+                "backend/src/copilot/config.py",
+                ".env.example"
+              ],
+              "detect": {
+                "module": "backend/src/copilot/config.py",
+                "min": 10
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skeleton.tests",
+              "title": "Setup tests (data, catalogs, schemas)",
+              "status": "done",
+              "tests": [
+                "backend/tests/test_setup.py"
+              ],
+              "detect": {
+                "tests": "backend/tests/test_setup.py",
+                "min": 3
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skeleton.lint",
+              "title": "Ruff lint config",
+              "status": "done",
+              "files": [
+                "backend/pyproject.toml"
+              ],
+              "detect": {
+                "grep": "\\[tool\\.ruff",
+                "path": "backend/pyproject.toml"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skeleton.ci",
+              "title": "CI: run pytest on every pull request (GitHub Actions)",
+              "status": "stretch",
+              "detail": "Not a task yet. A cheap safety net once more people push."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "agentic",
+      "title": "Agentic workspace and team workflow",
+      "icon": "🤖",
+      "description": "Skills, reviewer agents and the git workflow that keep 4 people and many agents in sync.",
+      "components": [
+        {
+          "id": "skills",
+          "title": "Skills (task playbooks)",
+          "tasks": [],
+          "description": "An agent reads the matching skill before a task. Slash skills run only when a human types them.",
+          "paths": [
+            ".claude/skills/reonic-domain",
+            ".claude/skills/checklist-schema",
+            ".claude/skills/evidence-grounding",
+            ".claude/skills/fact-store",
+            ".claude/skills/llm-calls",
+            ".claude/skills/build-test-case",
+            ".claude/skills/run-eval",
+            ".claude/skills/demo-prep",
+            ".claude/skills/branch-and-pr",
+            ".claude/skills/session-handoff",
+            ".claude/skills/seek-for-best",
+            ".claude/skills/fast_check",
+            ".claude/skills/code-chart"
+          ],
+          "points": [
+            {
+              "id": "skill.reonic-domain",
+              "title": "Domain playbook: checklist questions, photos, what a planner cares about",
+              "status": "done",
+              "files": [
+                ".claude/skills/reonic-domain/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/reonic-domain/SKILL.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.checklist-schema",
+              "title": "Checklist parsing, conditions and required fields",
+              "status": "done",
+              "files": [
+                ".claude/skills/checklist-schema/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/checklist-schema/SKILL.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.evidence-grounding",
+              "title": "Evidence, quotes, statuses, conflicts and flag rules",
+              "status": "done",
+              "files": [
+                ".claude/skills/evidence-grounding/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/evidence-grounding/SKILL.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.fact-store",
+              "title": "How every stage writes facts and reads claims",
+              "status": "done",
+              "files": [
+                ".claude/skills/fact-store/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/fact-store/SKILL.md"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.llm-calls",
+              "title": "Conventions for every OpenAI call (wrapper, cache, budget)",
+              "status": "done",
+              "files": [
+                ".claude/skills/llm-calls/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/llm-calls/SKILL.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.build-test-case",
+              "title": "Build synthetic visits with known answers",
+              "status": "done",
+              "files": [
+                ".claude/skills/build-test-case/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/build-test-case/SKILL.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.run-eval",
+              "title": "Measure quality and report numbers",
+              "status": "done",
+              "files": [
+                ".claude/skills/run-eval/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/run-eval/SKILL.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.demo-prep",
+              "title": "Demo flow, video, deck, README",
+              "status": "done",
+              "files": [
+                ".claude/skills/demo-prep/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/demo-prep/SKILL.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.branch-and-pr",
+              "title": "Branch and pull-request workflow",
+              "status": "done",
+              "files": [
+                ".claude/skills/branch-and-pr/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/branch-and-pr/SKILL.md"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/1",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.session-handoff",
+              "title": "End-of-session handoff (STATUS, TASKS)",
+              "status": "done",
+              "files": [
+                ".claude/skills/session-handoff/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/session-handoff/SKILL.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.seek-for-best",
+              "title": "/seek-for-best: deep research before building",
+              "status": "done",
+              "files": [
+                ".claude/skills/seek-for-best/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/seek-for-best/SKILL.md"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/2",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.fast_check",
+              "title": "/fast_check: integration check + auto-merge when clean",
+              "status": "done",
+              "files": [
+                ".claude/skills/fast_check/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/fast_check/SKILL.md"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/4",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "skill.code-chart",
+              "title": "/code-chart: update and open this project map",
+              "status": "done",
+              "files": [
+                ".claude/skills/code-chart/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/code-chart/SKILL.md"
+              },
+              "updated": "2026-12-11",
+              "task": "D6"
+            }
+          ]
+        },
+        {
+          "id": "reviewers",
+          "title": "Reviewer agents",
+          "tasks": [],
+          "description": "Independent checks before pipeline or contract work is called done.",
+          "paths": [
+            ".claude/agents"
+          ],
+          "points": [
+            {
+              "id": "rev.grounding",
+              "title": "grounding-auditor: flag-don't-invent and evidence rules",
+              "status": "done",
+              "files": [
+                ".claude/agents/grounding-auditor.md"
+              ],
+              "detect": {
+                "file": ".claude/agents/grounding-auditor.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "rev.contract",
+              "title": "contract-keeper: shapes agree across backend, frontend, eval",
+              "status": "done",
+              "files": [
+                ".claude/agents/contract-keeper.md"
+              ],
+              "detect": {
+                "file": ".claude/agents/contract-keeper.md"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "rev.used",
+              "title": "Independent review of the Fact Store: 15 findings fixed with regression tests",
+              "status": "done",
+              "tests": [
+                "backend/tests/test_fact_store.py"
+              ],
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            }
+          ]
+        },
+        {
+          "id": "workflow",
+          "title": "Git workflow and project tracking",
+          "tasks": [],
+          "description": "Branches and pull requests, squash merges, and this map.",
+          "paths": [
+            ".github",
+            ".claude/settings.json",
+            "scripts/build_project_map.py",
+            "docs/project_map"
+          ],
+          "points": [
+            {
+              "id": "wf.branches",
+              "title": "Every change goes through a branch and a pull request",
+              "status": "done",
+              "files": [
+                "AGENTS.md"
+              ],
+              "detect": {
+                "grep": "(?i)pull request",
+                "path": "AGENTS.md"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/1",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "wf.template",
+              "title": "Pull request template",
+              "status": "done",
+              "files": [
+                ".github/pull_request_template.md"
+              ],
+              "detect": {
+                "file": ".github/pull_request_template.md"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/1",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "wf.map",
+              "title": "Project map page built from map.json and checked against the code",
+              "status": "done",
+              "task": "D6",
+              "files": [
+                "docs/project_map/map.json",
+                "docs/project_map/index.html",
+                "scripts/build_project_map.py"
+              ],
+              "detect": {
+                "file": [
+                  "scripts/build_project_map.py",
+                  "docs/project_map/map.json"
+                ]
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "wf.hook",
+              "title": "Stop hook: rebuild the map and ask the agent to update it after big code changes",
+              "status": "done",
+              "task": "D6",
+              "files": [
+                ".claude/settings.json"
+              ],
+              "detect": {
+                "grep": "build_project_map",
+                "path": ".claude/settings.json"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "wf.langfuse",
+              "title": "Langfuse tracing of agent sessions (local plugin, not in the repo)",
+              "status": "partial",
+              "detail": "Configured per machine. Pipeline LLM calls are not traced yet.",
+              "updated": "2026-12-11"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pipeline",
+      "title": "Pipeline (backend)",
+      "icon": "⚙️",
+      "description": "From unsorted photos and a conversation to a filled checklist with evidence, flags and follow-ups.",
+      "components": [
+        {
+          "id": "ingest",
+          "title": "Ingest",
+          "stage": 1,
+          "tasks": [],
+          "description": "Load a visit: photos, transcript JSON, optional voice note, checklist.",
+          "paths": [
+            "backend/src/copilot/ingest"
+          ],
+          "points": [
+            {
+              "id": "ingest.module",
+              "title": "Ingest module implemented (not a stub)",
+              "status": "todo",
+              "detect": {
+                "module": "backend/src/copilot/ingest"
+              }
+            },
+            {
+              "id": "ingest.visitinput",
+              "title": "VisitInput model: photos, transcript segments, checklist, audio",
+              "status": "todo"
+            },
+            {
+              "id": "ingest.visitjson",
+              "title": "Load a test-case visit.json into the Fact Store context",
+              "status": "done",
+              "detail": "VisitContext.from_visit_json in the Fact Store.",
+              "files": [
+                "backend/src/copilot/fusion/context.py"
+              ],
+              "detect": {
+                "grep": "def from_visit_json",
+                "path": "backend/src/copilot/fusion/context.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "ingest.anyphotos",
+              "title": "Accept any number of photos with random file names",
+              "status": "todo"
+            },
+            {
+              "id": "ingest.store",
+              "title": "Create the FactStore with required topics from the item map",
+              "status": "todo",
+              "detail": "ItemTopicMap.load().required_topics(...) is ready to use."
+            },
+            {
+              "id": "ingest.audio",
+              "title": "Accept a voice note instead of a transcript",
+              "status": "stretch",
+              "task": "C6"
+            }
+          ]
+        },
+        {
+          "id": "triage",
+          "title": "Photo triage: quality and category",
+          "stage": 2,
+          "tasks": [
+            "B1",
+            "B2"
+          ],
+          "description": "Classic image checks for quality, a vision model for category and description.",
+          "paths": [
+            "backend/src/copilot/photos"
+          ],
+          "points": [
+            {
+              "id": "triage.module",
+              "title": "Photo module implemented (not a stub)",
+              "status": "todo",
+              "detect": {
+                "module": "backend/src/copilot/photos"
+              }
+            },
+            {
+              "id": "triage.blur",
+              "title": "Blur score (Laplacian variance)",
+              "status": "todo",
+              "task": "B1"
+            },
+            {
+              "id": "triage.dark",
+              "title": "Brightness and darkness score",
+              "status": "todo",
+              "task": "B1"
+            },
+            {
+              "id": "triage.glare",
+              "title": "Glare and reflection detection",
+              "status": "todo",
+              "task": "B1"
+            },
+            {
+              "id": "triage.calibrate",
+              "title": "Thresholds calibrated on the catalog's bad photos",
+              "status": "todo",
+              "task": "B1"
+            },
+            {
+              "id": "triage.classify",
+              "title": "Vision classification: category, description, readable values",
+              "status": "todo",
+              "task": "B2"
+            },
+            {
+              "id": "triage.accuracy",
+              "title": "Accuracy measured against data/catalog/photos.json",
+              "status": "todo",
+              "task": "B2"
+            },
+            {
+              "id": "triage.categories",
+              "title": "Photo categories passed to the Fact Store (enables missing-photo checks)",
+              "status": "todo",
+              "task": "B2"
+            }
+          ]
+        },
+        {
+          "id": "slots",
+          "title": "Slot assignment",
+          "stage": 3,
+          "tasks": [
+            "B3"
+          ],
+          "description": "Put each photo into the right checklist Image part.",
+          "paths": [],
+          "points": [
+            {
+              "id": "slots.runtime",
+              "title": "Read Image parts (titles, descriptions) from the checklist at runtime",
+              "status": "todo",
+              "task": "B3"
+            },
+            {
+              "id": "slots.many",
+              "title": "Many-to-many assignment with a reason for each",
+              "status": "todo",
+              "task": "B3"
+            },
+            {
+              "id": "slots.max",
+              "title": "Respect maxAttachments per part",
+              "status": "todo",
+              "task": "B3"
+            },
+            {
+              "id": "slots.missing",
+              "title": "Report required Image parts with no photo",
+              "status": "todo",
+              "task": "B3"
+            }
+          ]
+        },
+        {
+          "id": "photofacts",
+          "title": "Photo facts and Inspector",
+          "stage": 4,
+          "tasks": [
+            "B4"
+          ],
+          "description": "Category-specific facts from photos, written with record_fact.",
+          "paths": [],
+          "points": [
+            {
+              "id": "pf.tile",
+              "title": "Tile type and roof covering",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.obstacles",
+              "title": "Roof obstacles: chimney, skylight, dormer, dish, shading",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.asbestos",
+              "title": "Asbestos-suspect corrugated roof",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.cabinet",
+              "title": "Meter cabinet age signs: wooden board, screw fuses, no free space",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.meter",
+              "title": "Meter number and readings (1.8.0 / 2.8.0)",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.ocr",
+              "title": "Separate OCR pass for digits (the second independent reading)",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.scb",
+              "title": "Service connection box: cover closed, main fuse rating",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.nameplate",
+              "title": "Heating nameplate: brand, year, power",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.hotwater",
+              "title": "Hot water tank, solar thermal and existing PV",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.outdoor",
+              "title": "Outdoor unit surroundings and distances",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.quality",
+              "title": "Photo quality issues attached to every photo fact",
+              "status": "todo",
+              "task": "B4"
+            },
+            {
+              "id": "pf.inspector",
+              "title": "Inspector answers open questions (one at a time, capped rounds)",
+              "status": "todo",
+              "detail": "The store side is ready: open_questions, answer_question, mark_unanswerable.",
+              "task": "B4"
+            }
+          ]
+        },
+        {
+          "id": "transcript",
+          "title": "Transcript facts and speakers",
+          "stage": 5,
+          "tasks": [
+            "C1",
+            "C2",
+            "C6"
+          ],
+          "description": "Speaker roles and facts with verbatim quotes, written with record_fact.",
+          "paths": [
+            "backend/src/copilot/transcript"
+          ],
+          "points": [
+            {
+              "id": "tr.module",
+              "title": "Transcript module implemented (not a stub)",
+              "status": "todo",
+              "detect": {
+                "module": "backend/src/copilot/transcript"
+              }
+            },
+            {
+              "id": "tr.roles",
+              "title": "Speaker roles: consultant, homeowner, other person, media",
+              "status": "todo",
+              "task": "C1"
+            },
+            {
+              "id": "tr.windows",
+              "title": "Extraction in overlapping time windows",
+              "status": "todo",
+              "task": "C2"
+            },
+            {
+              "id": "tr.quotes",
+              "title": "Every fact cites segment indices and a verbatim quote",
+              "status": "todo",
+              "task": "C2"
+            },
+            {
+              "id": "tr.kinds",
+              "title": "Hedges, estimates and measurements kept apart",
+              "status": "todo",
+              "task": "C2"
+            },
+            {
+              "id": "tr.corrections",
+              "title": "Corrections linked with supersedes (same speaker)",
+              "status": "todo",
+              "task": "C2"
+            },
+            {
+              "id": "tr.wishes",
+              "title": "Customer wishes kept apart from consultant proposals",
+              "status": "todo",
+              "task": "C2"
+            },
+            {
+              "id": "tr.otherprop",
+              "title": "Facts about other houses recorded as other_property",
+              "status": "todo",
+              "task": "C2"
+            },
+            {
+              "id": "tr.announced",
+              "title": "Announced photos ('I'll take a photo of ...')",
+              "status": "todo",
+              "task": "C2"
+            },
+            {
+              "id": "tr.search",
+              "title": "Targeted transcript search for open questions",
+              "status": "todo",
+              "task": "C2"
+            },
+            {
+              "id": "tr.voice",
+              "title": "Voice note: speech-to-text into the transcript format",
+              "status": "stretch",
+              "task": "C6"
+            }
+          ]
+        },
+        {
+          "id": "factstore",
+          "title": "Fact Store and resolver",
+          "stage": 6,
+          "tasks": [
+            "C0",
+            "C3",
+            "C3b"
+          ],
+          "description": "Shared memory of a visit: facts in, claims and open questions out. Pure code, deterministic.",
+          "paths": [
+            "backend/src/copilot/fusion"
+          ],
+          "points": [
+            {
+              "id": "fs.gate",
+              "title": "Write gate record_fact: topic, kind, entity, value, evidence checks",
+              "status": "done",
+              "task": "C0",
+              "files": [
+                "backend/src/copilot/fusion/gate.py",
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "detect": {
+                "grep": "def record_fact",
+                "path": "backend/src/copilot/fusion/store.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.numbers",
+              "title": "Spoken numbers by unit: 'seven forty' → 7.4 m, 'two and a half' → 2.5",
+              "status": "done",
+              "task": "C0",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py"
+              ],
+              "detect": {
+                "grep": "half",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.ids",
+              "title": "Spelled IDs with I/1 and O/0 candidates",
+              "status": "done",
+              "task": "C0",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_normalize.py"
+              ],
+              "detect": {
+                "tests": "backend/tests/test_fact_store_normalize.py",
+                "min": 5
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.dates",
+              "title": "Dates in words and numbers, calendar-checked",
+              "status": "done",
+              "task": "C0",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py"
+              ],
+              "detect": {
+                "grep": "datetime",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.quotes",
+              "title": "Verbatim quote check on whole words",
+              "status": "done",
+              "task": "C0",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py",
+                "backend/src/copilot/fusion/verify.py"
+              ],
+              "detect": {
+                "grep": "def quote_in",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.speaker",
+              "title": "Speaker taken from the segment that holds the quote",
+              "status": "done",
+              "task": "C0",
+              "files": [
+                "backend/src/copilot/fusion/verify.py"
+              ],
+              "detect": {
+                "module": "backend/src/copilot/fusion/verify.py",
+                "min": 40
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.chains",
+              "title": "Same-speaker corrections and safe supersedes",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "detect": {
+                "grep": "supersede",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.precedence",
+              "title": "Precedence, compare methods and checklist buckets",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py",
+                "backend/src/copilot/fusion/compare.py"
+              ],
+              "detect": {
+                "module": "backend/src/copilot/fusion/compare.py",
+                "min": 20
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.multi",
+              "title": "Multi-valued topics (present vs absent, low-quality values)",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "detect": {
+                "grep": "(?i)multi",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.ocr",
+              "title": "Photo digits need two independent readings",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "detect": {
+                "grep": "_reading",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.personal",
+              "title": "Personal data only from the customer side",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py",
+                "backend/src/copilot/fusion/topics.py"
+              ],
+              "detect": {
+                "grep": "(?i)personal",
+                "path": "backend/src/copilot/fusion/topics.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.floor",
+              "title": "Confidence floor: weak lone statements need a human",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "detect": {
+                "grep": "min_confidence",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.questions",
+              "title": "Open questions with escalation to the consultant",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "detect": {
+                "grep": "def mark_unanswerable",
+                "path": "backend/src/copilot/fusion/store.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.announced",
+              "title": "Announced-but-missing photo check",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "detect": {
+                "grep": "def _check_announced_photos",
+                "path": "backend/src/copilot/fusion/store.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.user",
+              "title": "User corrections only via record_user_correction",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "detect": {
+                "grep": "def record_user_correction",
+                "path": "backend/src/copilot/fusion/store.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.snapshot",
+              "title": "Snapshots saved under out/runs and reloaded",
+              "status": "done",
+              "task": "C0",
+              "files": [
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "detect": {
+                "grep": "def load",
+                "path": "backend/src/copilot/fusion/store.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.draft",
+              "title": "draft_for_item: claims to option ids, status and evidence",
+              "status": "done",
+              "task": "C3b",
+              "files": [
+                "backend/src/copilot/fusion/items.py"
+              ],
+              "detect": {
+                "grep": "def draft_for_item",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.tests",
+              "title": "Unit tests incl. worked examples and review regressions",
+              "status": "done",
+              "task": "C0",
+              "tests": [
+                "backend/tests/test_fact_store.py",
+                "backend/tests/test_fact_store_normalize.py"
+              ],
+              "detect": {
+                "tests": "backend/tests/test_fact_store*.py",
+                "min": 55
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.textjudge",
+              "title": "LLM text_judge for free-text topics (via copilot.llm)",
+              "status": "todo",
+              "detail": "The optional hook already exists in compare.py. It needs the LLM wrapper (A1).",
+              "task": "C3"
+            },
+            {
+              "id": "fs.aliases",
+              "title": "Entity alias merging used by the extractors",
+              "status": "todo",
+              "detail": "The store supports aliases. No extractor uses them yet.",
+              "task": "C3"
+            }
+          ]
+        },
+        {
+          "id": "answering",
+          "title": "Item answering",
+          "stage": 7,
+          "tasks": [
+            "C4"
+          ],
+          "description": "Checklist items answered from claims, never from raw model output.",
+          "paths": [],
+          "points": [
+            {
+              "id": "ans.choice",
+              "title": "Radio and Checkbox from draft_for_item option ids",
+              "status": "todo",
+              "task": "C4"
+            },
+            {
+              "id": "ans.freetext",
+              "title": "Freetext wording from claims, citing their evidence",
+              "status": "todo",
+              "task": "C4"
+            },
+            {
+              "id": "ans.schema",
+              "title": "Structured outputs generated from item types",
+              "status": "todo",
+              "task": "C4"
+            },
+            {
+              "id": "ans.unknown",
+              "title": "Explicit unknown when sources are silent",
+              "status": "todo",
+              "task": "C4"
+            },
+            {
+              "id": "ans.segment",
+              "title": "One call per checklist segment",
+              "status": "todo",
+              "task": "C4"
+            }
+          ]
+        },
+        {
+          "id": "grounding",
+          "title": "Grounding verifier",
+          "stage": 8,
+          "tasks": [
+            "A4"
+          ],
+          "description": "Final check of every answer against its evidence.",
+          "paths": [
+            "backend/src/copilot/grounding"
+          ],
+          "points": [
+            {
+              "id": "gr.module",
+              "title": "Grounding module implemented (not a stub)",
+              "status": "todo",
+              "detect": {
+                "module": "backend/src/copilot/grounding"
+              }
+            },
+            {
+              "id": "gr.facts",
+              "title": "Fact-level checks on entry (quotes, speakers, values)",
+              "status": "done",
+              "detail": "Runs inside the Fact Store (verify.py).",
+              "files": [
+                "backend/src/copilot/fusion/verify.py"
+              ],
+              "detect": {
+                "file": "backend/src/copilot/fusion/verify.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "gr.answers",
+              "title": "Answer quotes verified against cited segments",
+              "status": "todo",
+              "task": "A4"
+            },
+            {
+              "id": "gr.files",
+              "title": "Photo files and option ids exist",
+              "status": "todo",
+              "task": "A4"
+            },
+            {
+              "id": "gr.status",
+              "title": "Status rules: missing, conflict, needs_human",
+              "status": "todo",
+              "task": "A4"
+            },
+            {
+              "id": "gr.signature",
+              "title": "Signatures always left empty",
+              "status": "todo",
+              "task": "A4"
+            },
+            {
+              "id": "gr.personal",
+              "title": "Personal data never guessed",
+              "status": "todo",
+              "task": "A4"
+            }
+          ]
+        },
+        {
+          "id": "checklist",
+          "title": "Checklist engine and assembly",
+          "stage": 9,
+          "tasks": [
+            "A2"
+          ],
+          "description": "Typed checklist, conditions, required logic and the final FilledChecklist.",
+          "paths": [
+            "backend/src/copilot/checklist"
+          ],
+          "points": [
+            {
+              "id": "cl.module",
+              "title": "Checklist module implemented (not a stub)",
+              "status": "todo",
+              "detect": {
+                "module": "backend/src/copilot/checklist"
+              }
+            },
+            {
+              "id": "cl.models",
+              "title": "Typed models from checklist.types.ts",
+              "status": "todo",
+              "task": "A2"
+            },
+            {
+              "id": "cl.index",
+              "title": "Item index by id",
+              "status": "todo",
+              "task": "A2"
+            },
+            {
+              "id": "cl.conditions",
+              "title": "conditionalAction visibility",
+              "status": "todo",
+              "task": "A2"
+            },
+            {
+              "id": "cl.required",
+              "title": "Required logic per item and per part",
+              "status": "todo",
+              "task": "A2"
+            },
+            {
+              "id": "cl.assembly",
+              "title": "FilledChecklist assembled and validated against the schema",
+              "status": "todo",
+              "task": "A2"
+            }
+          ]
+        },
+        {
+          "id": "flags",
+          "title": "Flags and follow-ups",
+          "stage": 9,
+          "tasks": [
+            "C5"
+          ],
+          "description": "What the planner must look at, each flag linked to evidence.",
+          "paths": [
+            "backend/src/copilot/flags"
+          ],
+          "points": [
+            {
+              "id": "fl.module",
+              "title": "Flags module implemented (not a stub)",
+              "status": "todo",
+              "detect": {
+                "module": "backend/src/copilot/flags"
+              }
+            },
+            {
+              "id": "fl.asbestos",
+              "title": "Possible asbestos roof",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.cabinet",
+              "title": "Meter cabinet replacement likely",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.fuse",
+              "title": "Main fuse rating unknown",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.hotwater",
+              "title": "No hot water tank",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.access",
+              "title": "Access too narrow",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.neighbour",
+              "title": "Outdoor unit close to neighbours",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.listed",
+              "title": "Listed building",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.photo",
+              "title": "Required photo missing or poor photo quality",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.pv",
+              "title": "Existing PV or solar thermal not documented",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.cross",
+              "title": "Photo vs conversation disagreements",
+              "status": "todo",
+              "task": "C5"
+            },
+            {
+              "id": "fl.followups",
+              "title": "Follow-up questions from open consultant questions",
+              "status": "todo",
+              "task": "C5"
+            }
+          ]
+        },
+        {
+          "id": "refine",
+          "title": "Refine loop",
+          "stage": 10,
+          "tasks": [
+            "D3"
+          ],
+          "description": "Planner edits and added photos update only what they affect.",
+          "paths": [
+            "backend/src/copilot/refine"
+          ],
+          "points": [
+            {
+              "id": "rf.module",
+              "title": "Refine module implemented (not a stub)",
+              "status": "todo",
+              "detect": {
+                "module": "backend/src/copilot/refine"
+              }
+            },
+            {
+              "id": "rf.user",
+              "title": "User correction beats every source",
+              "status": "done",
+              "detail": "record_user_correction in the Fact Store.",
+              "files": [
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "detect": {
+                "grep": "def record_user_correction",
+                "path": "backend/src/copilot/fusion/store.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "rf.history",
+              "title": "History of old values on every item",
+              "status": "todo",
+              "task": "D3"
+            },
+            {
+              "id": "rf.recompute",
+              "title": "Recompute only affected items and flags",
+              "status": "todo",
+              "task": "D3"
+            },
+            {
+              "id": "rf.addphoto",
+              "title": "Add a missing photo and re-run its stages",
+              "status": "todo",
+              "task": "D3"
+            }
+          ]
+        },
+        {
+          "id": "llm",
+          "title": "LLM wrapper",
+          "tasks": [
+            "A1"
+          ],
+          "description": "The only module that calls OpenAI.",
+          "paths": [
+            "backend/src/copilot/llm"
+          ],
+          "points": [
+            {
+              "id": "llm.module",
+              "title": "LLM wrapper implemented (not a stub)",
+              "status": "todo",
+              "task": "A1",
+              "detect": {
+                "module": "backend/src/copilot/llm"
+              }
+            },
+            {
+              "id": "llm.structured",
+              "title": "Structured outputs with Pydantic",
+              "status": "todo",
+              "task": "A1"
+            },
+            {
+              "id": "llm.cache",
+              "title": "Disk cache keyed by request hash",
+              "status": "todo",
+              "task": "A1"
+            },
+            {
+              "id": "llm.cost",
+              "title": "Token and cost log",
+              "status": "todo",
+              "task": "A1"
+            },
+            {
+              "id": "llm.budget",
+              "title": "Budget guard (COPILOT_BUDGET_USD)",
+              "status": "todo",
+              "task": "A1"
+            },
+            {
+              "id": "llm.downscale",
+              "title": "Images downscaled before sending",
+              "status": "todo",
+              "task": "A1"
+            },
+            {
+              "id": "llm.models",
+              "title": "Model names only from .env",
+              "status": "done",
+              "files": [
+                "backend/src/copilot/config.py"
+              ],
+              "detect": {
+                "grep": "(?i)model",
+                "path": "backend/src/copilot/config.py"
+              },
+              "updated": "2026-12-11"
+            }
+          ]
+        },
+        {
+          "id": "orchestration",
+          "title": "Orchestration",
+          "tasks": [
+            "A3"
+          ],
+          "description": "Runs the stages in order and saves every intermediate output.",
+          "paths": [
+            "backend/src/copilot/pipeline.py"
+          ],
+          "points": [
+            {
+              "id": "orc.module",
+              "title": "pipeline.py implemented (not a stub)",
+              "status": "todo",
+              "task": "A3",
+              "detect": {
+                "module": "backend/src/copilot/pipeline.py"
+              }
+            },
+            {
+              "id": "orc.order",
+              "title": "Run all stages in order for one visit",
+              "status": "todo",
+              "task": "A3"
+            },
+            {
+              "id": "orc.outputs",
+              "title": "Every stage output saved under out/runs/<visit>/<time>",
+              "status": "partial",
+              "detail": "Only the Fact Store snapshot is saved there so far.",
+              "task": "A3",
+              "files": [
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "orc.cli",
+              "title": "Command to run a visit end to end",
+              "status": "todo",
+              "task": "A3"
+            }
+          ]
+        },
+        {
+          "id": "api",
+          "title": "API",
+          "tasks": [
+            "A5"
+          ],
+          "description": "FastAPI endpoints used by the frontend.",
+          "paths": [
+            "backend/src/copilot/api"
+          ],
+          "points": [
+            {
+              "id": "api.module",
+              "title": "API implemented (not a stub)",
+              "status": "todo",
+              "task": "A5",
+              "detect": {
+                "module": "backend/src/copilot/api"
+              }
+            },
+            {
+              "id": "api.visit",
+              "title": "Create a visit and upload photos, transcript, audio",
+              "status": "todo",
+              "task": "A5"
+            },
+            {
+              "id": "api.run",
+              "title": "Run the pipeline and get the result",
+              "status": "todo",
+              "task": "A5"
+            },
+            {
+              "id": "api.patch",
+              "title": "Patch an item and add a photo",
+              "status": "todo",
+              "task": "A5"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "product",
+      "title": "Product (frontend)",
+      "icon": "🖥️",
+      "description": "What the installer and the jury see: upload, checklist with evidence, flags, fixes.",
+      "components": [
+        {
+          "id": "ui",
+          "title": "Web app",
+          "tasks": [
+            "D1",
+            "D2",
+            "D3"
+          ],
+          "description": "Vite + React + TypeScript.",
+          "paths": [
+            "frontend"
+          ],
+          "points": [
+            {
+              "id": "ui.scaffold",
+              "title": "Frontend scaffolded (Vite + React + TypeScript)",
+              "status": "todo",
+              "task": "D1",
+              "detect": {
+                "file": "frontend/package.json"
+              }
+            },
+            {
+              "id": "ui.types",
+              "title": "Types from checklist.types.ts and the contracts",
+              "status": "todo",
+              "task": "D1"
+            },
+            {
+              "id": "ui.upload",
+              "title": "Upload screen: photos, transcript or voice note",
+              "status": "todo",
+              "task": "D2"
+            },
+            {
+              "id": "ui.checklist",
+              "title": "Checklist view with status chips",
+              "status": "todo",
+              "task": "D2"
+            },
+            {
+              "id": "ui.live",
+              "title": "Items fill in segment by segment while the pipeline runs",
+              "status": "todo",
+              "task": "D2"
+            },
+            {
+              "id": "ui.photo",
+              "title": "Evidence pane: photo with highlighted region",
+              "status": "todo",
+              "task": "D2"
+            },
+            {
+              "id": "ui.quote",
+              "title": "Evidence pane: transcript quote with timestamp",
+              "status": "todo",
+              "task": "D2"
+            },
+            {
+              "id": "ui.conflict",
+              "title": "Conflicts show both sides",
+              "status": "todo",
+              "task": "D2"
+            },
+            {
+              "id": "ui.flags",
+              "title": "Flags panel linked to evidence",
+              "status": "todo",
+              "task": "D2"
+            },
+            {
+              "id": "ui.refine",
+              "title": "Edit a field, drop in a photo, see history",
+              "status": "todo",
+              "task": "D3"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "evaluation",
+      "title": "Evaluation",
+      "icon": "🧪",
+      "description": "Proof that it works: test visits with known answers and honest numbers.",
+      "components": [
+        {
+          "id": "testcases",
+          "title": "Test visits",
+          "tasks": [
+            "D4"
+          ],
+          "description": "Visits with expected answers (see the build-test-case skill).",
+          "paths": [
+            "data/testcases"
+          ],
+          "points": [
+            {
+              "id": "tc.template",
+              "title": "Test-case template (visit.json + expected.json)",
+              "status": "done",
+              "files": [
+                "data/testcases/_template/"
+              ],
+              "detect": {
+                "file": [
+                  "data/testcases/_template/visit.json",
+                  "data/testcases/_template/expected.json"
+                ]
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "tc.composed",
+              "title": "3 composed visits (real transcript + real photos)",
+              "status": "todo",
+              "task": "D4"
+            },
+            {
+              "id": "tc.perturbed",
+              "title": "3 perturbed visits (changed corrections, numbers, removed sections)",
+              "status": "todo",
+              "task": "D4"
+            },
+            {
+              "id": "tc.synthetic",
+              "title": "2 synthetic visits",
+              "status": "todo",
+              "task": "D4"
+            },
+            {
+              "id": "tc.adversarial",
+              "title": "1 adversarial visit",
+              "status": "todo",
+              "task": "D4"
+            },
+            {
+              "id": "tc.otherchecklist",
+              "title": "1 visit on another checklist built from the same blocks",
+              "status": "todo",
+              "task": "D4"
+            }
+          ]
+        },
+        {
+          "id": "evalrunner",
+          "title": "Eval runner and metrics",
+          "tasks": [
+            "A6"
+          ],
+          "description": "Runs every test visit and reports the metrics.",
+          "paths": [
+            "eval"
+          ],
+          "points": [
+            {
+              "id": "ev.runner",
+              "title": "Runner over data/testcases",
+              "status": "todo",
+              "task": "A6",
+              "detect": {
+                "glob": "eval/**/*.py",
+                "min": 1
+              }
+            },
+            {
+              "id": "ev.invention",
+              "title": "Invention rate (must be 0)",
+              "status": "todo",
+              "task": "A6"
+            },
+            {
+              "id": "ev.evidence",
+              "title": "Evidence validity (must be 100%)",
+              "status": "todo",
+              "task": "A6"
+            },
+            {
+              "id": "ev.accuracy",
+              "title": "Accuracy per item type",
+              "status": "todo",
+              "task": "A6"
+            },
+            {
+              "id": "ev.flags",
+              "title": "Flag recall and precision",
+              "status": "todo",
+              "task": "A6"
+            },
+            {
+              "id": "ev.report",
+              "title": "Markdown report in eval/results",
+              "status": "todo",
+              "task": "A6"
+            },
+            {
+              "id": "ev.cost",
+              "title": "Cost and time per visit",
+              "status": "todo",
+              "task": "A6"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "submission",
+      "title": "Demo and submission",
+      "icon": "🎬",
+      "description": "Due Saturday 12 Dec 23:59: working demo, video, repo README, deck.",
+      "components": [
+        {
+          "id": "demo",
+          "title": "Demo and deliverables",
+          "tasks": [
+            "D5"
+          ],
+          "description": "What the jury receives.",
+          "paths": [],
+          "points": [
+            {
+              "id": "sub.e2e",
+              "title": "Working demo end to end",
+              "status": "todo",
+              "task": "D5"
+            },
+            {
+              "id": "sub.video",
+              "title": "Demo video (~5 min), also as a fallback",
+              "status": "todo",
+              "task": "D5"
+            },
+            {
+              "id": "sub.readme",
+              "title": "Final README: setup, design, tests, limits",
+              "status": "todo",
+              "task": "D5"
+            },
+            {
+              "id": "sub.deck",
+              "title": "Pitch deck (6-8 slides)",
+              "status": "todo",
+              "task": "D5"
+            },
+            {
+              "id": "sub.impact",
+              "title": "Business impact estimate (minutes saved, revisits avoided)",
+              "status": "todo",
+              "task": "D5"
+            },
+            {
+              "id": "sub.numbers",
+              "title": "Real eval numbers on a slide",
+              "status": "todo",
+              "task": "D5"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

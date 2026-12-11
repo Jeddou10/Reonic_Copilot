@@ -44,6 +44,7 @@ Then edit the body: fill every section of the template, delete what does not app
 - One task per PR. Split if it grows beyond a few hundred lines of real code.
 - Pipeline or grounding changes: run the `grounding-auditor` reviewer and paste its findings. Data shape changes: run `contract-keeper`.
 - Add the PR link to your handoff line in `docs/STATUS.md`.
+- Update your points in `docs/project_map/map.json` (status, files, tests, `pr` link) and run `python scripts/build_project_map.py --check` (skill `code-chart`).
 
 ## Update after review
 

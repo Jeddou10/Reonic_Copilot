@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "P=\"$(command -v python || command -v python3)\"; [ -n \"$P\" ] && \"$P\" \"$CLAUDE_PROJECT_DIR/scripts/build_project_map.py\" --hook || true",
+            "timeout": 30,
+            "statusMessage": "Updating the project map"
+          }
+        ]
+      }
+    ]
+  }
+}

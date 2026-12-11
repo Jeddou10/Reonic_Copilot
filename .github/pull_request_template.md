@@ -18,6 +18,7 @@ cd backend && uv run pytest
 
 - [ ] No data shape changed, **or** `contracts/` and `docs/OUTPUT_CONTRACT.md` / `docs/FACT_STORE.md` updated in this PR
 - [ ] `docs/TASKS.md` row and `docs/STATUS.md` handoff line updated
+- [ ] Project map points updated in `docs/project_map/map.json`, and `python scripts/build_project_map.py --check` passes (skill `code-chart`)
 - [ ] Decision logged in `docs/DECISIONS.md` if alternatives were weighed
 
 ## Trust checks (pipeline PRs)
