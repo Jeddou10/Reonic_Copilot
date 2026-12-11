@@ -2,6 +2,12 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — Langfuse tracing of pipeline model calls (A1)
+
+- **Every model call made through `copilot.llm` becomes a Langfuse generation, and the trace includes the downscaled photo.** It is the same Langfuse project as the Claude Code plugin, so agent sessions and pipeline runs can be read side by side when debugging and shown in the demo. The cost on each trace is our own estimate, so it matches the cost log.
+- **Optional and fail-safe.** Tracing is off while `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` are empty, and `COPILOT_TRACING=0` turns it off even when they are set. Any SDK or network error is logged once and the run continues.
+- **The tracing calls live in the wrapper**, so no stage has to know about tracing. A stage only wraps a visit in `llm.tracer.run(...)` to group its calls. Rejected: the `langfuse.openai` drop-in client, because it never sees cache hits, our stage and prompt names, or our cost estimate. Rejected for now: OpenTelemetry instrumentation of the OpenAI Agents SDK, because we have no agents yet; add it when the first agent loop lands.
+- Owner: workstream A.
 ## 2026-12-11 — Merged branches stay on GitHub
 
 - **After a merge only the local branch is deleted; the branch on GitHub stays.** Every merged PR keeps its full commit history on a named branch, so anyone (including the jury) can trace how a change was built, not only the squashed commit on `main`. `/fast_check` merged with `--delete-branch`, which had removed seven merged branches; they were restored from their PR head commits. The repository setting "Automatically delete head branches" is off. Rejected: deleting merged branches to keep the branch list short (traceability matters more during the hackathon).

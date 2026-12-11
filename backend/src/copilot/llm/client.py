@@ -1,7 +1,8 @@
 """The only code that talks to OpenAI. Skill: llm-calls.
 
 `LLM.vision_json` sends one downscaled image and a prompt, and returns a Pydantic object (structured output).
-Every call goes: cache -> budget guard -> OpenAI (with retries) -> cost log -> cache.
+Every call goes: cache -> budget guard -> OpenAI (with retries) -> cost log -> cache, and each call (cache hits
+included) is also sent to Langfuse when tracing is configured (copilot.llm.tracing).
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from copilot.llm.cache import DiskCache, request_key
 from copilot.llm.cost import CostLog, estimate_usd
 from copilot.llm.images import DEFAULT_JPEG_QUALITY, DEFAULT_LONG_SIDE, data_url, downscale_jpeg, file_sha256
 from copilot.llm.prompts import Prompt
+from copilot.llm.tracing import Tracer
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -41,11 +43,12 @@ class LLMResult(Generic[T]):
 
 
 class LLM:
-    def __init__(self, cfg: Settings | None = None, client: Any = None):
+    def __init__(self, cfg: Settings | None = None, client: Any = None, tracer: Tracer | None = None):
         self.cfg = cfg or default_settings
         self._client = client  # injected in tests; created lazily otherwise
         self.cache = DiskCache(self.cfg.copilot_cache_dir)
         self.costs = CostLog(self.cfg.copilot_cache_dir / "cost_log.jsonl")
+        self.tracer = tracer or Tracer(self.cfg)
 
     # ------------------------------------------------------------------ public
 
@@ -72,9 +75,15 @@ class LLM:
             temperature=self.cfg.copilot_temperature,
         )
         log = {"stage": stage, "model": model, "prompt": f"{prompt.name}@{prompt.version}", "input": image_path.name}
+        trace = {"name": f"{stage}:{prompt.name}", "model": model, "version": prompt.version,
+                 "metadata": {**log, "schema": schema.__name__},
+                 "model_parameters": {"detail": detail, "long_side": long_side, "max_output_tokens": max_output_tokens,
+                                      "temperature": self.cfg.copilot_temperature}}
 
         if not no_cache and (hit := self.cache.get(key)) is not None:
             self.costs.append({**log, "cacheHit": True, "usd": 0.0, "inputTokens": 0, "outputTokens": 0, "latencyS": 0})
+            with self.tracer.generation(**trace, input={"prompt": prompt.text, "image": image_path.name}) as gen:
+                gen.record(output=hit["parsed"], cacheHit=True)
             return LLMResult(schema.model_validate(hit["parsed"]), True, 0.0, model)
 
         price_in, price_out = self.cfg.copilot_vision_price_in_per_m, self.cfg.copilot_vision_price_out_per_m
@@ -93,18 +102,24 @@ class LLM:
         if self.cfg.copilot_temperature is not None:
             kwargs["temperature"] = self.cfg.copilot_temperature
 
-        t0 = time.perf_counter()
-        resp = self._call_with_retries(kwargs)
-        latency = round(time.perf_counter() - t0, 2)
+        # The photo goes to Langfuse as a data URL (uploaded as media) unless COPILOT_TRACE_IMAGES=0.
+        trace_input = (kwargs["input"] if self.cfg.copilot_trace_images
+                       else {"prompt": prompt.text, "image": image_path.name})
+        with self.tracer.generation(**trace, input=trace_input) as gen:  # an exception marks it ERROR
+            t0 = time.perf_counter()
+            resp = self._call_with_retries(kwargs)
+            latency = round(time.perf_counter() - t0, 2)
 
-        parsed = getattr(resp, "output_parsed", None)
-        usage = getattr(resp, "usage", None)
-        tin, tout = int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
-        usd = estimate_usd(tin, tout, price_in, price_out)
-        self.costs.append({**log, "cacheHit": False, "usd": round(usd, 6), "inputTokens": tin, "outputTokens": tout,
-                           "latencyS": latency, "ok": parsed is not None})
-        if parsed is None:
-            raise RuntimeError(f"{stage}: model returned no parseable output for {image_path.name}")
+            parsed = getattr(resp, "output_parsed", None)
+            usage = getattr(resp, "usage", None)
+            tin, tout = int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
+            usd = estimate_usd(tin, tout, price_in, price_out)
+            self.costs.append({**log, "cacheHit": False, "usd": round(usd, 6), "inputTokens": tin,
+                               "outputTokens": tout, "latencyS": latency, "ok": parsed is not None})
+            gen.record(output=json.loads(parsed.model_dump_json()) if parsed is not None else None,
+                       input_tokens=tin, output_tokens=tout, usd=usd, cacheHit=False, latencyS=latency)
+            if parsed is None:
+                raise RuntimeError(f"{stage}: model returned no parseable output for {image_path.name}")
         self.cache.put(key, {"parsed": json.loads(parsed.model_dump_json()), "model": model,
                              "inputTokens": tin, "outputTokens": tout})
         return LLMResult(parsed, False, usd, model, tin, tout)
