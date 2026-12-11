@@ -1056,6 +1056,25 @@
                 "backend/tests/test_photo_quality.py"
               ],
               "updated": "2026-12-11"
+            },
+            {
+              "id": "triage.cascade",
+              "title": "Triage escalates doubtful photos (two luna reads disagree, not sure, quality doubt) to sol",
+              "status": "done",
+              "task": "B2",
+              "updated": "2026-12-12",
+              "detail": "48 catalog photos: first choice 43/48, among answers 48/48, unusable recall 1.0, $0.20 per run; 9 photos to sol, 1 needs human (very dark basement).",
+              "files": [
+                "backend/src/copilot/photos/vision.py",
+                "eval/triage_eval.py"
+              ],
+              "tests": [
+                "backend/tests/test_cascade.py"
+              ],
+              "detect": {
+                "grep": "def cascade_classifier",
+                "path": "backend/src/copilot/photos/vision.py"
+              }
             }
           ]
         },
@@ -1164,6 +1183,25 @@
               "tests": [
                 "backend/tests/test_photo_slots.py"
               ]
+            },
+            {
+              "id": "slots.retake",
+              "title": "Specific retake requests instead of false missing-photo flags",
+              "status": "done",
+              "task": "B3",
+              "updated": "2026-12-12",
+              "detail": "Unusable-only slot -> retake flag; subject seen but requirement unmet -> retake flag with the strong model's reason; unsure candidates -> needs_human. Measured on the unreadable boiler nameplate: sol -> full-resolution rung -> needs_human + retake request ($0.044).",
+              "files": [
+                "backend/src/copilot/photos/slots.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_slots.py",
+                "backend/tests/test_cascade.py"
+              ],
+              "detect": {
+                "grep": "photo-retake-",
+                "path": "backend/src/copilot/photos/slots.py"
+              }
             }
           ]
         },
@@ -2248,6 +2286,24 @@
                 "path": "backend/src/copilot/llm/client.py"
               },
               "updated": "2026-12-11"
+            },
+            {
+              "id": "llm.cascade",
+              "title": "Escalation cascade: cheap model first, stronger rungs only on doubt, then a human",
+              "status": "done",
+              "task": "A1",
+              "updated": "2026-12-12",
+              "detail": "run_cascade(rungs, call, judge) with a plain-code judge; vision_json(effort=...) per rung. Used by triage and the slot double-check.",
+              "files": [
+                "backend/src/copilot/llm/cascade.py"
+              ],
+              "tests": [
+                "backend/tests/test_cascade.py"
+              ],
+              "detect": {
+                "grep": "def run_cascade",
+                "path": "backend/src/copilot/llm/cascade.py"
+              }
             }
           ]
         },

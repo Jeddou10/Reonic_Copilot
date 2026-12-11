@@ -68,6 +68,8 @@ def score(rows: list[tuple[dict, PhotoAnalysis]]) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--offline", action="store_true", help="code gates only, no model call")
+    ap.add_argument("--cascade", action="store_true",
+                    help="escalation cascade: luna, second luna read, sol, sol-max (models from .env)")
     ap.add_argument("--model", help="vision model id (default: COPILOT_VISION_MODEL)")
     ap.add_argument("--effort", help="reasoning effort: none|minimal|low|medium|high (default: from .env)")
     ap.add_argument("--price-in", type=float, help="USD per 1M input tokens for --model")
@@ -92,7 +94,7 @@ def main() -> int:
     classify, cfg, captured = None, None, {}
     if not args.offline:
         from copilot.llm import LLM, CostLog
-        from copilot.photos.vision import model_classifier
+        from copilot.photos.vision import cascade_classifier, model_classifier
 
         update = {k: v for k, v in {
             "copilot_vision_model": args.model, "copilot_vision_reasoning_effort": args.effort,
@@ -102,7 +104,7 @@ def main() -> int:
         spent = CostLog(cfg.copilot_cache_dir / "cost_log.jsonl").total_usd()
         cfg = cfg.model_copy(update={"copilot_machine_budget_usd": min(cfg.copilot_machine_budget_usd,
                                                                        spent + args.max_usd)})
-        inner = model_classifier(LLM(cfg), detail=args.detail)
+        inner = cascade_classifier(LLM(cfg)) if args.cascade else model_classifier(LLM(cfg), detail=args.detail)
 
         def classify(path: Path):
             r = inner(path)
@@ -113,7 +115,9 @@ def main() -> int:
     analyses = triage.run(paths, classify=classify, workers=args.workers)
     rows = [(expected(e), a) for e, a in zip(catalog, analyses, strict=True)]
     metrics = score(rows)
-    model = "offline" if args.offline else cfg.copilot_vision_model
+    model = "offline" if args.offline else (
+        f"cascade {cfg.copilot_vision_model} -> {cfg.copilot_vision_strong_model}" if args.cascade
+        else cfg.copilot_vision_model)
     effort = None if args.offline else cfg.copilot_vision_reasoning_effort
     metas = list(captured.values())
     errors = [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]
@@ -130,6 +134,20 @@ def main() -> int:
         "avgLatencyS": round(sum(m.get("latencyS", 0) for m in metas) / len(metas), 2) if metas else 0,
         "wallClockS": round((datetime.now() - started).total_seconds(), 1),
     })
+    if args.cascade:
+        steps = {f: m.get("steps", []) for f, m in captured.items()}
+        by_rung: dict[str, dict] = defaultdict(lambda: {"calls": 0, "usd": 0.0})
+        for st in steps.values():
+            for x in st:
+                by_rung[x["rung"]]["calls"] += 1
+                by_rung[x["rung"]]["usd"] = round(by_rung[x["rung"]]["usd"] + x["originalUsd"], 4)
+        metrics["cascade"] = {
+            "acceptedAt": dict(Counter(m.get("acceptedRung") or "none (needs human)" for m in captured.values())),
+            "escalatedToStrong": sorted(f[23:29] for f, st in steps.items() if any(x["rung"].startswith("sol") for x in st)),
+            "needsHuman": sorted(a.file[23:29] for a in analyses if a.triaged_by.needs_human),
+            "byRung": dict(by_rung),
+            "reasons": {a.file[23:29]: a.triaged_by.escalations for a in analyses if a.triaged_by.escalations},
+        }
 
     label = args.label or f"{model}-{effort or 'default'}"
     out = REPO_ROOT / "eval" / "results" / f"{started:%Y%m%d-%H%M%S}-{label}"
@@ -141,6 +159,8 @@ def main() -> int:
                                                "categoryPrimaryOrSecondary", "unusableRecall", "falseUnusable",
                                                "costUsdPerRun", "newSpendUsd", "avgReasoningTokens",
                                                "avgLatencyS", "modelErrors")}, indent=1))
+    if "cascade" in metrics:
+        print(json.dumps(metrics["cascade"], indent=1))
     print(f"report: {out / 'triage_report.md'}")
     return 0
 

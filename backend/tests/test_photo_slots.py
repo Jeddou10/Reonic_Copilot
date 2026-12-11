@@ -186,6 +186,46 @@ def test_status_notes_are_recomputed_after_the_double_check(tmp_path):
     assert results[0].notes == ["To confirm on the photo: the nameplate text is readable."]
 
 
+def test_unsure_candidates_make_needs_human_not_missing(tmp_path):
+    s = slot()
+    photos = [photo("outside.jpg", ["wall_penetration_outside"])]
+    results = S.assign(photos, [s])
+
+    def check(_s, path):
+        return S.SlotCheckVLM(shows_subject="unsure", meets_requirement="not_applicable", reason="too dark to tell")
+
+    S.double_check_missing(results, photos, tmp_path, check)
+    [r] = results
+    assert r.status == "needs_human" and "unsure" in r.placements[0].reason
+    flags, _ = S.flags_and_followups(results)
+    assert not any(f["category"] == "missing" for f in flags)
+
+
+def test_requirement_not_met_gives_a_specific_retake_request(tmp_path):
+    s = slot(("heating_nameplate",), verify="the nameplate text is readable", title="Nameplate")
+    photos = [photo("heat.jpg", ["heating_system"])]
+    results = S.assign(photos, [s])
+
+    def check(_s, path):
+        return S.SlotCheckVLM(shows_subject="yes", meets_requirement="no", reason="text too small to read")
+
+    S.double_check_missing(results, photos, tmp_path, check)
+    flags, followups = S.flags_and_followups(results)
+    [f] = [f for f in flags if f["id"].startswith("photo-retake")]
+    assert "text too small" in f["text"] and f["category"] == "quality"
+    assert "retake" in followups[0]["question"].lower()
+
+
+def test_only_unusable_photo_asks_for_a_retake_not_a_new_photo():
+    s = slot(("heating_nameplate",), title="Nameplate")
+    results = S.assign([photo("blurry.jpg", ["heating_nameplate"], usable="unusable", issues=["blur", "finger"])], [s])
+    [r] = results
+    assert r.status == "missing" and r.unusable == [("blurry.jpg", "blur, finger")]
+    flags, followups = S.flags_and_followups(results)
+    assert [f["category"] for f in flags] == ["quality"] and "unusable" in flags[0]["text"]
+    assert "retake" in followups[0]["question"]
+
+
 # ------------------------------------------------------------------ output
 
 def test_image_answers_and_flags_match_the_contract():

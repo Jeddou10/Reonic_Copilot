@@ -59,6 +59,8 @@ class Placement:
     primary: bool
     usable: str
     confirmed_by: Literal["triage", "strong_check"] = "triage"
+    retake: str | None = None
+    """Set when the strong model sees the subject but the slot's requirement is not met (e.g. unreadable text)."""
 
 
 @dataclass
@@ -69,6 +71,8 @@ class SlotResult:
     notes: list[str] = field(default_factory=list)
     checked: bool = False
     """True once the strong-model double-check ran for this slot."""
+    unusable: list[tuple[str, str]] = field(default_factory=list)
+    """(file, problems) of matching photos that triage marked unusable: the photo exists but needs a retake."""
 
 
 # ------------------------------------------------------------------------------------------------ loading
@@ -108,6 +112,8 @@ def assign(analyses: list[PhotoAnalysis], slots: list[Slot]) -> list[SlotResult]
         cands.sort(key=lambda a: (a.category not in slot.categories, a.quality.usable != "good",
                                   -CONFIDENCE_RANK.get(a.confidence, 0), order[a.file]))
         res = SlotResult(slot=slot)
+        res.unusable = [(a.file, ", ".join(a.quality.issues) or "see triage notes") for a in analyses
+                        if a.quality.usable == "unusable" and set(a.categories) & set(slot.categories)]
         for a in cands[: slot.max_attachments]:
             primary = a.category in slot.categories
             matched = sorted(set(a.categories) & set(slot.categories))
@@ -199,53 +205,102 @@ def double_check_missing(results: list[SlotResult], analyses: list[PhotoAnalysis
                     res.notes.append(f"Strong-model check of {p.file} failed: {type(exc).__name__}.")
                     kept.append(p)
                     continue
-                if v.shows_subject == "yes":
-                    ok = v.meets_requirement in ("yes", "not_applicable") or not res.slot.verify
-                    kept.append(replace(p, reason=f"{p.reason}; strong-model check: {v.reason}",
-                                        confirmed_by="strong_check" if ok else "triage"))
-                elif v.shows_subject == "unsure":
-                    kept.append(p)
+                if v.shows_subject in ("yes", "unsure"):
+                    kept.append(_checked(p, v, res.slot, f"{p.reason}; "))
             res.placements = kept + res.placements[k:]
             if res.placements:
                 _set_status(res)
                 continue
             res.notes.append("The strong model rejected the side-subject photos.")
         cands = candidates_for(res.slot, analyses, k)
-        hits = []
+        hits, unsure, failed = [], [], 0
         for a in cands:
             try:
                 v = check(res.slot, Path(photo_dir) / a.file)
             except Exception as exc:  # noqa: BLE001 - a failed check leaves the slot missing, never filled
                 res.notes.append(f"Strong-model check of {a.file} failed: {type(exc).__name__}.")
+                failed += 1
                 continue
             if v.shows_subject == "yes":
                 hits.append((a, v))
-        for a, v in hits[: res.slot.max_attachments]:
-            ok = v.meets_requirement in ("yes", "not_applicable") or not res.slot.verify
-            res.placements.append(Placement(
-                a.file, f"strong-model check: {v.reason} (triage said {', '.join(a.categories)})", False,
-                a.quality.usable, "strong_check" if ok else "triage"))
+            elif v.shows_subject == "unsure":
+                unsure.append((a, v))
+        # Unsure candidates are shown for a human (needs_human), never counted as found, never dropped as "missing".
+        for a, v in (hits or unsure)[: res.slot.max_attachments]:
+            base = Placement(a.file, "", False, a.quality.usable)
+            res.placements.append(_checked(base, v, res.slot, f"triage said {', '.join(a.categories)}; "))
         if hits:
             res.notes.append(f"Found by the strong-model double-check; triage had sorted it as {hits[0][0].category}.")
+        elif unsure:
+            res.notes.append("The strong model was unsure about these photos even after escalation; please check.")
+        elif cands and failed == len(cands):
+            res.checked = False  # never claim a double-check that did not happen
+            res.notes.append("The strong-model double-check could not run; the slot was not double-checked.")
         else:
-            res.notes.append(f"Double-checked {len(cands)} candidate photo(s) with the strong model: none shows it."
+            res.notes.append(f"Double-checked {len(cands) - failed} candidate photo(s) with the strong model: none shows it."
                              if cands else "No plausible candidate photo for a double-check.")
         _set_status(res)
     return results
 
 
-def strong_checker(llm=None) -> Checker:
-    """Checker backed by the strong vision model (`strong=True`), prompt prompts/slot_check.md."""
-    from copilot.llm import LLM, Prompt, load_prompt
+def _checked(p: Placement, v: SlotCheckVLM, slot: Slot, prefix: str) -> Placement:
+    """A placement updated with one strong-model answer (yes or unsure)."""
+    if v.shows_subject == "unsure":
+        return replace(p, reason=f"{prefix}strong model unsure: {v.reason}", confirmed_by="triage")
+    ok = v.meets_requirement in ("yes", "not_applicable") or not slot.verify
+    retake = v.reason if slot.verify and v.meets_requirement == "no" else None
+    return replace(p, reason=f"{prefix}strong-model check: {v.reason}",
+                   confirmed_by="strong_check" if ok else "triage", retake=retake)
+
+
+# Ladder for the slot check: sol -> same photo at full resolution (small text) -> sol with more reasoning -> human.
+FULL_RES = 2048  # downscale never upscales, so this sends the original pixels
+
+
+def slot_check_judge(slot: Slot):
+    def judge(steps) -> str | None:
+        last = steps[-1]
+        v: SlotCheckVLM = last.parsed
+        if v.shows_subject == "unsure":
+            return "strong model unsure whether the photo shows the subject"
+        if slot.verify and v.shows_subject == "yes" and v.meets_requirement in ("no", "unsure") \
+                and last.rung.long_side < FULL_RES:
+            return "requirement not confirmed at normal size: look at the full-resolution photo"
+        if slot.verify and v.shows_subject == "yes" and v.meets_requirement == "unsure":
+            return "requirement still unsure"
+        return None
+    return judge
+
+
+def strong_checker(llm=None, rungs: list | None = None) -> Checker:
+    """Checker backed by the strong vision model (`strong=True`) with the escalation ladder, prompt slot_check.md.
+    When no rung is sure, the answer is `unsure` (the slot then stays needs_human)."""
+    from copilot.llm import LLM, Prompt, Rung, load_prompt, run_cascade
 
     llm = llm or LLM()
     base = load_prompt(Path(__file__).parent / "prompts" / "slot_check.md")
+    rungs = rungs or [Rung("sol", strong=True), Rung("sol-full-res", strong=True, long_side=FULL_RES, detail="high"),
+                      Rung("sol-max", strong=True, effort="medium", long_side=FULL_RES, detail="high")]
 
     def check(slot: Slot, path: Path) -> SlotCheckVLM:
         slot_text = slot.label + (f" ({slot.item_description})" if slot.item_description else "")
-        text = base.text.replace("{slot}", slot_text).replace("{requirement}", slot.verify or "none")
-        return llm.vision_json(stage="slot_check", prompt=Prompt(base.name, base.version, text), image_path=path,
-                               schema=SlotCheckVLM, strong=True).parsed
+        prompt = Prompt(base.name, base.version,
+                        base.text.replace("{slot}", slot_text).replace("{requirement}", slot.verify or "none"))
+
+        def call(r):
+            return llm.vision_json(stage="slot_check", prompt=prompt, image_path=path, schema=SlotCheckVLM,
+                                   strong=r.strong, effort=r.effort, long_side=r.long_side, detail=r.detail)
+
+        res = run_cascade(rungs, call, slot_check_judge(slot))
+        if res.last_answer is None:
+            raise RuntimeError("every rung failed: " + "; ".join(s.error or "" for s in res.steps))
+        v: SlotCheckVLM = (res.accepted or res.last_answer).parsed
+        tried = f" [after {', '.join(s.rung.name for s in res.steps)}]" if len(res.steps) > 1 else ""
+        if res.accepted is None:
+            return v.model_copy(update={"shows_subject": "unsure" if v.shows_subject != "no" else "no",
+                                        "meets_requirement": "unsure" if slot.verify else v.meets_requirement,
+                                        "reason": v.reason + tried})
+        return v.model_copy(update={"reason": v.reason + tried})
 
     return check
 
@@ -270,7 +325,9 @@ def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> lis
         evidence, notes = [], []
         for r in rs:
             evidence += [{"type": "photo", "file": p.file, "note": f"{r.slot.part_title}: {p.reason}"} for p in r.placements]
-            if r.status == "missing":
+            if r.status == "missing" and r.unusable:
+                notes.append(f"'{r.slot.part_title}': photo exists but is unusable, retake needed.")
+            elif r.status == "missing":
                 notes.append(f"No photo for '{r.slot.part_title}'" + (" (required)." if r.slot.required else "."))
             notes += [f"{r.slot.part_title}: {n}" for n in r.notes]
             if r.slot.note and r.placements:
@@ -289,6 +346,25 @@ def flags_and_followups(results: list[SlotResult]) -> tuple[list[dict], list[dic
     flags, followups = [], []
     for r in results:
         s = r.slot
+        if r.status == "missing" and r.unusable:
+            files = ", ".join(f"{f} ({why})" for f, why in r.unusable)
+            flags.append({"id": f"photo-retake-{s.part_id[:8]}", "level": "medium" if s.required else "low",
+                          "category": "quality", "text": f"Photo for {s.label} exists but is unusable: {files}.",
+                          "itemIds": [s.item_id],
+                          "evidence": [{"type": "photo", "file": f, "note": why} for f, why in r.unusable],
+                          "suggestedAction": "Retake this photo (sharp, well lit, nothing in front of the lens)."})
+            followups.append({"itemIds": [s.item_id], "audience": "consultant",
+                              "question": f"The photo for '{s.label}' is unusable ({r.unusable[0][1]}). Could you retake it?"})
+            continue
+        retakes = [p for p in r.placements if p.retake]
+        if retakes and r.status == "needs_human" and len(retakes) == len(r.placements):
+            flags.append({"id": f"photo-retake-{s.part_id[:8]}", "level": "low", "category": "quality",
+                          "text": f"{s.label}: shown, but not usable yet. Needed: {s.verify}. Strong model: {retakes[0].retake}",
+                          "itemIds": [s.item_id],
+                          "evidence": [{"type": "photo", "file": p.file, "note": p.retake} for p in retakes],
+                          "suggestedAction": "Retake closer, steady and without flash or glare."})
+            followups.append({"itemIds": [s.item_id], "audience": "consultant",
+                              "question": f"Could you retake '{s.label}' so that {s.verify}?"})
         if s.required and r.status == "missing":
             checked = " (double-checked with the strong model)" if r.checked else ""
             flags.append({"id": f"photo-missing-{s.part_id[:8]}", "level": "medium", "category": "missing",
