@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,6 +28,8 @@ class Settings(BaseSettings):
     copilot_machine_budget_usd: float = 15.0
     copilot_temperature: float | None = None
     """Sent only when set: some models reject a temperature parameter."""
+    copilot_vision_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
+    """Reasoning effort for the vision model, sent only when set (reasoning models only). Chosen by measurement."""
     copilot_cache_dir: Path = REPO_ROOT / ".cache" / "llm"
 
     @field_validator("copilot_cache_dir")
@@ -35,7 +38,13 @@ class Settings(BaseSettings):
         """A relative path in .env is relative to the repo root, not to wherever the command runs."""
         return v if v.is_absolute() else REPO_ROOT / v
 
-    @field_validator("copilot_temperature", mode="before")
+    @field_validator("copilot_vision_price_in_per_m", "copilot_vision_price_out_per_m", "copilot_text_price_in_per_m",
+                     "copilot_text_price_out_per_m", mode="before")
+    @classmethod
+    def _empty_price_is_unset(cls, v):
+        return 0.0 if v in ("", None) else v
+
+    @field_validator("copilot_temperature", "copilot_vision_reasoning_effort", mode="before")
     @classmethod
     def _empty_is_none(cls, v):
         return None if v in ("", None) else v

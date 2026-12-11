@@ -121,7 +121,19 @@ def test_request_shape(tmp_path, photo):
     content = kw["input"][0]["content"]
     assert content[0] == {"type": "input_text", "text": "What is this?"}
     assert content[1]["image_url"].startswith("data:image/jpeg;base64,") and content[1]["detail"] == "low"
-    assert "temperature" not in kw  # only sent when configured
+    assert "temperature" not in kw and "reasoning" not in kw  # only sent when configured
+
+
+def test_reasoning_effort_is_sent_logged_and_keyed(tmp_path, photo):
+    llm, fake = make(tmp_path, copilot_vision_reasoning_effort="low")
+    r = llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    assert fake.calls[0]["reasoning"] == {"effort": "low"}
+    assert llm.costs.records()[0]["reasoningEffort"] == "low"
+    other, fake2 = make(tmp_path, copilot_vision_reasoning_effort="medium")  # same cache dir, different effort
+    other.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    assert len(fake2.calls) == 1
+    hit = llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    assert hit.cache_hit and hit.original_usd == pytest.approx(r.usd) and hit.input_tokens == 1000
 
 
 def test_downscale_long_side_and_no_upscale(tmp_path, photo):
@@ -133,6 +145,12 @@ def test_downscale_long_side_and_no_upscale(tmp_path, photo):
     Image.new("RGB", (400, 300)).save(small)
     with Image.open(io.BytesIO(downscale_jpeg(small, 1024))) as im:
         assert im.size == (400, 300)
+
+
+def test_empty_env_values_mean_unset():
+    cfg = Settings(_env_file=None, copilot_vision_price_in_per_m="", copilot_temperature="",
+                   copilot_vision_reasoning_effort="")
+    assert (cfg.copilot_vision_price_in_per_m, cfg.copilot_temperature, cfg.copilot_vision_reasoning_effort) == (0.0, None, None)
 
 
 def test_relative_cache_dir_is_repo_relative():

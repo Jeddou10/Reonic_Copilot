@@ -38,6 +38,10 @@ class LLMResult(Generic[T]):
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
+    reasoning_tokens: int = 0
+    original_usd: float = 0.0
+    """What the call cost when it was first made (also on cache hits), for cost-per-visit reports."""
+    latency_s: float = 0.0
 
 
 class LLM:
@@ -69,13 +73,17 @@ class LLM:
             kind="vision_json", model=model, prompt_name=prompt.name, prompt_version=prompt.version,
             prompt_text=prompt.text, image_sha256=file_sha256(image_path), long_side=long_side,
             jpeg_quality=DEFAULT_JPEG_QUALITY, detail=detail, schema=schema.model_json_schema(),
-            temperature=self.cfg.copilot_temperature,
+            temperature=self.cfg.copilot_temperature, reasoning_effort=self.cfg.copilot_vision_reasoning_effort,
         )
-        log = {"stage": stage, "model": model, "prompt": f"{prompt.name}@{prompt.version}", "input": image_path.name}
+        effort = self.cfg.copilot_vision_reasoning_effort
+        log = {"stage": stage, "model": model, "reasoningEffort": effort, "prompt": f"{prompt.name}@{prompt.version}",
+               "input": image_path.name}
 
         if not no_cache and (hit := self.cache.get(key)) is not None:
             self.costs.append({**log, "cacheHit": True, "usd": 0.0, "inputTokens": 0, "outputTokens": 0, "latencyS": 0})
-            return LLMResult(schema.model_validate(hit["parsed"]), True, 0.0, model)
+            return LLMResult(schema.model_validate(hit["parsed"]), True, 0.0, model,
+                             int(hit.get("inputTokens", 0)), int(hit.get("outputTokens", 0)),
+                             int(hit.get("reasoningTokens", 0)), float(hit.get("usd", 0.0)), float(hit.get("latencyS", 0.0)))
 
         price_in, price_out = self.cfg.copilot_vision_price_in_per_m, self.cfg.copilot_vision_price_out_per_m
         if price_in <= 0 or price_out <= 0:
@@ -92,6 +100,8 @@ class LLM:
         }
         if self.cfg.copilot_temperature is not None:
             kwargs["temperature"] = self.cfg.copilot_temperature
+        if effort:
+            kwargs["reasoning"] = {"effort": effort}
 
         t0 = time.perf_counter()
         resp = self._call_with_retries(kwargs)
@@ -100,14 +110,17 @@ class LLM:
         parsed = getattr(resp, "output_parsed", None)
         usage = getattr(resp, "usage", None)
         tin, tout = int(getattr(usage, "input_tokens", 0) or 0), int(getattr(usage, "output_tokens", 0) or 0)
+        details = getattr(usage, "output_tokens_details", None)
+        treason = int(getattr(details, "reasoning_tokens", 0) or 0)  # already counted (and billed) in output_tokens
         usd = estimate_usd(tin, tout, price_in, price_out)
         self.costs.append({**log, "cacheHit": False, "usd": round(usd, 6), "inputTokens": tin, "outputTokens": tout,
-                           "latencyS": latency, "ok": parsed is not None})
+                           "reasoningTokens": treason, "latencyS": latency, "ok": parsed is not None})
         if parsed is None:
             raise RuntimeError(f"{stage}: model returned no parseable output for {image_path.name}")
-        self.cache.put(key, {"parsed": json.loads(parsed.model_dump_json()), "model": model,
-                             "inputTokens": tin, "outputTokens": tout})
-        return LLMResult(parsed, False, usd, model, tin, tout)
+        self.cache.put(key, {"parsed": json.loads(parsed.model_dump_json()), "model": model, "reasoningEffort": effort,
+                             "inputTokens": tin, "outputTokens": tout, "reasoningTokens": treason,
+                             "usd": round(usd, 6), "latencyS": latency})
+        return LLMResult(parsed, False, usd, model, tin, tout, treason, usd, latency)
 
     # ------------------------------------------------------------------ internals
 
