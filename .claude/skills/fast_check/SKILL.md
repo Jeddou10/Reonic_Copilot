@@ -227,16 +227,18 @@ gh pr view --json number,mergeable,mergeStateStatus,statusCheckRollup,isDraft
 5. `--no-merge` was not given.
 
 ```bash
-gh pr merge <number> --squash --delete-branch --subject "[<task-id>] <what it does> (#<number>)"
-git switch main && git pull
+gh pr merge <number> --squash --delete-branch=false --subject "[<task-id>] <what it does> (#<number>)"
+git switch main && git pull && git branch -D <branch>   # local only, after the merge is confirmed
 ```
+
+**Keep the branch on GitHub** so every merged PR stays traceable: never `--delete-branch`, never `git push --delete`. Delete only the local branch. Git does not see a squash merge as merged, so `-d` refuses; use `-D`, but only once `gh pr view <number> --json state` says `MERGED`.
 
 **If any condition fails, do not merge.** Leave the PR open and say exactly which condition failed:
 - `CONFLICTING`: list the conflicting files from B2 and who owns them (`docs/STATUS.md` owners table).
 - `BLOCKED` verdict: list the blockers; the human fixes them and runs `/fast_check` again.
 - Failing or pending checks or branch protection: name them.
 
-Never use `--admin`, never bypass branch protection, never force-push `main`, never merge someone else's PR.
+Never use `--admin`, never bypass branch protection, never force-push `main`, never merge someone else's PR, never delete a branch on GitHub.
 
 ### B5. Finish
 

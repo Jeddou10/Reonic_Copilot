@@ -118,7 +118,7 @@ All work, by humans and agents alike, goes through a branch and a pull request. 
 5. **Review, then merge.** A human teammate reviews and **squash-merges**. An agent never merges its own PR, and never approves one. **One exception:** when a human types `/fast_check`, the agent runs the integration check and squash-merges the PR itself if it has no conflict with `main`, no blocker findings and passing tests (`.claude/skills/fast_check/SKILL.md`). **Second exception:** when a human types `/check-and-merge`, the agent takes that human's open PRs one by one, solves merge conflicts (keeping both sides), runs the tests, and squash-merges each one that passes (`.claude/skills/check-and-merge/SKILL.md`). Use the `grounding-auditor` and `contract-keeper` reviewers on pipeline and contract PRs and paste their findings into the PR.
 6. **Never** push to `main`, force-push to `main`, or force-push a branch someone else is working on. On your own branch, only `git push --force-with-lease`, and only after a rebase.
 7. **Conflicts in `docs/STATUS.md` and `docs/TASKS.md`:** keep both sides; these files are shared logs, not code.
-8. **After merge:** delete the branch, switch back to `main`, pull.
+8. **After merge:** switch back to `main`, pull, and delete only the **local** branch (`git branch -D <branch>` once the PR shows `MERGED`; git does not see squash merges as merged). **Keep the branch on GitHub** so every merged PR stays traceable: never `gh pr merge --delete-branch`, never `git push origin --delete`.
 
 ## 8. Skills (task playbooks)
 

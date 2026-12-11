@@ -59,15 +59,18 @@ git push                                   # after a rebase only: git push --for
 - Exception: a human types `/fast_check`. The agent then checks every component edge and flow and squash-merges the PR itself only if there is no conflict with `main`, no blocker and tests pass (`.claude/skills/fast_check/SKILL.md`).
 - Exception: a human types `/check-and-merge`. The agent then takes all of that human's open PRs, solves conflicts with `main` in a separate worktree (merging `main` in, never force-pushing), runs the tests and squash-merges each PR that passes (`.claude/skills/check-and-merge/SKILL.md`).
 - Under time pressure, reviews should take minutes, not hours: keep PRs small and say exactly how to test.
-- After merge:
+- After merge, delete only the **local** branch and keep the one on GitHub, so every merged PR stays traceable:
 
 ```bash
-git switch main && git pull && git branch -d feat/C0-fact-store
+git switch main && git pull && git branch -D feat/C0-fact-store   # local only
 ```
+
+  Git does not see a squash merge as merged, so `-d` refuses; use `-D`, but only once `gh pr view <number> --json state` says `MERGED`. Never `gh pr merge --delete-branch` and never `git push origin --delete <branch>`.
 
 ## Never
 
 - Commit or push to `main`.
 - Force-push `main`, or force-push a branch someone else works on.
+- Delete a branch on GitHub, merged or not.
 - Merge with failing tests, or with a contract change that frontend or eval do not know about.
 - Commit `.env`, keys, or anything under `data/raw/`.
