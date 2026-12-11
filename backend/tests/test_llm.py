@@ -1,0 +1,164 @@
+"""copilot.llm minimal slice: cache, budget guard, cost log, downscaling, config errors. No network."""
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+from pydantic import BaseModel
+
+from copilot.config import REPO_ROOT, Settings
+from copilot.llm import LLM, BudgetExceeded, LLMConfigError, Prompt, load_prompt
+from copilot.llm.images import downscale_jpeg
+
+
+class Answer(BaseModel):
+    label: str
+
+
+class FakeResponses:
+    def __init__(self, tokens=(1000, 100)):
+        self.calls: list[dict] = []
+        self.tokens = tokens
+
+    def parse(self, **kwargs):
+        self.calls.append(kwargs)
+        return SimpleNamespace(output_parsed=Answer(label="roof"),
+                               usage=SimpleNamespace(input_tokens=self.tokens[0], output_tokens=self.tokens[1]))
+
+
+def make(tmp_path: Path, **over) -> tuple[LLM, FakeResponses]:
+    values = {"copilot_cache_dir": tmp_path / "cache", "copilot_vision_model": "fake-vision",
+              "copilot_vision_price_in_per_m": 1.0, "copilot_vision_price_out_per_m": 10.0, **over}
+    cfg = Settings(_env_file=None, **values)
+    fake = FakeResponses()
+    return LLM(cfg, client=SimpleNamespace(responses=fake)), fake
+
+
+@pytest.fixture
+def photo(tmp_path: Path) -> Path:
+    p = tmp_path / "big.jpeg"
+    Image.new("RGB", (2816, 1536), (120, 90, 60)).save(p)
+    return p
+
+
+PROMPT = Prompt(name="t", version="1", text="What is this?")
+
+
+def test_call_then_cache_hit(tmp_path, photo):
+    llm, fake = make(tmp_path)
+    r1 = llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    r2 = llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    assert r1.parsed.label == r2.parsed.label == "roof"
+    assert (r1.cache_hit, r2.cache_hit) == (False, True)
+    assert len(fake.calls) == 1
+    assert r1.usd == pytest.approx((1000 * 1.0 + 100 * 10.0) / 1e6)
+    assert r2.usd == 0.0
+
+
+def test_prompt_version_changes_cache_key(tmp_path, photo):
+    llm, fake = make(tmp_path)
+    llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    llm.vision_json(stage="t", prompt=Prompt("t", "2", PROMPT.text), image_path=photo, schema=Answer)
+    assert len(fake.calls) == 2
+
+
+def test_no_cache_forces_call(tmp_path, photo):
+    llm, fake = make(tmp_path)
+    llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer, no_cache=True)
+    assert len(fake.calls) == 2
+
+
+def test_cost_log_one_line_per_call(tmp_path, photo):
+    llm, _ = make(tmp_path)
+    llm.vision_json(stage="triage", prompt=PROMPT, image_path=photo, schema=Answer)
+    llm.vision_json(stage="triage", prompt=PROMPT, image_path=photo, schema=Answer)
+    recs = llm.costs.records()
+    assert [r["cacheHit"] for r in recs] == [False, True]
+    assert recs[0]["stage"] == "triage" and recs[0]["inputTokens"] == 1000 and recs[0]["input"] == "big.jpeg"
+
+
+def test_budget_guard_refuses_uncached_but_cache_still_works(tmp_path, photo):
+    llm, fake = make(tmp_path, copilot_machine_budget_usd=0.0015)
+    llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)  # spends 0.002
+    with pytest.raises(BudgetExceeded):
+        llm.vision_json(stage="t", prompt=Prompt("t", "2", "other"), image_path=photo, schema=Answer)
+    assert llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer).cache_hit
+    assert len(fake.calls) == 1
+
+
+def test_team_budget_also_applies(tmp_path, photo):
+    llm, _ = make(tmp_path, copilot_budget_usd=0.001)
+    llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    with pytest.raises(BudgetExceeded):
+        llm.vision_json(stage="t", prompt=Prompt("t", "2", "x"), image_path=photo, schema=Answer)
+
+
+def test_missing_model_or_price_fails_closed(tmp_path, photo):
+    llm, _ = make(tmp_path, copilot_vision_model="")
+    with pytest.raises(LLMConfigError):
+        llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    llm, fake = make(tmp_path / "b", copilot_vision_price_in_per_m=0.0)
+    with pytest.raises(LLMConfigError):
+        llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+    assert fake.calls == []
+
+
+def test_missing_key_is_clear(tmp_path, photo):
+    cfg = Settings(_env_file=None, copilot_cache_dir=tmp_path, copilot_vision_model="m", openai_api_key="",
+                   copilot_vision_price_in_per_m=1, copilot_vision_price_out_per_m=1)
+    with pytest.raises(LLMConfigError, match="OPENAI_API_KEY"):
+        LLM(cfg).vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
+
+
+def test_request_shape(tmp_path, photo):
+    llm, fake = make(tmp_path)
+    llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer, detail="low")
+    kw = fake.calls[0]
+    assert kw["model"] == "fake-vision" and kw["text_format"] is Answer
+    content = kw["input"][0]["content"]
+    assert content[0] == {"type": "input_text", "text": "What is this?"}
+    assert content[1]["image_url"].startswith("data:image/jpeg;base64,") and content[1]["detail"] == "low"
+    assert "temperature" not in kw  # only sent when configured
+
+
+def test_downscale_long_side_and_no_upscale(tmp_path, photo):
+    import io
+
+    with Image.open(io.BytesIO(downscale_jpeg(photo, 1024))) as im:
+        assert max(im.size) == 1024 and im.size == (1024, 559)
+    small = tmp_path / "small.jpeg"
+    Image.new("RGB", (400, 300)).save(small)
+    with Image.open(io.BytesIO(downscale_jpeg(small, 1024))) as im:
+        assert im.size == (400, 300)
+
+
+def test_relative_cache_dir_is_repo_relative():
+    cfg = Settings(_env_file=None, copilot_cache_dir=".cache/llm")
+    assert cfg.copilot_cache_dir == REPO_ROOT / ".cache" / "llm"
+
+
+def test_load_prompt_needs_version(tmp_path):
+    good = tmp_path / "triage.md"
+    good.write_text("version: 1.0\n\nClassify the photo.", encoding="utf-8")
+    p = load_prompt(good)
+    assert (p.name, p.version, p.text) == ("triage", "1.0", "Classify the photo.")
+    bad = tmp_path / "bad.md"
+    bad.write_text("Classify.", encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_prompt(bad)
+
+
+@pytest.mark.llm
+def test_real_vision_smoke(tmp_path):
+    """Costs a fraction of a cent. Run only with RUN_LLM_TESTS=1 and after asking."""
+    p = tmp_path / "red.jpeg"
+    Image.new("RGB", (64, 64), (220, 20, 20)).save(p)
+    from copilot.config import settings
+
+    llm = LLM(settings)
+    r = llm.vision_json(stage="smoke", prompt=Prompt("smoke", "1", "Name the main colour in one word."),
+                        image_path=p, schema=Answer, detail="low", no_cache=True)
+    assert r.parsed.label

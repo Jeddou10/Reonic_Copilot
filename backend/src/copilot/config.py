@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -15,8 +16,29 @@ class Settings(BaseSettings):
     copilot_vision_model: str = ""
     copilot_text_model: str = ""
     copilot_stt_model: str = ""
+    # USD per 1M tokens for the configured models, copied from the OpenAI pricing page. Without them the cost
+    # of a call is unknown, so the LLM wrapper refuses uncached calls (fail closed on the budget).
+    copilot_vision_price_in_per_m: float = 0.0
+    copilot_vision_price_out_per_m: float = 0.0
+    copilot_text_price_in_per_m: float = 0.0
+    copilot_text_price_out_per_m: float = 0.0
     copilot_budget_usd: float = 60.0
+    # The cost log lives on each laptop, so the guard only sees local spend: give each machine a share.
+    copilot_machine_budget_usd: float = 15.0
+    copilot_temperature: float | None = None
+    """Sent only when set: some models reject a temperature parameter."""
     copilot_cache_dir: Path = REPO_ROOT / ".cache" / "llm"
+
+    @field_validator("copilot_cache_dir")
+    @classmethod
+    def _repo_relative(cls, v: Path) -> Path:
+        """A relative path in .env is relative to the repo root, not to wherever the command runs."""
+        return v if v.is_absolute() else REPO_ROOT / v
+
+    @field_validator("copilot_temperature", mode="before")
+    @classmethod
+    def _empty_is_none(cls, v):
+        return None if v in ("", None) else v
 
     data_raw: Path = REPO_ROOT / "data" / "raw"
     data_catalog: Path = REPO_ROOT / "data" / "catalog"
