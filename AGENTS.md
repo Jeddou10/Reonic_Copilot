@@ -119,6 +119,7 @@ Read the matching file before starting that kind of work. They live in `.claude/
 
 | Skill | Use when |
 |---|---|
+| `seek-for-best` | Before building a component: deep research for the best tool, design and plan (open source first, model calls only when needed) |
 | `reonic-domain` | You need to understand a checklist question, a photo, or what a planner cares about |
 | `checklist-schema` | You parse, fill, validate or render a checklist, or handle conditions and required fields |
 | `evidence-grounding` | You produce or verify evidence, quotes, conflicts, confidence or flags |
