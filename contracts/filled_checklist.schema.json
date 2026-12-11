@@ -132,14 +132,16 @@
       "required": ["file"],
       "properties": {
         "file": { "type": "string" },
-        "category": { "type": "string" },
+        "category": { "type": "string", "description": "Primary category id from contracts/photo_categories.json" },
+        "categories": { "type": "array", "items": { "type": "string" }, "description": "Primary first, then up to two secondary categories" },
         "description": { "type": "string" },
         "quality": {
           "type": "object",
           "properties": {
             "blurScore": { "type": "number" },
             "brightness": { "type": "number" },
-            "issues": { "type": "array", "items": { "type": "string" } }
+            "issues": { "type": "array", "items": { "type": "string" } },
+            "usable": { "enum": ["good", "degraded", "unusable"] }
           }
         },
         "slots": { "type": "array", "items": { "type": "string" } }

@@ -17,6 +17,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 
 | Id | Task | Status |
 |---|---|---|
+| B0 | Photo category list `contracts/photo_categories.json`, shared by triage, slot assignment and the announced-photo check | done (branch `feat/B0-photo-taxonomy`) |
 | B1 | Quality metrics in code: blur (Laplacian variance), brightness, glare; calibrate thresholds on the catalog's bad photos | todo |
 | B2 | Classification prompt: category, description, readable values, quality judgement; compare against `data/catalog/photos.json` | todo |
 | B3 | Slot assignment from checklist Image parts (titles and descriptions read at runtime), many-to-many, with reasons | todo |

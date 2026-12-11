@@ -841,6 +841,7 @@
           "title": "Photo triage: quality and category",
           "stage": 2,
           "tasks": [
+            "B0",
             "B1",
             "B2"
           ],
@@ -856,6 +857,25 @@
               "detect": {
                 "module": "backend/src/copilot/photos"
               }
+            },
+            {
+              "id": "triage.taxonomy",
+              "title": "Photo category list shared by triage, slots and the Fact Store",
+              "status": "done",
+              "task": "B0",
+              "detail": "contracts/photo_categories.json (17 categories); evidence.photo_announced uses the same ids (roof -> roof_overview, topics 0.2.0).",
+              "files": [
+                "contracts/photo_categories.json",
+                "backend/src/copilot/photos/taxonomy.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_taxonomy.py"
+              ],
+              "detect": {
+                "grep": "def category_ids",
+                "path": "backend/src/copilot/photos/taxonomy.py"
+              },
+              "updated": "2026-12-11"
             },
             {
               "id": "triage.blur",

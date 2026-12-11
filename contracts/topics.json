@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Topic catalog for the Fact Store. Agents may only write facts on these topics (or 'other.*', which is reviewed). Design: docs/FACT_STORE.md.",
   "precedence": [
     "user",
@@ -1236,7 +1236,7 @@
         "announced"
       ],
       "values": [
-        "roof",
+        "roof_overview",
         "roof_tile_closeup",
         "meter_cabinet_open",
         "meter_reading",
