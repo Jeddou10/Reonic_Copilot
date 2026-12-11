@@ -2,6 +2,22 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — Product scope, any checklist, one photo vocabulary (C3b, review gaps 5-8)
+
+- **A declined product suggests `not_applicable` for its sections.** In transcript 3 the customer postpones PV; without a notion of scope, every PV item would show as `missing` with follow-up questions. New topics `customer.wants_pv` and `customer.wants_heat_pump` take only `wish` and `stated` facts (a consultant's proposal is not the customer's decision). The item map links each item to a product from its block and segment names (code, at runtime). It is a suggestion the planner confirms, because section names are coarse: the meter cabinet and building sections of the PV block count as PV. Rejected: hiding the items (a wrong guess would silently drop required data); asking the model per item (cost, and no better evidence).
+- **The item-topic map is built by code for any checklist.** Title hints (`data/catalog/item_topic_hints.json`, the former hand list) are matched by normalized title; option value maps are read from the option texts (Yes/Ja, No/Nein, ranges like `< 3 m` or `more than 8 m`, enum words), so a number lands in the checklist's own ranges instead of ranges copied into `topics.json`. Items without a hint go to an optional proposer whose topics and value map are validated in code and dropped when wrong. Short titles must match exactly ("Meter type" never borrows "Meter number"). Rejected: a model-only mapping (unverifiable at demo time); keeping ids or option texts in pipeline logic (breaks the "any checklist" requirement). The model proposer is not wired yet: `copilot.llm` (A1) has only `vision_json` so far and needs a text JSON call.
+- **`contracts/photo_categories.json` is the only photo category vocabulary**, shared by triage, `evidence.photo_announced` and the catalog; `ctx.set_photo_categories` rejects other names. The fact store used `roof`, the catalog `roof_overview`, so announced-photo checks could never match.
+- **Talk facts from a speaker with no role yet do not count** (fail closed). Before, an unmapped speaker counted as a present person, so a TV testimonial could answer items until someone mapped it.
+- **Architecture stage 7 corrected**: choice items are drafted from claims in code; the LLM writes Freetext wording and handles items without topics.
+- Owner: team (C3).
+
+## 2026-12-11 — LLM wrapper budget: prices in .env, fail closed, per-machine share (A1)
+
+- **Model prices live in `.env` next to the model names; an uncached call without prices is refused.** Without a price the spend is unknown and the guard cannot work. Rejected: a price table in code (model names would be hardcoded, AGENTS.md rule 9).
+- **Each laptop has its own limit (`COPILOT_MACHINE_BUDGET_USD`, default 15).** The cost log is a local file, so a guard can only see local spend; four machines x 15 USD stays inside the 60 USD team limit. Rejected: a shared cost log service (setup time).
+- **Cache key uses the original image hash plus downscale settings**, not the re-encoded bytes, so a Pillow upgrade does not invalidate the cache.
+- Owner: workstream B (built for photo triage), reusable by everyone.
+
 ## 2026-12-11 — Fact Store: disputes are visible conflicts, voice notes are verified (C3 fixes)
 
 - **A claim won by precedence against a different source becomes a `conflict` item with a suggestion.** The kickoff deck shows "Hot water supply: Conflict" as expected output, so a silent "filled" plus a side flag was too easy to miss. The claim stays `resolved` (code and history unchanged); `draft_for_item` maps `crossSourceDisagreement` to `conflict`, preselects the stronger side (`suggested`) and lists the other side in `alternatives` (new optional field in `filled_checklist.schema.json`). Rejected: a new claim status (would ripple through resolver, schema and every consumer for no extra information); keeping `filled` (fails demo step 3).

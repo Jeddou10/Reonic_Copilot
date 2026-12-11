@@ -39,8 +39,8 @@ Status: **agreed starting point, not implemented yet.** Change it through `docs/
                      └─────────┬───────────┘
                                ▼
                      ┌─────────────────────┐
-                     │ 7 item answering    │  per segment: checklist items + relevant facts
-                     │   (checklist-driven)│  -> ItemAnswer with evidence or "unknown"
+                     │ 7 item answering    │  code: draft_for_item maps claims to option ids;
+                     │   (checklist-driven)│  LLM only words Freetext and items with no topic
                      └─────────┬───────────┘
                                ▼
                      ┌─────────────────────┐
@@ -69,7 +69,7 @@ Status: **agreed starting point, not implemented yet.** Change it through `docs/
 | 4 | Photo facts | VLM | photo + category | `Fact[]` | Category-specific prompts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate data, surroundings, obstacles |
 | 5 | Transcript facts | LLM | segments | `Fact[]`, speaker roles | Chunk by time windows with overlap; every fact cites segment indices; keep hedges ("I think") and corrections |
 | 6 | Fusion (Fact Store) | code (+ optional text judge) | facts via `record_fact` | claims, open questions | `copilot.fusion`: write gate, verifier, resolver with precedence and compare methods; later statement beats earlier from the same speaker; photo beats a rough statement but `crossSourceDisagreement` keeps it visible. See `docs/FACT_STORE.md` |
-| 7 | Item answering | LLM | segment items + facts | `ItemAnswer[]` | One call per checklist segment, structured output generated from the item types; must allow `unknown` |
+| 7 | Item answering | code + LLM | item-topic map + claims | `ItemAnswer[]` | Radio, Checkbox and Image items come from `draft_for_item` in code (option ids, status, fact ids; a declined product suggests `not_applicable`). The LLM is called once per segment only for what code cannot draft: Freetext wording from the drafted claims, and items the map has no topic for. Structured output from the item types; must allow `unknown` |
 | 8 | Grounding verifier | code | answers + sources | answers with final status | Rejects unverifiable quotes, invalid option ids, missing evidence; enforces signature and personal-data rules |
 | 9 | Assembly + flags | code (+ LLM wording) | answers | `FilledChecklist` | Applies `conditionalAction`; required-but-empty -> `missing`; flag rules from `backend/src/copilot/flags/rules` |
 | 10 | Refine | code | user edit | updated `FilledChecklist` | Edits are evidence of type `user` with top priority; dependency graph from conditions and fact usage |
