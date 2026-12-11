@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -40,6 +40,14 @@ class Settings(BaseSettings):
     """Kill switch: COPILOT_TRACING=0 turns tracing off even when keys are set."""
     copilot_trace_images: bool = True
     """Upload the downscaled photo with each vision trace. All test data is fictional; set 0 to send names only."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_means_default(cls, data):
+        """`KEY=` with nothing after it (as copied from .env.example) keeps the default instead of failing."""
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if not (isinstance(v, str) and v.strip() == "")}
+        return data
 
     @field_validator("copilot_cache_dir")
     @classmethod

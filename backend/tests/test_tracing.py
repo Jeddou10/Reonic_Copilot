@@ -172,3 +172,14 @@ def test_real_sdk_groups_a_visit_into_one_trace(tmp_path, photo):
     meta = {k.rsplit(".", 1)[1] for k in a if k.startswith("langfuse.observation.metadata.")}
     assert {"stage", "schema", "cacheHit", "latencyS"} <= meta  # start and record() metadata both kept
     lf.shutdown()
+
+
+def test_blank_env_values_keep_defaults(tmp_path):
+    """A .env copied from .env.example has `KEY=` lines; they must not crash settings or turn tracing on."""
+    env = tmp_path / ".env"
+    env.write_text("COPILOT_VISION_PRICE_IN_PER_M=\nCOPILOT_TEMPERATURE=\nCOPILOT_BUDGET_USD=\n"
+                   "LANGFUSE_PUBLIC_KEY=\nLANGFUSE_SECRET_KEY=\nCOPILOT_TRACING=\n", encoding="utf-8")
+    c = Settings(_env_file=env)
+    assert c.copilot_vision_price_in_per_m == 0.0 and c.copilot_temperature is None
+    assert c.copilot_budget_usd == 60.0 and c.copilot_tracing is True
+    assert not Tracer(c).enabled
