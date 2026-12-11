@@ -68,7 +68,7 @@ The machine-readable version is `contracts/filled_checklist.schema.json`. Backen
 
 ## Alternatives (conflicts only)
 
-`alternatives` lists the side that did not win, grouped by source, so the UI can show both sides next to each other:
+`alternatives` lists the side that did not win, grouped by source, so the UI can show both sides next to each other: Inside the pipeline, `draft_for_item` gives each alternative as `{topic, entity, source, factIds, value}`; item answering (C4) turns `factIds` into `evidence` and the values into `partIds` before output.
 
 ```json
 "alternatives": [

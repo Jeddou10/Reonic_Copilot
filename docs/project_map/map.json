@@ -1503,6 +1503,13 @@
               "task": "C4"
             },
             {
+              "id": "ans.alternatives",
+              "title": "Conflict alternatives: draft factIds turned into contract evidence and partIds",
+              "status": "todo",
+              "task": "C4",
+              "detail": "draft_for_item gives {topic, entity, source, factIds, value}; the FilledChecklist needs {source, value, partIds, evidence} (docs/OUTPUT_CONTRACT.md, Alternatives). Found by /fast_check on PR #8."
+            },
+            {
               "id": "ans.schema",
               "title": "Structured outputs generated from item types",
               "status": "todo",
