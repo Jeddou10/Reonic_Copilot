@@ -64,11 +64,11 @@ The machine-readable version is `contracts/filled_checklist.schema.json`. Backen
 | `missing` | No evidence found; for required items this also creates a follow-up |
 | `conflict` | Sources disagree; evidence from both sides is listed; `note` explains. When one side is stronger (a photo over a spoken guess), `value` holds that side as a **suggestion** and `alternatives` holds the other side; when they are equally strong, `value` is `null`. A user correction turns it into `filled` |
 | `needs_human` | Can't be decided from data by design: signatures, personal data, hidden details (e.g. fuse behind a cover), low-quality evidence |
-| `not_applicable` | Hidden by a `conditionalAction`, or marked not applicable by the user |
+| `not_applicable` | Hidden by a `conditionalAction`, or marked not applicable by the user. Also **suggested** when the customer clearly declines or postpones a product ("The PV, I want to wait and see"): every item of that product's sections gets `not_applicable`, `value: null`, the customer's quote as evidence and a `note` asking the planner to confirm. A planner edit overrides it |
 
 ## Alternatives (conflicts only)
 
-`alternatives` lists the side that did not win, grouped by source, so the UI can show both sides next to each other:
+`alternatives` lists the side that did not win, grouped by source, so the UI can show both sides next to each other: Inside the pipeline, `draft_for_item` gives each alternative as `{topic, entity, source, factIds, value}`; item answering (C4) turns `factIds` into `evidence` and the values into `partIds` before output.
 
 ```json
 "alternatives": [

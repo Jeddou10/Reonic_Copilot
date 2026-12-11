@@ -78,4 +78,4 @@ def save(analyses: list[PhotoAnalysis], run_dir: Path) -> Path:
 def apply_to_context(ctx: VisitContext, analyses: list[PhotoAnalysis]) -> None:
     """Give the Fact Store the categories (announced-photo check). Unusable photos keep theirs: a blurry
     nameplate photo is still 'taken'; the poor-quality flag asks for a retake."""
-    ctx.photo_categories = {a.file: list(a.categories) for a in analyses}
+    ctx.set_photo_categories({a.file: list(a.categories) for a in analyses})  # validated setter from #13

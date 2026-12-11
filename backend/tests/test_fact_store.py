@@ -455,6 +455,9 @@ def test_speaker_comes_from_the_segment_holding_the_quote():
 def test_mapping_a_speaker_to_media_later_takes_effect():
     store = store_with([(2.0, "Speaker 4", "We live in a terraced house.")])
     ok(store, talk("property.type", "terraced", "stated", 0, "terraced house", store.context))
+    claim = store.claim("property:main", "property.type")
+    assert claim.status == "unknown" and "wait for their speaker" in claim.explanation  # unmapped: does not count yet
+    store.set_speaker("Speaker 4", "homeowner")
     assert store.claim("property:main", "property.type").status == "resolved"
     store.set_speaker("Speaker 4", "media")
     assert store.claim("property:main", "property.type").status == "unknown"
