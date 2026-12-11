@@ -45,7 +45,8 @@ SPEC: list[tuple[str, list[str], str | None, str | None]] = [
      "Photos cannot tell which meter belongs to the PV or the heat pump block: the same photos go to both."),
     ("Meter 2.8.0", ["meter_reading"], "the 2.8.0 (feed-in) reading and the meter number are readable", None),
     ("Service connection box", ["service_connection_box"], "the box is closed and the PV system sticker is visible", None),
-    ("Power of attorney", ["document"], "the document is a power of attorney", "Personal data: never read or guessed."),
+    ("Power of attorney", ["power_of_attorney", "document"], "the document is a power of attorney",
+     "Personal data: never read or guessed. `document` stays as a fallback for scans triage could not name."),
 ]
 
 

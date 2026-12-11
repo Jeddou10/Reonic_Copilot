@@ -190,10 +190,11 @@
       "itemTitle": "Photo or file of the power of attorney",
       "partTitle": "Power of attorney",
       "categories": [
+        "power_of_attorney",
         "document"
       ],
       "verify": "the document is a power of attorney",
-      "note": "Personal data: never read or guessed."
+      "note": "Personal data: never read or guessed. `document` stays as a fallback for scans triage could not name."
     },
     {
       "partId": "c2cc9f8f-e808-45d9-aae5-762d7e284408",
@@ -214,10 +215,11 @@
       "itemTitle": "Photo or file of the power of attorney",
       "partTitle": "Power of attorney",
       "categories": [
+        "power_of_attorney",
         "document"
       ],
       "verify": "the document is a power of attorney",
-      "note": "Personal data: never read or guessed."
+      "note": "Personal data: never read or guessed. `document` stays as a fallback for scans triage could not name."
     }
   ]
 }

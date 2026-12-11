@@ -27,7 +27,7 @@ extractors ───────────────▶  FACTS  ────
                            Inspector / human  ◀──────────────  OPEN QUESTIONS
 ```
 
-Side tables: **entities**, **speaker roles**, **item-topic map** (per checklist).
+Side tables: **entities**, **speaker roles**, **item-topic map** (per checklist, built by code: section 12).
 
 ## 3. Records (summary; full shapes in the schema)
 
@@ -94,7 +94,7 @@ For each entity and topic, over facts that are `active`, verified, about the vis
    - multi-valued topics: when two sources name values and share none ("a small heater under the sink" vs. a photo of a tank), the union stays the suggestion, `crossSourceDisagreement` is set and a consultant question asks to confirm. A planner edit replaces the whole set;
    - they disagree and precedence cannot decide -> `conflict`, plus an open question;
    - only low-quality evidence -> `needs_human`, plus an open question;
-   - no eligible fact -> `unknown`; if the checklist needs it, an open question.
+   - no eligible fact -> `unknown`; if the checklist needs it, an open question. Talk facts whose speaker is not yet mapped to a role are not eligible (fail closed); the explanation says how many wait for their speaker.
    - personal-data topics without a `stated` fact from the right person -> `needs_human`.
 
 The claim stores the `rule` that decided, so the UI and the Verifier can show and recheck it.
@@ -122,7 +122,7 @@ The Verifier never trusts the writer; it recomputes. On every fact:
 - **Correction order:** a superseding fact is later in time than the fact it replaces.
 - **Photo** file exists in the visit; region inside the image; confidence capped by `photoQuality`.
 - **Digits from photos** (meter numbers, readings, fuse labels) agree with an OCR pass; otherwise `needs_human`.
-- **Scope:** facts about `other_property` entities or from `media` speakers are never linked to a claim.
+- **Scope:** facts about `other_property` entities or from `media` speakers are never linked to a claim. Talk facts from a speaker with no role yet wait until the Transcript Analyst maps it.
 
 On every claim and answer:
 
@@ -179,15 +179,16 @@ How to call it from a stage: `.claude/skills/fact-store/SKILL.md`. Choices and r
 | Module | Role |
 |---|---|
 | `models.py` | Pydantic mirror of `contracts/fact_store.schema.json` (camelCase JSON, snake_case Python). `FactIn` is what extractors pass in; `WriteResult` is what they get back |
-| `topics.py` | Loads `contracts/topics.json`; buckets (`bucket_of`), default entity `<type>:main` |
-| `context.py` | `VisitContext`: segments, voice-note segments per audio file, photo files, photo categories (from triage); builders from transcript files or a test-case `visit.json` (`voiceNotes: [{audio, transcript}]`) |
-| `normalize.py` | Numbers in words with unit-aware pair readings, spelled ids with I/1 and O/0 candidates, dates, verbatim quote normalization |
+| `topics.py` | Loads `contracts/topics.json`; buckets (`bucket_of`), default entity `<type>:main`; `photo_category_keys()` from `contracts/photo_categories.json` |
+| `context.py` | `VisitContext`: segments, voice-note segments per audio file, photo files, photo categories (from triage, checked by `set_photo_categories` against `contracts/photo_categories.json`); builders from transcript files or a test-case `visit.json` (`voiceNotes: [{audio, transcript}]`) |
+| `normalize.py` | Numbers in words with unit-aware pair readings, spelled ids with I/1 and O/0 candidates, dates, verbatim quote normalization; ranges from option texts (`parse_band`, `pick_band`) |
 | `gate.py` | Write gate (section 4): topic, kind, entity type, value type and unit, evidence existence. Refused facts are not stored |
 | `verify.py` | Fact invariants (section 7): verbatim quote, speaker role, value round-trip from the quote, correction order, confidence cap by photo quality. Failing facts are stored as `rejected` |
 | `compare.py` | Compare methods (section 5 table) |
 | `resolve.py` | Correction chains, precedence, clusters of agreeing facts, claim statuses and open questions. Pure and deterministic |
 | `store.py` | `FactStore`: entities, speakers, `record_fact`, `resolve`/`claim`/`claims`, questions (`ask`, `answer_question`, `mark_unanswerable` with escalation to the consultant), `snapshot`/`save`/`load` |
-| `items.py` | `ItemTopicMap` (`data/catalog/item_topic_map.json`, built by `scripts/build_item_topic_map.py`) and `draft_for_item` -> part ids, status, fact ids for the Item Answerer |
+| `items.py` | `ItemTopicMap` (`data/catalog/item_topic_map.json`: `links` and product `scopes`), `draft(store, item_id)` (a declined product gives a suggested `not_applicable`, else `draft_for_item`) and `draft_for_item` -> part ids, status, fact ids for the Item Answerer |
+| `mapping.py` | Builds an `ItemTopicMap` for any checklist: `flatten_checklist`, title hints (`data/catalog/item_topic_hints.json`), option value maps read from the option texts, product scope from block and segment names, an optional proposer whose output is validated |
 
 Behaviour worth knowing:
 - **Ids are deterministic**: fact ids hash entity, topic, value, kind and evidence; question ids hash entity, topic, reason and target. Reruns diff cleanly.
@@ -199,4 +200,7 @@ Behaviour worth knowing:
 - **Item drafts**: conflict > needs_human > filled (at least one of the item's topics resolved) > missing. A disputed claim (resolved with `crossSourceDisagreement`) gives `conflict` with `suggested=True`, the stronger side in `part_ids` and the other side in `alternatives`; a tie gives `conflict` with no suggestion. A resolved value with no checklist option (e.g. `terraced`, `combi_boiler`) gives `needs_human` with `unmappedValues`, never a forced option. `Signature`, `Title`, `Description` and `Image` items are never drafted from facts. Fact evidence of type `ocr` appears as `photo` evidence in the FilledChecklist.
 - **Hardening from the review (2026-12-11)**: `user` evidence only through `record_user_correction`; the speaker is taken from the segment that holds the quote (a quote spanning two speakers is rejected); changing the speaker map re-verifies facts; order comes from segment time and quote position, never from an extractor's `time`; `supersedes` must stay on the same entity, topic and speaker, and is undone if the correcting fact is rejected; photo digits need two independent readings (a separate OCR fact, a vision read, talk or user); a resolved claim below `min_confidence` (0.5) becomes `needs_human`; `absent_observed` on number or text topics gives `unknown`; photo files fail closed without a photo list. Regression tests: `backend/tests/test_fact_store.py`, section "review regressions".
 - **Schema additions in v0.2** (additive): `Claim.superseded`, `Claim.crossSourceDisagreement`, `Claim.candidates`, `OpenQuestion.rounds`, `OpenQuestion.note`, `Evidence.note`, `ItemTopicLink.path/itemType/title`, snapshot `requiredTopics`.
+- **Product scope (2026-12-11)**: `customer.wants_pv` and `customer.wants_heat_pump` (kinds `wish` and `stated` only: the consultant's proposal never counts). When one resolves to `false`, every item the map scopes to that product is drafted `not_applicable` with `suggested=True` and the customer's fact as evidence, and `required_topics(items, store)` leaves those items out, so `store.set_required_topics(...)` drops their `missing` questions. Unknown scope changes nothing. Caveat: scope comes from section names, so the meter cabinet and building sections of the PV block count as PV.
+- **Any checklist (2026-12-11)**: `scripts/build_item_topic_map.py` calls `mapping.build_item_topic_map`. Items are matched to hints by normalized title (exact, a 25+ character prefix, or a close ratio of 0.88 or more); short titles must match exactly. Option value maps come from the option texts: Yes/Ja and No/Nein for booleans, ranges such as `< 3 m`, `3-8 m`, `more than 8 m` for numbers (a measured value is placed in the checklist's own ranges at draft time, closed ranges winning at the edges), enum values by their words. A hint's `valueMap` only overrides what the texts cannot say. Items with no hint go to the optional `proposer(item, catalog)`; its topics and value map are validated and dropped if wrong. Without a proposer they stay unmapped and are listed in the report. The model proposer is not wired yet (`copilot.llm` has only `vision_json` so far); `proposal_prompt` already builds its prompt.
+- **Photo categories (2026-12-11)**: `contracts/photo_categories.json` is the only category vocabulary. `evidence.photo_announced` uses the same names (all but `other`), the photo catalog uses them, and triage must set them through `ctx.set_photo_categories`.
 - **Open work**: an LLM `text_judge` for `text` topics (via `copilot.llm`); entity merging by alias across extractors (supported by `add_entity(..., aliases=...)`, not yet used by any extractor).

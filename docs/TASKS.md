@@ -19,7 +19,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 |---|---|---|
 | B0 | Photo category list `contracts/photo_categories.json`, shared by triage, slot assignment and the announced-photo check | done (branch `feat/B0-photo-taxonomy`) |
 | B1 | Quality metrics in code: blur (Laplacian variance), brightness, glare; calibrate thresholds on the catalog's bad photos | done: `photos/quality.py` hard gates + merge rules, offline `triage.run` (branch `feat/B1-photo-quality`) |
-| B2 | Classification prompt: category (primary + up to two secondary), description, quality judgement; compare against `data/catalog/photos.json` | done: luna, 96 % category coverage, `eval/triage_eval.py` (branch `feat/B2-photo-triage`) |
+| B2 | Classification prompt: category (only from `contracts/photo_categories.json`; primary + up to two secondary), description, quality judgement; compare against `data/catalog/photos.json` | done: luna, 96 % category coverage, `eval/triage_eval.py` (branch `feat/B2-photo-triage`) |
 | B3 | Slot assignment from checklist Image parts (titles and descriptions read at runtime), many-to-many, with reasons. Use **all** triage categories; before reporting a required slot as missing, double-check candidate photos with the strong model (DECISIONS 2026-12-11). `copilot.photos.slots`: map + assignment + ItemAnswers/flags done (eval: pair recall 0.91, `eval/slots_eval.py`); sol double-check coded and unit-tested, real run pending | doing |
 | B4 | Category-specific photo facts with the strong model (`strong=True`); second digit reading with the default model (incl. readable values such as meter digits and fuse labels): tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate, surroundings, obstacles | todo |
 
@@ -32,7 +32,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | C0 | Fact Store core per `docs/FACT_STORE.md`: Pydantic models from `contracts/fact_store.schema.json`, `record_fact` gate, normalizer (numbers in words, spelled ids), snapshot to `out/runs/` | done (`copilot.fusion`, branch `feat/C0-fact-store`) |
 | C3 | Resolver: correction chains, compare methods, precedence, claim statuses, open questions (`docs/FACT_STORE.md` sections 5 and 6), unit tests from section 9 | done (code part); open: an LLM `text_judge` via `copilot.llm` for `text` topics |
 | C3b | Item-topic map for the example checklist (`scripts/build_item_topic_map.py`, `data/catalog/item_topic_map.json`) and `draft_for_item` for C4 | done |
-| C4 | Item answering per checklist segment with structured outputs generated from item types; explicit unknown | todo |
+| C4 | Item answering: choice items from `draft_for_item` in code; one LLM call per segment only for Freetext wording and items without topics, structured outputs from item types; explicit unknown | todo |
 | C5 | Flag rules and follow-up questions (see `docs/DOMAIN.md` flag table) | todo |
 | C6 | Voice note: speech-to-text into the transcript format (stretch) | todo |
 

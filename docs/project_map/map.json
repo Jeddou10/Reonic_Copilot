@@ -278,11 +278,12 @@
             },
             {
               "id": "data.itemmap",
-              "title": "Item-topic map: checklist items linked to Fact Store topics",
+              "title": "Item-topic map: checklist items linked to Fact Store topics and products",
               "status": "done",
               "task": "C3b",
               "files": [
                 "data/catalog/item_topic_map.json",
+                "data/catalog/item_topic_hints.json",
                 "scripts/build_item_topic_map.py"
               ],
               "detect": {
@@ -319,6 +320,23 @@
               "detect": {
                 "file": "contracts/filled_checklist.schema.json"
               },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "contracts.alternatives",
+              "title": "Conflict items carry the other side in `alternatives`, with its evidence",
+              "status": "done",
+              "task": "C3",
+              "detail": "New optional field in the FilledChecklist: the stronger side is preselected, the other side stays visible for the planner.",
+              "files": [
+                "contracts/filled_checklist.schema.json",
+                "docs/OUTPUT_CONTRACT.md"
+              ],
+              "detect": {
+                "grep": "\"alternatives\"",
+                "path": "contracts/filled_checklist.schema.json"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
               "updated": "2026-12-11"
             },
             {
@@ -477,7 +495,8 @@
             ".claude/skills/session-handoff",
             ".claude/skills/seek-for-best",
             ".claude/skills/fast_check",
-            ".claude/skills/code-chart"
+            ".claude/skills/code-chart",
+            ".claude/skills/check-and-merge"
           ],
           "points": [
             {
@@ -641,6 +660,19 @@
               "updated": "2026-12-11",
               "task": "D6",
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/5"
+            },
+            {
+              "id": "skill.check-and-merge",
+              "title": "/check-and-merge: solve conflicts, test and squash-merge all of my open PRs",
+              "status": "done",
+              "task": "D6",
+              "files": [
+                ".claude/skills/check-and-merge/SKILL.md"
+              ],
+              "detect": {
+                "file": ".claude/skills/check-and-merge/SKILL.md"
+              },
+              "updated": "2026-12-11"
             }
           ]
         },
@@ -765,8 +797,15 @@
             {
               "id": "wf.langfuse",
               "title": "Langfuse tracing of agent sessions (local plugin, not in the repo)",
-              "status": "partial",
-              "detail": "Configured per machine. Pipeline LLM calls are not traced yet.",
+              "status": "done",
+              "detail": "Claude Code sessions: the langfuse-observability plugin, configured per machine with /plugin configure. Pipeline model calls: copilot.llm.tracing (point llm.tracing), same Langfuse project, keys in .env.",
+              "files": [
+                "backend/src/copilot/llm/tracing.py"
+              ],
+              "detect": {
+                "grep": "class Tracer",
+                "path": "backend/src/copilot/llm/tracing.py"
+              },
               "updated": "2026-12-11"
             }
           ]
@@ -875,7 +914,7 @@
               "title": "Photo category list shared by triage, slots and the Fact Store",
               "status": "done",
               "task": "B0",
-              "detail": "contracts/photo_categories.json (17 categories); evidence.photo_announced uses the same ids (roof -> roof_overview, topics 0.2.0).",
+              "detail": "contracts/photo_categories.json (19 categories after merging with #13); evidence.photo_announced uses every id but other (roof -> roof_overview, topics 0.2.0).",
               "files": [
                 "contracts/photo_categories.json",
                 "backend/src/copilot/photos/taxonomy.py"
@@ -1419,7 +1458,11 @@
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-11",
+              "detail": "A same-speaker correction applies only when the later statement is at least as strong, so a guess no longer erases a measurement (PR #7).",
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ]
             },
             {
               "id": "fs.precedence",
@@ -1450,7 +1493,11 @@
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-11",
+              "detail": "Sources that name values with no overlap (heater under the sink vs a tank photo) keep the union as the suggestion, are flagged and the consultant is asked to confirm (PR #7).",
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ]
             },
             {
               "id": "fs.disputes",
@@ -1465,7 +1512,12 @@
               "detect": {
                 "grep": "def alternatives_for",
                 "path": "backend/src/copilot/fusion/items.py"
-              }
+              },
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ],
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
+              "updated": "2026-12-11"
             },
             {
               "id": "fs.voice",
@@ -1480,6 +1532,69 @@
               "detect": {
                 "grep": "def add_voice_note",
                 "path": "backend/src/copilot/fusion/context.py"
+              },
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ],
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "fs.scope",
+              "title": "Declined products: their checklist parts are suggested not applicable",
+              "status": "done",
+              "task": "C3b",
+              "detail": "customer.wants_pv / wants_heat_pump (wish or stated only). ItemTopicMap.scopes links items to a product; draft() suggests not_applicable and required_topics(items, store) drops their gap questions.",
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "contracts/topics.json"
+              ],
+              "detect": {
+                "grep": "def out_of_scope",
+                "path": "backend/src/copilot/fusion/items.py"
+              }
+            },
+            {
+              "id": "fs.mapper",
+              "title": "Item-topic map built by code for any checklist (title hints, option-text ranges, validated proposals)",
+              "status": "done",
+              "task": "C3b",
+              "detail": "mapping.build_item_topic_map: hints in data/catalog/item_topic_hints.json matched by title, bands parsed from option texts, a proposer's output validated. The model proposer is not wired yet: copilot.llm has only vision_json so far.",
+              "files": [
+                "backend/src/copilot/fusion/mapping.py",
+                "data/catalog/item_topic_hints.json",
+                "scripts/build_item_topic_map.py"
+              ],
+              "detect": {
+                "grep": "def build_item_topic_map",
+                "path": "backend/src/copilot/fusion/mapping.py"
+              }
+            },
+            {
+              "id": "fs.photocats",
+              "title": "One photo category vocabulary for triage, topics and the catalog",
+              "status": "done",
+              "task": "B2",
+              "files": [
+                "contracts/photo_categories.json",
+                "backend/src/copilot/fusion/context.py"
+              ],
+              "detect": {
+                "grep": "def set_photo_categories",
+                "path": "backend/src/copilot/fusion/context.py"
+              }
+            },
+            {
+              "id": "fs.speakers",
+              "title": "Talk facts wait until their speaker is mapped to a role",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "detect": {
+                "grep": "def waits_for_speaker",
+                "path": "backend/src/copilot/fusion/resolve.py"
               }
             },
             {
@@ -1611,7 +1726,8 @@
               "tests": [
                 "backend/tests/test_fact_store.py",
                 "backend/tests/test_fact_store_normalize.py",
-                "backend/tests/test_fact_store_gaps.py"
+                "backend/tests/test_fact_store_gaps.py",
+                "backend/tests/test_fact_store_scope_mapping.py"
               ],
               "detect": {
                 "tests": "backend/tests/test_fact_store*.py",
@@ -1659,6 +1775,13 @@
               "task": "C4"
             },
             {
+              "id": "ans.alternatives",
+              "title": "Conflict alternatives: draft factIds turned into contract evidence and partIds",
+              "status": "todo",
+              "task": "C4",
+              "detail": "draft_for_item gives {topic, entity, source, factIds, value}; the FilledChecklist needs {source, value, partIds, evidence} (docs/OUTPUT_CONTRACT.md, Alternatives). Found by /fast_check on PR #8."
+            },
+            {
               "id": "ans.schema",
               "title": "Structured outputs generated from item types",
               "status": "todo",
@@ -1672,7 +1795,7 @@
             },
             {
               "id": "ans.segment",
-              "title": "One call per checklist segment",
+              "title": "One LLM call per segment, only for Freetext and items without topics",
               "status": "todo",
               "task": "C4"
             }
@@ -1920,6 +2043,25 @@
               "updated": "2026-12-11"
             },
             {
+              "id": "rf.latest",
+              "title": "Latest planner edit wins; earlier edits become history; an edit replaces a multi-valued set",
+              "status": "done",
+              "task": "C3",
+              "detail": "Store side of the refine loop (resolve.py). The refine module that takes edits from the UI is still a stub.",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ],
+              "detect": {
+                "grep": "def _latest_user_edit",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
+              "updated": "2026-12-11"
+            },
+            {
               "id": "rf.history",
               "title": "History of old values on every item",
               "status": "todo",
@@ -2087,6 +2229,22 @@
               ],
               "detect": {
                 "grep": "def _vision_tier",
+                "path": "backend/src/copilot/llm/client.py"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "llm.tracing",
+              "title": "Langfuse trace of every model call (photo, output, tokens, cost), off without keys",
+              "status": "done",
+              "task": "A1",
+              "detail": "Each vision_json call (cache hits too) is a Langfuse generation; tracer.run(name, session_id=visit) groups a visit into one trace. Never breaks a run: SDK errors are logged once and ignored.",
+              "files": [
+                "backend/src/copilot/llm/tracing.py",
+                "backend/tests/test_tracing.py"
+              ],
+              "detect": {
+                "grep": "self.tracer.generation",
                 "path": "backend/src/copilot/llm/client.py"
               },
               "updated": "2026-12-11"
