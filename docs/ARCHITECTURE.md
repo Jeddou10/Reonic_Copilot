@@ -5,7 +5,7 @@ Status: **agreed starting point, not implemented yet.** Change it through `docs/
 ## Principles
 
 1. **Stages with typed contracts.** Every stage reads and writes the shapes in `docs/OUTPUT_CONTRACT.md`. Each stage is testable alone, with cached LLM calls.
-2. **Facts in the middle.** Photos and the transcript are first turned into neutral *facts* with evidence. Only then are facts mapped onto checklist items. This keeps the pipeline independent of one checklist: a new checklist only changes the last mapping step.
+2. **Facts in the middle** (design: `docs/FACT_STORE.md`). Photos and the transcript are first turned into neutral *facts* with evidence. Only then are facts mapped onto checklist items. This keeps the pipeline independent of one checklist: a new checklist only changes the last mapping step.
 3. **Checklist-driven, not hardcoded.** Item ids, titles, option texts and image slots are read from the checklist JSON at runtime and given to the model as context.
 4. **Deterministic code wherever possible.** Quote verification, quality metrics, conditions, required-field logic, status rules and the dependency graph are plain code. LLMs do perception and language understanding only.
 5. **Everything is explainable.** Every value carries evidence; every flag points to items and evidence.

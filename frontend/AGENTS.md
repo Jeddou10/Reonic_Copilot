@@ -26,3 +26,4 @@ Then copy `data/raw/checklist/checklist.types.ts` to `src/types/checklist.types.
 - Talk to the backend only through the API in `backend/src/copilot/api/`.
 - Keep it simple and fast; polish the three panes rather than adding pages.
 - Use fictional data only.
+- Git: work on a task branch and open a pull request; never commit to `main` (root `AGENTS.md`, section 7).

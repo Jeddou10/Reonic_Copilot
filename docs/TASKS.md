@@ -28,7 +28,8 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 |---|---|---|
 | C1 | Speaker role inference (consultant, homeowner, other people, media) with evidence | todo |
 | C2 | Transcript fact extraction in overlapping time windows; every fact cites segment indices; keep hedges and corrections | todo |
-| C3 | Fusion: latest statement wins within a source, earlier kept in history; photo vs. speech conflicts | todo |
+| C0 | Fact Store core per `docs/FACT_STORE.md`: Pydantic models from `contracts/fact_store.schema.json`, `record_fact` gate, normalizer (numbers in words, spelled ids), snapshot to `out/runs/` | todo |
+| C3 | Resolver: correction chains, compare methods, precedence, claim statuses, open questions (`docs/FACT_STORE.md` sections 5 and 6), unit tests from section 9 | todo |
 | C4 | Item answering per checklist segment with structured outputs generated from item types; explicit unknown | todo |
 | C5 | Flag rules and follow-up questions (see `docs/DOMAIN.md` flag table) | todo |
 | C6 | Voice note: speech-to-text into the transcript format (stretch) | todo |

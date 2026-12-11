@@ -1,0 +1,171 @@
+# Fact Store design (v0.1)
+
+The Fact Store is the shared memory of one site visit. Every extractor writes into it; Cross-Check, the Verifier and the Item Answerer read from it.
+Contracts: `contracts/topics.json` (what can be known) and `contracts/fact_store.schema.json` (record shapes).
+
+The design follows what our data actually contains (see `docs/DATA.md`, `docs/data/`): photos and transcripts overlap on about ten topics, most photos are partly obstructed, AI photos contain garbled text, and the transcripts are full of corrections, estimates, third-party facts and a non-present speaker.
+
+## 1. Principles
+
+1. **Observations are separate from beliefs.** Agents write *facts*. Only code writes *claims*. A claim can always be recomputed from facts.
+2. **Append-only.** A fact is never edited. A correction is a new fact that `supersedes` the old one; the Verifier can `reject` a fact. History is free.
+3. **A closed vocabulary.** Facts only use topics from `contracts/topics.json`. Values are normalized when written, so comparisons are code, not prompts.
+4. **Entities, not just topics.** Main roof vs. dormer, meter 1 vs. meter 2, this house vs. the neighbour's house are different entities.
+5. **Every fact says how it is known**: its kind, speaker role, evidence and photo quality. The resolution rules use exactly this.
+6. **Gaps are records too.** What we don't know becomes an open question with a target, not silence.
+
+## 2. Layers
+
+```text
+            write (record_fact)                 recompute (code)
+extractors ───────────────▶  FACTS  ──────────────────────────▶  CLAIMS  ──▶ Item Answerer
+  (photo, transcript,      append-only,          compare + precedence        one per
+   OCR, user, inspector)   verified on entry                                 entity+topic
+                                ▲                                    │
+                                │ answers                            │ gaps, conflicts,
+                                │                                    ▼ low quality
+                           Inspector / human  ◀──────────────  OPEN QUESTIONS
+```
+
+Side tables: **entities**, **speaker roles**, **item-topic map** (per checklist).
+
+## 3. Records (summary; full shapes in the schema)
+
+| Record | Key fields | Written by |
+|---|---|---|
+| Entity | `id` like `roof:dormer`, `type`, `scope` = visited_property or other_property | Extractors propose, code merges by id and alias |
+| Fact | entity, topic, normalized `value`, `candidates`, `raw`, `kind`, `speakerRole`, `evidence[]`, `photoQuality[]`, `confidence`, `supersedes`, `status`, `verification`, `extractedBy` | Extractors via `record_fact`, Verifier sets status |
+| Claim | entity, topic, `value`, `status` resolved/conflict/unknown/needs_human, `winner`, `factIds`, `opposing`, `rule`, `explanation` | Resolver (code) |
+| Open question | entity, topic, `reason`, `target`, allowed values, candidate photos or segments, `status`, answer fact | Resolver, Cross-Check, Flags |
+| Speaker role | transcript label -> consultant/homeowner/other_present/media, evidence segments | Transcript Analyst, checked by Verifier |
+| Item-topic link | checklist item -> topics, entity selector, value -> part id map | Generated once per checklist, verified against it |
+
+### Fact kinds
+
+| Kind | Meaning | Example from our transcripts |
+|---|---|---|
+| `observed` | Seen in a photo | Screw fuses on a wooden board |
+| `absent_observed` | Looked for and not there | No collectors on any of three roof photos |
+| `measured` | Measured with a tape, tool, drone or document | "Seven forty. To their back wall." |
+| `stated` | Said clearly | "The electricity contract is in my name." |
+| `estimated` | A guess | "Ten, twelve metres?" |
+| `hedged` | Said with "I think", "roughly" | "Four hundred watt each, I think." |
+| `wish` | What the customer wants | Battery: "Fifteen." |
+| `proposal` | What the consultant suggests; never answers a wish question | "I've actually put two of the fifteens in." |
+| `inferred` | Concluded by code from other facts | Replacement likely, from cabinet signs |
+| `announced` | Consultant says a photo is being taken | "I'll take a photo of the nameplate." |
+
+"Not mentioned" and "not visible" are **not** facts. They leave the claim `unknown`.
+
+## 4. The write gate: `record_fact`
+
+The only way into the store. It rejects, with a reason the agent sees:
+- unknown topic (except `other.<label>`, which is stored for review and never used for answers),
+- a value that does not fit the topic's type, enum or unit,
+- a kind not in the topic's `eligibleKinds` (e.g. a proposal on a wish topic),
+- evidence pointing to a photo or segment that does not exist in this visit,
+- a transcript fact without a quote, a photo fact without a file.
+
+Normalization happens here, in code: numbers in words ("seven forty" -> 7.40, "two oh two" -> 2.02, "sixty-six hundred" -> 6600), units, spelled IDs ("one E S Y, one one six one ..." -> `1ESY1161...`). Where a spelled character is ambiguous ("one" as 1 or I, "oh" as 0 or O) both versions go into `candidates`.
+
+Fact ids are a hash of entity, topic, value and evidence, so reruns produce identical ids and diffs between runs are meaningful.
+
+## 5. Resolution: from facts to claims (code)
+
+For each entity and topic, over facts that are `active`, verified, about the visited property, not `media`, not `proposal`:
+
+1. **Correction chains first.** Within one speaker, a later fact on the same entity and topic supersedes an earlier one. Corrections across speakers (consultant corrects homeowner) are not automatic: they go to step 3.
+2. **Compare** with the topic's method (`contracts/topics.json` -> `compareMethods`):
+
+   | Method | Topics (examples) | Agreement means |
+   |---|---|---|
+   | `exact_id` | meter number, readings, main fuse label, cabinet number | Equal after normalization; a single different digit is a conflict |
+   | `enum` | tile type, heating type, hot water system | Same value (sets for multi-valued topics) |
+   | `number` | distance to neighbour, pitch, collector count, passage width | Within tolerance **and** in the same checklist bucket |
+   | `presence` | existing PV, solar thermal, scaffolding possible | `absent_observed` counts; "not seen" does not |
+   | `text` | notes, cabinet condition text, brand | The only place a model is asked |
+   | `none` | wishes, timeline, ownership, DOB, §14a | Single source: correction chain and verifier only |
+
+3. **Pick a winner** by precedence: user > measured > observed > stated by consultant > stated by homeowner > stated by other present person > estimated > hedged > inferred. Photo facts with `obstructed`, `dark`, `blur`, `reflection` or `ai_text_artifact` drop below `stated`.
+4. **Status:**
+   - all eligible facts agree -> `resolved`;
+   - they disagree and precedence decides -> `resolved`, losers listed in `opposing`, a conflict flag is still raised when the loser came from a different source (photo vs. talk) so the planner sees it;
+   - they disagree and precedence cannot decide -> `conflict`, plus an open question;
+   - only low-quality evidence -> `needs_human`, plus an open question;
+   - no eligible fact -> `unknown`; if the checklist needs it, an open question.
+   - personal-data topics without a `stated` fact from the right person -> `needs_human`.
+
+The claim stores the `rule` that decided, so the UI and the Verifier can show and recheck it.
+
+## 6. Open questions drive Cross-Check and the Inspector
+
+Questions are created by the resolver (gaps, conflicts, low quality), by Cross-Check (ambiguous text comparisons) and by the announced-photo check. Each names entity, topic, allowed values, candidate photos or segments, and a target:
+
+| Target | Used when |
+|---|---|
+| `inspector` | A photo might answer it: e.g. main fuse rating, candidate photos with the box, "cover may be closed" |
+| `transcript` | A targeted search in the conversation might answer it |
+| `consultant` / `homeowner` | Nobody can answer from the data: becomes a follow-up in the output |
+| `planner` | A judgement call: e.g. "terraced" has no checklist option |
+
+The Inspector answers one question at a time, into the same typed topic, or answers `unanswerable` with a reason ("cover closed"). The answer is a new fact, verified on entry, and only that entity and topic are re-resolved. Loops are capped (e.g. 2 rounds per question).
+
+## 7. Verifier invariants
+
+The Verifier never trusts the writer; it recomputes. On every fact:
+
+- **Quote** appears verbatim (after whitespace and case normalization) in the cited segments; otherwise reject.
+- **Speaker role** recorded on the fact matches the speaker map for the cited segment.
+- **Number round-trip:** the normalized value can be re-derived from the quote ("seven forty" really gives 7.40).
+- **Correction order:** a superseding fact is later in time than the fact it replaces.
+- **Photo** file exists in the visit; region inside the image; confidence capped by `photoQuality`.
+- **Digits from photos** (meter numbers, readings, fuse labels) agree with an OCR pass; otherwise `needs_human`.
+- **Scope:** facts about `other_property` entities or from `media` speakers are never linked to a claim.
+
+On every claim and answer:
+
+- Re-running resolution gives the same value and status (deterministic).
+- A `filled` answer has at least one eligible, verified fact; signatures have none; personal data only from `stated`.
+- An unresolved conflict forces item status `conflict`.
+- Every part id in an answer exists in the checklist (via the item-topic map).
+
+## 8. Storage and indexes
+
+- **In memory** during a run: Pydantic models in `backend/src/copilot/fusion/` (store) with the resolver next to them.
+- **Snapshot per run** under `out/runs/<visit>/<timestamp>/fact_store.json`, matching `contracts/fact_store.schema.json`. This is what the evidence UI, the eval and debugging read.
+- **Indexes:** by (entity, topic) for resolution; by segment and by photo for the evidence pane and the Verifier; by checklist item via the item-topic map.
+- SQLite is not needed for the hackathon.
+
+## 9. Worked examples from our data
+
+**Tile type, transcript 1.** Homeowner: "They're beaver tails, I think." (`hedged`, homeowner). Consultant: "No, those aren't beaver tails." Tile close-up photo: Frankfurt pan (`observed`). Resolution: photo outranks a hedge -> `frankfurt_pan`, resolved, homeowner fact in `opposing`, conflict flag shown to the planner.
+
+**Meter reading, transcript 3 paired with meter photo.** Talk: "48,213" (`stated`). Photo: 48312.7 (`observed`, OCR agrees). `exact_id` compare: different digits -> not "close enough". Photo wins on precedence but the mismatch is flagged; if OCR disagreed with the photo reading, the claim becomes `needs_human`.
+
+**Existing PV, transcript 2.** Wife: "No, nothing." Then the balcony kit comes up and she agrees. Within-speaker correction supersedes "no". A meter photo with 2.8.0 = 112 kWh is independent `observed` evidence for `pv_existing.present = true`.
+
+**Neighbour distance, transcripts 2 and 3.** Guess "Ten, twelve metres?" (`estimated`) vs. "Seven forty" (`measured`): measured wins and the bucket moves from 10-20 m to 5-10 m. In transcript 3, 3.60 m measured -> `<5 m` and the `outdoor_unit_close_to_neighbour` flag.
+
+**Testimonial video, transcript 2.** Speaker 4 is mapped to `media`. Its "terraced house, boiler in the attic" facts are stored but never eligible.
+
+**Main fuse behind a cover.** Photo shows a closed box (`scb.cover_closed = true`), no rating readable. Claim `unknown` -> open question to the Inspector -> `unanswerable: cover closed` -> follow-up to the consultant, flag `main_fuse_unknown`.
+
+**Announced but missing photo.** Transcript 1 announces a nameplate photo; no photo is classified as `heating_nameplate`. -> open question `announced_photo_missing` -> specific missing-photo flag: "The consultant photographed the nameplate (at 14:20) but the photo is not in the upload."
+
+## 10. What is code and what is a model
+
+| Part | Code | Model |
+|---|---|---|
+| `record_fact` gate, normalization, ids | yes | |
+| Resolution, precedence, buckets, statuses | yes | |
+| `text` comparisons | | yes, small structured call |
+| Writing facts from photos and talk | | yes (extractors) |
+| Answering open questions | | yes (Inspector, transcript search) |
+| Verifier invariants | yes | never |
+
+## 11. Tests to write first
+
+- Topic catalog loads; every enum topic has values; every `flags` id has a rule in the flag rules (task C5) and a row in the `docs/DOMAIN.md` flag table.
+- `record_fact` rejects each invalid case in section 4.
+- Normalizer: the number-in-words and spelled-ID cases quoted in `docs/data/TRANSCRIPT_DIGESTS.md`.
+- Resolver: one unit test per worked example in section 9, written as plain fact lists without any model call.

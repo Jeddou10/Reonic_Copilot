@@ -10,3 +10,4 @@ Python 3.11, managed with uv. Read the root `AGENTS.md` first.
 - Prompts: `src/copilot/<stage>/prompts/<name>.md`, versioned, small and focused.
 - Each stage exposes a pure function `run(input) -> output` so it can be tested and replayed alone.
 - Save intermediate outputs of every run to `out/runs/` for debugging and the demo.
+- Git: work on a task branch and open a pull request; never commit to `main` (root `AGENTS.md`, section 7).

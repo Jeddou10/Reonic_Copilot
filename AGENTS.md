@@ -15,6 +15,7 @@ Event: CSEE x OpenAI Hackathon, Munich, 11 to 13 December 2026. Team of 4. Goal:
 2. `docs/CHALLENGE.md` — the full problem, judging criteria, demo story, deliverables, deadlines.
 3. `docs/ARCHITECTURE.md` — the pipeline we agreed on and the module boundaries.
 4. `docs/OUTPUT_CONTRACT.md` — the JSON every stage produces and the final output format.
+   `docs/FACT_STORE.md` — the shared memory of a visit: facts, claims, open questions, verifier invariants. Read it before touching extraction, fusion or grounding.
 5. The skill that matches your task, listed in section 8.
 
 Organizer originals are in `docs/reference/` (CONTEXT.md, brief, one-pager, kickoff deck). When our docs and the originals disagree, the originals win; note the conflict in `docs/STATUS.md`.
@@ -46,6 +47,7 @@ docs/
   CHALLENGE.md             full problem statement, judging, demo, deliverables, timeline
   ARCHITECTURE.md          pipeline stages and module boundaries
   OUTPUT_CONTRACT.md       data shapes between stages and the final output
+  FACT_STORE.md            fact store design: topics, kinds, resolution, verifier invariants
   DATA.md                  what data we have, its quirks and traps
   DOMAIN.md                solar / heat pump / meter cabinet knowledge for the pipeline
   EVALUATION.md            how we test: synthetic visits, perturbations, metrics
@@ -53,7 +55,7 @@ docs/
   DECISIONS.md             decision log, one entry per decision
   data/                    generated and reviewed views of the data (checklist map, photo catalog, transcript digests)
   reference/               organizer originals, do not edit
-contracts/                 JSON Schemas shared by backend, frontend and eval
+contracts/                 JSON Schemas and the topic catalog (topics.json) shared by backend, frontend and eval
 data/
   raw/                     organizer data, gitignored, created by scripts/setup_data.py
   catalog/                 derived metadata: photos.json, checklist_items.json
@@ -91,12 +93,25 @@ uv run python scripts/build_checklist_map.py         # regenerate docs/data/CHEC
 ## 7. How we work together
 
 - **Start of a session:** read `docs/STATUS.md`, pick or confirm your task in `docs/TASKS.md`.
-- **Small steps.** Keep each change runnable. Do not break `main`; if you must, say so in STATUS.md.
+- **Small steps.** Keep each change runnable. `main` must always run.
 - **Contracts first.** If you change a data shape, update `contracts/` and `docs/OUTPUT_CONTRACT.md` in the same change and tell the others in STATUS.md.
 - **Decisions get logged.** Anything a teammate could disagree with goes in `docs/DECISIONS.md` with the alternatives you rejected.
 - **End of a session:** follow `.claude/skills/session-handoff/SKILL.md`: update STATUS.md and TASKS.md so the next agent knows exactly where things stand.
 - **Tests before claims.** Do not mark a task done until its tests or its eval numbers back it up.
-- **Commits:** small, descriptive, English. Never commit secrets or raw data. Do not push or force-push without a human asking.
+- **Commits:** small, descriptive, English. Never commit secrets or raw data.
+
+### Git workflow: always branches and pull requests
+
+All work, by humans and agents alike, goes through a branch and a pull request. Nobody commits or pushes to `main` directly. Full playbook: `.claude/skills/branch-and-pr/SKILL.md`.
+
+1. **One task, one branch.** Start from an up-to-date `main` and name the branch `<type>/<task-id>-<short-name>`, e.g. `feat/C0-fact-store`, `fix/A4-quote-check`, `docs/fact-store-design`. Types: `feat`, `fix`, `test`, `docs`, `data`, `eval`, `chore`.
+2. **Keep branches short-lived.** Aim to open the PR within a few hours. Sync with `main` often (`git pull --rebase origin main` on your own branch) so conflicts stay small.
+3. **Open a PR when the task is done or needs eyes.** Agents may push their own branch and open the PR with `gh pr create`. Use the template in `.github/pull_request_template.md`: what changed, which task, how it was tested, contract or eval impact. Open a draft PR early if others depend on your work.
+4. **Before opening:** tests pass (`cd backend && uv run pytest`), contracts and docs updated in the same PR, your task row in `docs/TASKS.md` and one handoff line in `docs/STATUS.md` updated.
+5. **Review, then merge.** A human teammate reviews and **squash-merges**. An agent never merges its own PR, and never approves one. Use the `grounding-auditor` and `contract-keeper` reviewers on pipeline and contract PRs and paste their findings into the PR.
+6. **Never** push to `main`, force-push to `main`, or force-push a branch someone else is working on. On your own branch, only `git push --force-with-lease`, and only after a rebase.
+7. **Conflicts in `docs/STATUS.md` and `docs/TASKS.md`:** keep both sides; these files are shared logs, not code.
+8. **After merge:** delete the branch, switch back to `main`, pull.
 
 ## 8. Skills (task playbooks)
 
@@ -111,6 +126,7 @@ Read the matching file before starting that kind of work. They live in `.claude/
 | `build-test-case` | You create a synthetic site visit with known expected answers |
 | `run-eval` | You measure quality, compare runs, or report numbers |
 | `demo-prep` | You work on the demo flow, the video, the deck or the README for submission |
+| `branch-and-pr` | You start a task, commit, push, open, update or review a pull request |
 | `session-handoff` | You finish a work session or hand work to someone else |
 
 ## 9. Deadlines
