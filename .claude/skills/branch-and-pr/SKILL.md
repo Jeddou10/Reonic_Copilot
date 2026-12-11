@@ -1,0 +1,70 @@
+---
+name: branch-and-pr
+description: The team's git workflow. Every change goes through a task branch and a pull request; nobody commits to main. Use when starting a task, committing, pushing, opening or updating a pull request, syncing with main, or reviewing a PR.
+---
+
+# Branches and pull requests
+
+Rules are in `AGENTS.md` section 7 ("Git workflow"). This is the step-by-step.
+
+## Start a task
+
+```bash
+git switch main && git pull
+git switch -c feat/C0-fact-store          # <type>/<task-id>-<short-name>
+```
+
+Claim the task in `docs/TASKS.md` (`doing (name)`), on this branch.
+
+## While working
+
+```bash
+git add -p                                 # stage deliberately; never .env or data/raw/
+git commit -m "Add record_fact gate with topic and evidence checks"
+git pull --rebase origin main              # sync often; resolve conflicts now, not at the end
+```
+
+- Small commits with messages that say what and why.
+- `docs/STATUS.md` / `docs/TASKS.md` conflicts: keep both sides.
+- Code conflicts in someone else's area: ask the owner in STATUS.md instead of guessing.
+
+## Open the pull request
+
+Before opening, run the tests and update docs and contracts in the same branch.
+
+```bash
+cd backend && uv run pytest && cd ..
+git push -u origin HEAD
+gh pr create --base main --title "[C0] Fact store core" --body-file .github/pull_request_template.md
+```
+
+Then edit the body: fill every section of the template, delete what does not apply. Use `--draft` if the work is not finished but others depend on it.
+
+- Title: `[<task-id>] <what it does>`.
+- One task per PR. Split if it grows beyond a few hundred lines of real code.
+- Pipeline or grounding changes: run the `grounding-auditor` reviewer and paste its findings. Data shape changes: run `contract-keeper`.
+- Add the PR link to your handoff line in `docs/STATUS.md`.
+
+## Update after review
+
+```bash
+git commit -m "Address review: verify quotes against all cited segments"
+git push                                   # after a rebase only: git push --force-with-lease
+```
+
+## Merge
+
+- A human teammate reviews and **squash-merges**. Agents never merge or approve their own PR.
+- Under time pressure, reviews should take minutes, not hours: keep PRs small and say exactly how to test.
+- After merge:
+
+```bash
+git switch main && git pull && git branch -d feat/C0-fact-store
+```
+
+## Never
+
+- Commit or push to `main`.
+- Force-push `main`, or force-push a branch someone else works on.
+- Merge with failing tests, or with a contract change that frontend or eval do not know about.
+- Commit `.env`, keys, or anything under `data/raw/`.

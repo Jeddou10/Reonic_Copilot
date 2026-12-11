@@ -2,6 +2,11 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — All work through branches and pull requests
+
+- **Every change goes through a task branch and a pull request; a human squash-merges.** Four people plus several coding agents work in parallel against shared contracts; PRs keep `main` runnable, make every change reviewable, and give the jury a readable history. Rejected: committing to `main` directly (too risky with agents), long-lived personal branches (painful merges under time pressure).
+- Owner: team.
+
 ## 2026-12-11 — Setup decisions (initial, change freely with a new entry)
 
 - **Python backend, React + TypeScript frontend.** Python is the fastest path for vision, image metrics and evaluation; React + TypeScript matches Reonic's own stack and lets us reuse `checklist.types.ts` directly. Rejected: all-TypeScript (weaker image and eval tooling), Streamlit (too limited for the evidence UI that "user fit" needs).

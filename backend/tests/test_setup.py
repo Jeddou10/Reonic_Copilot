@@ -35,3 +35,25 @@ def test_catalog_slot_ids_exist_in_checklist():
     catalog = json.loads((settings.data_catalog / "photos.json").read_text(encoding="utf-8"))
     for entry in catalog:
         assert set(entry.get("best_slot_part_ids", [])) <= image_parts, entry["file"]
+
+
+def test_topic_catalog_is_consistent():
+    from copilot.config import REPO_ROOT
+
+    catalog = json.loads((REPO_ROOT / "contracts" / "topics.json").read_text(encoding="utf-8"))
+    keys = [t["key"] for t in catalog["topics"]]
+    assert len(keys) == len(set(keys)), "topic keys must be unique"
+    for t in catalog["topics"]:
+        assert t["compare"] in catalog["compareMethods"], t["key"]
+        if t["valueType"] == "enum":
+            assert t.get("values"), f"enum topic without values: {t['key']}"
+        if t["compare"] != "none":
+            assert len(t["sources"]) >= 1, t["key"]
+
+
+def test_fact_store_schema_is_valid():
+    import jsonschema
+    from copilot.config import REPO_ROOT
+
+    schema = json.loads((REPO_ROOT / "contracts" / "fact_store.schema.json").read_text(encoding="utf-8"))
+    jsonschema.Draft202012Validator.check_schema(schema)

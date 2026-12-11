@@ -82,4 +82,4 @@ The machine-readable version is `contracts/filled_checklist.schema.json`. Backen
 - `Fact`: `id`, `topic` (e.g. `roof.tile_type`, `hot_water.supply`), `value`, `statement`, `source` (`photo`/`transcript`/...), `speakerRole`, `hedged` (bool), `evidence[]`, `confidence`, `supersededBy`.
 - `ItemAnswer`: one entry of `items` above.
 
-Topic names for facts are listed and extended in `backend/src/copilot/fusion/TOPICS.md` once fusion starts; keep them generic (not tied to item ids).
+Fact, claim and open-question shapes are defined in `contracts/fact_store.schema.json`; topic names in `contracts/topics.json`. Design: `docs/FACT_STORE.md`. Keep topics generic, never tied to item ids.

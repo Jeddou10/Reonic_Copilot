@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reonic-copilot.local/contracts/fact_store.schema.json",
+  "title": "FactStoreSnapshot",
+  "description": "Everything known about one visit, saved per run. Design and rules: docs/FACT_STORE.md. Topics: contracts/topics.json.",
+  "type": "object",
+  "required": ["visitId", "topicsVersion", "entities", "facts", "claims", "questions", "speakers"],
+  "properties": {
+    "visitId": { "type": "string" },
+    "topicsVersion": { "type": "string" },
+    "entities": { "type": "array", "items": { "$ref": "#/$defs/Entity" } },
+    "facts": { "type": "array", "items": { "$ref": "#/$defs/Fact" } },
+    "claims": { "type": "array", "items": { "$ref": "#/$defs/Claim" } },
+    "questions": { "type": "array", "items": { "$ref": "#/$defs/OpenQuestion" } },
+    "speakers": { "type": "array", "items": { "$ref": "#/$defs/SpeakerRole" } },
+    "itemTopicMap": { "type": "array", "items": { "$ref": "#/$defs/ItemTopicLink" } }
+  },
+  "$defs": {
+    "Entity": {
+      "type": "object",
+      "required": ["id", "type", "scope"],
+      "properties": {
+        "id": { "type": "string", "description": "type:name, e.g. roof:main, roof:dormer, meter:1, neighbour_house:left" },
+        "type": { "type": "string" },
+        "label": { "type": "string" },
+        "scope": { "enum": ["visited_property", "other_property"], "description": "Facts about other properties are stored but never used for answers" },
+        "aliases": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "Evidence": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["photo", "transcript", "voice_note", "email", "ocr", "user"] },
+        "file": { "type": "string" },
+        "region": { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } } },
+        "segments": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "time": { "type": "number" },
+        "quote": { "type": "string" },
+        "author": { "type": "string" }
+      }
+    },
+    "Fact": {
+      "type": "object",
+      "description": "One observation. Append-only: never edited, only superseded or rejected.",
+      "required": ["id", "entity", "topic", "value", "kind", "evidence", "confidence", "status", "extractedBy"],
+      "properties": {
+        "id": { "type": "string", "description": "Deterministic hash of topic, entity, value and evidence, so reruns produce the same ids" },
+        "entity": { "type": "string" },
+        "topic": { "type": "string" },
+        "value": { "description": "Normalized per the topic's valueType; null only for kind absent_observed on non-bool topics" },
+        "candidates": { "type": "array", "description": "Alternative normalizations, e.g. 1ITR... vs IITR... for a spelled meter id" },
+        "raw": { "type": "string", "description": "Original wording or text read from the photo" },
+        "unit": { "type": "string" },
+        "kind": { "enum": ["observed", "absent_observed", "measured", "stated", "estimated", "hedged", "wish", "proposal", "inferred", "announced"] },
+        "speakerRole": { "enum": ["consultant", "homeowner", "other_present", "media", "unknown"] },
+        "evidence": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Evidence" } },
+        "photoQuality": { "type": "array", "items": { "enum": ["blur", "dark", "reflection", "finger", "obstructed", "partial_view", "overexposed", "ai_text_artifact"] } },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "supersedes": { "type": ["string", "null"], "description": "Id of the earlier fact this one corrects; must be earlier in time" },
+        "status": { "enum": ["active", "superseded", "rejected"] },
+        "verification": {
+          "type": "object",
+          "properties": {
+            "passed": { "type": "boolean" },
+            "checks": { "type": "array", "items": { "type": "string" } },
+            "reason": { "type": "string" }
+          }
+        },
+        "extractedBy": {
+          "type": "object",
+          "required": ["stage"],
+          "properties": { "stage": { "type": "string" }, "promptVersion": { "type": "string" }, "model": { "type": "string" } }
+        }
+      }
+    },
+    "Claim": {
+      "type": "object",
+      "description": "The resolved belief for one entity and topic. Written only by code.",
+      "required": ["entity", "topic", "status", "factIds"],
+      "properties": {
+        "entity": { "type": "string" },
+        "topic": { "type": "string" },
+        "value": {},
+        "status": { "enum": ["resolved", "conflict", "unknown", "needs_human"] },
+        "winner": { "type": ["string", "null"] },
+        "factIds": { "type": "array", "items": { "type": "string" } },
+        "opposing": { "type": "array", "items": { "type": "string" } },
+        "rule": { "type": "string", "description": "Which compare method and precedence step decided, e.g. 'number:measured>estimated'" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "explanation": { "type": "string" }
+      }
+    },
+    "OpenQuestion": {
+      "type": "object",
+      "required": ["id", "entity", "topic", "reason", "target", "status"],
+      "properties": {
+        "id": { "type": "string" },
+        "entity": { "type": "string" },
+        "topic": { "type": "string" },
+        "reason": { "enum": ["missing", "conflict", "low_quality", "announced_photo_missing", "ambiguous_id"] },
+        "target": { "enum": ["inspector", "transcript", "consultant", "homeowner", "planner"] },
+        "question": { "type": "string" },
+        "allowedValues": { "type": "array" },
+        "candidatePhotos": { "type": "array", "items": { "type": "string" } },
+        "candidateSegments": { "type": "array", "items": { "type": "integer" } },
+        "status": { "enum": ["open", "answered", "unanswerable"] },
+        "answerFactId": { "type": ["string", "null"] },
+        "askedBy": { "type": "string" }
+      }
+    },
+    "SpeakerRole": {
+      "type": "object",
+      "required": ["label", "role"],
+      "properties": {
+        "label": { "type": "string", "description": "Speaker label from the transcript, e.g. 'Speaker 4'" },
+        "role": { "enum": ["consultant", "homeowner", "other_present", "media", "unknown"] },
+        "name": { "type": "string" },
+        "segments": { "type": "array", "items": { "type": "integer" }, "description": "Evidence for the role" },
+        "firstSegment": { "type": "integer" },
+        "confidence": { "type": "number" }
+      }
+    },
+    "ItemTopicLink": {
+      "type": "object",
+      "description": "How one checklist item is answered from claims. Generated once per checklist, cached, verified against the checklist.",
+      "required": ["itemId", "topics"],
+      "properties": {
+        "itemId": { "type": "string" },
+        "topics": { "type": "array", "items": { "type": "string" } },
+        "entitySelector": { "type": "string", "description": "e.g. roof:main, or 'all roof' for checkbox-style aggregation" },
+        "valueMap": { "type": "object", "description": "Topic value or bucket -> checklist part id", "additionalProperties": { "type": "string" } },
+        "note": { "type": "string" }
+      }
+    }
+  }
+}

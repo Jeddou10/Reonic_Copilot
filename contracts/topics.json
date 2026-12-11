@@ -1,0 +1,1257 @@
+{
+  "version": "0.1.0",
+  "description": "Topic catalog for the Fact Store. Agents may only write facts on these topics (or 'other.*', which is reviewed). Design: docs/FACT_STORE.md.",
+  "precedence": [
+    "user",
+    "measured",
+    "observed",
+    "stated:consultant",
+    "stated:homeowner",
+    "stated:other_present",
+    "estimated",
+    "hedged",
+    "inferred"
+  ],
+  "neverEligible": {
+    "speakerRoles": [
+      "media"
+    ],
+    "kinds": [
+      "proposal"
+    ],
+    "scope": [
+      "other_property"
+    ]
+  },
+  "compareMethods": {
+    "exact_id": "Normalize (case, spaces, spelled digits, I/1 and O/0 candidates), then require equality. Numbers use the integer part within tolerance. Any other difference is a conflict.",
+    "enum": "Equal normalized values agree; different values conflict. Multi-valued topics compare as sets.",
+    "number": "Agree within tolerance AND in the same checklist bucket when buckets are defined.",
+    "presence": "absent_observed is evidence for false; 'not observed' is not evidence. true vs absent_observed conflicts.",
+    "text": "Only case that may call a model, to judge whether two texts state compatible facts.",
+    "none": "Single-source topic: no cross-check, only the correction chain and the verifier."
+  },
+  "topics": [
+    {
+      "key": "customer.pv_size_wish",
+      "entity": "customer",
+      "valueType": "number",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "unit": "kWp",
+      "special": [
+        "as_much_as_possible"
+      ],
+      "eligibleKinds": [
+        "wish"
+      ],
+      "buckets": [
+        "<5",
+        "5-7",
+        "7-10",
+        "10-15",
+        "as_much_as_possible"
+      ],
+      "notes": "Customer wish, never the consultant's proposal.",
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "customer.smart_energy_wish",
+      "entity": "customer",
+      "valueType": "bool",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "eligibleKinds": [
+        "wish"
+      ],
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "customer.timeline",
+      "entity": "customer",
+      "valueType": "enum",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "values": [
+        "asap",
+        "2_3_months",
+        "4_6_months",
+        "6_12_months",
+        "later"
+      ],
+      "eligibleKinds": [
+        "wish",
+        "stated"
+      ],
+      "notes": "Corrections are common: the latest statement wins.",
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "customer.competing_offer",
+      "entity": "customer",
+      "valueType": "bool",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "eligibleKinds": [
+        "stated"
+      ],
+      "notes": "An offer received by a neighbour or friend does not count.",
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "customer.battery_wish",
+      "entity": "customer",
+      "valueType": "number",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "unit": "kWh",
+      "eligibleKinds": [
+        "wish"
+      ],
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "customer.wallbox_wish",
+      "entity": "customer",
+      "valueType": "bool",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "eligibleKinds": [
+        "wish"
+      ],
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "customer.other_wish",
+      "entity": "customer",
+      "valueType": "text",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "cardinality": "multi",
+      "eligibleKinds": [
+        "wish"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "property.listed_building",
+      "entity": "property",
+      "valueType": "bool",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "eligibleKinds": [
+        "stated"
+      ],
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "property.ownership",
+      "entity": "property",
+      "valueType": "enum",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "values": [
+        "owner_primary_residence",
+        "owner_only",
+        "not_owner"
+      ],
+      "eligibleKinds": [
+        "stated",
+        "inferred"
+      ],
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "property.type",
+      "entity": "property",
+      "valueType": "enum",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "enum",
+      "values": [
+        "single_family",
+        "multi_family",
+        "semi_detached",
+        "terraced",
+        "apartment",
+        "barn",
+        "garage",
+        "carport"
+      ],
+      "notes": "'terraced' has no checklist option: map to the closest option only with a note, or leave for a human.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "property.build_year",
+      "entity": "property",
+      "valueType": "number",
+      "sources": [
+        "talk"
+      ],
+      "compare": "number",
+      "tolerance": 2,
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "property.scaffolding_possible",
+      "entity": "property",
+      "valueType": "bool",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "presence",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "property.scaffolding_note",
+      "entity": "property",
+      "valueType": "text",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "text",
+      "cardinality": "multi",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "roof.tile_type",
+      "entity": "roof",
+      "valueType": "enum",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "enum",
+      "values": [
+        "beaver_tail",
+        "flat_tile",
+        "pantile",
+        "frankfurt_pan",
+        "corrugated_fibre_cement",
+        "slate",
+        "metal",
+        "bitumen",
+        "other"
+      ],
+      "notes": "Main roof and dormers can differ: separate roof entities. Close-up photo outranks speech.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "roof.pitch_deg",
+      "entity": "roof",
+      "valueType": "number",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "number",
+      "unit": "deg",
+      "tolerance": 3,
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "roof.obstacle",
+      "entity": "roof",
+      "valueType": "enum",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "enum",
+      "cardinality": "multi",
+      "values": [
+        "chimney",
+        "skylight",
+        "dormer",
+        "satellite_dish",
+        "vent",
+        "tree_shading",
+        "overhead_line"
+      ],
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "roof.asbestos_suspect",
+      "entity": "roof",
+      "valueType": "bool",
+      "sources": [
+        "photo"
+      ],
+      "compare": "presence",
+      "flags": [
+        "asbestos"
+      ],
+      "notes": "Corrugated fibre cement on an older building. Always flag.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "roof.cover_intent",
+      "entity": "roof",
+      "valueType": "enum",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "enum",
+      "values": [
+        "cover",
+        "do_not_cover"
+      ],
+      "notes": "Decides which roof photo slot a photo goes into.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "pv_existing.present",
+      "entity": "pv_existing",
+      "valueType": "bool",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "presence",
+      "notes": "Includes balcony kits. A 2.8.0 reading above zero is photo evidence for yes.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "pv_existing.detail",
+      "entity": "pv_existing",
+      "valueType": "text",
+      "sources": [
+        "talk"
+      ],
+      "compare": "text",
+      "cardinality": "multi",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "solar_thermal.present",
+      "entity": "solar_thermal",
+      "valueType": "bool",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "presence",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "solar_thermal.collector_count",
+      "entity": "solar_thermal",
+      "valueType": "number",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "number",
+      "tolerance": 0,
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "wallbox_existing.present",
+      "entity": "wallbox_existing",
+      "valueType": "bool",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "presence",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "meter_cabinet.condition_sign",
+      "entity": "meter_cabinet",
+      "valueType": "enum",
+      "sources": [
+        "photo"
+      ],
+      "compare": "enum",
+      "cardinality": "multi",
+      "values": [
+        "wooden_board",
+        "screw_fuses",
+        "no_free_meter_space",
+        "ferraris_meter",
+        "no_rcd",
+        "damaged_wiring",
+        "din_rail_breakers",
+        "free_meter_space",
+        "touch_protection"
+      ],
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "meter_cabinet.replacement_needed",
+      "entity": "meter_cabinet",
+      "valueType": "enum",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "enum",
+      "values": [
+        "yes",
+        "no",
+        "not_sure"
+      ],
+      "flags": [
+        "meter_cabinet_replacement"
+      ],
+      "notes": "Inferred by code from condition signs, or stated by the consultant.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "meter_cabinet.number",
+      "entity": "meter_cabinet",
+      "valueType": "id",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "exact_id",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "meter.number",
+      "entity": "meter",
+      "valueType": "id",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "exact_id",
+      "notes": "Spoken IDs are spelled; 'one' may be the digit 1 or the letter I. Keep both candidates until a photo or OCR decides.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "meter.location",
+      "entity": "meter",
+      "valueType": "text",
+      "sources": [
+        "talk"
+      ],
+      "compare": "text",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "meter.reading_1_8_0",
+      "entity": "meter",
+      "valueType": "number",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "exact_id",
+      "unit": "kWh",
+      "tolerance": 1,
+      "notes": "Compare integer part; a swapped digit is a conflict, never 'close enough'.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "meter.reading_2_8_0",
+      "entity": "meter",
+      "valueType": "number",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "exact_id",
+      "unit": "kWh",
+      "tolerance": 1,
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "meter.active",
+      "entity": "meter",
+      "valueType": "bool",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "presence",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "meters.merge_needed",
+      "entity": "property",
+      "valueType": "bool",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "eligibleKinds": [
+        "stated",
+        "inferred"
+      ],
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "meter.change_needed",
+      "entity": "meter",
+      "valueType": "bool",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "presence",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "scb.main_fuse_rating",
+      "entity": "service_connection_box",
+      "valueType": "id",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "exact_id",
+      "notes": "e.g. 3x35A. Behind a sealed cover: never guess, open a question.",
+      "flags": [
+        "main_fuse_unknown"
+      ],
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "scb.cover_closed",
+      "entity": "service_connection_box",
+      "valueType": "bool",
+      "sources": [
+        "photo"
+      ],
+      "compare": "presence",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "scb.pv_sticker_visible",
+      "entity": "service_connection_box",
+      "valueType": "bool",
+      "sources": [
+        "photo"
+      ],
+      "compare": "presence",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "grid.para14a_module",
+      "entity": "grid",
+      "valueType": "enum",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "values": [
+        "module_1",
+        "module_2"
+      ],
+      "eligibleKinds": [
+        "stated",
+        "inferred"
+      ],
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "grid.control_box_connection",
+      "entity": "grid",
+      "valueType": "enum",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "enum",
+      "values": [
+        "eebus",
+        "relay"
+      ],
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "grid.apply_for_meter",
+      "entity": "grid",
+      "valueType": "bool",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "eligibleKinds": [
+        "stated"
+      ],
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "heating.type",
+      "entity": "heating_system",
+      "valueType": "enum",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "enum",
+      "values": [
+        "gas",
+        "oil",
+        "electric",
+        "district",
+        "heat_pump",
+        "wood",
+        "pellet",
+        "other"
+      ],
+      "notes": "Watch slips such as 'my heat pump, sorry, my oil heating'.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "heating.install_year",
+      "entity": "heating_system",
+      "valueType": "number",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "number",
+      "tolerance": 0,
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "heating.brand_model",
+      "entity": "heating_system",
+      "valueType": "text",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "text",
+      "notes": "Brand text in AI photos is often garbled: low trust unless OCR agrees.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "heating.power_kw",
+      "entity": "heating_system",
+      "valueType": "number",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "number",
+      "unit": "kW",
+      "tolerance": 0.5,
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "hot_water.system",
+      "entity": "hot_water",
+      "valueType": "enum",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "enum",
+      "cardinality": "multi",
+      "values": [
+        "storage_tank",
+        "instantaneous_heater",
+        "combi_boiler"
+      ],
+      "flags": [
+        "no_hot_water_tank"
+      ],
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "hot_water.tank_volume_l",
+      "entity": "hot_water",
+      "valueType": "number",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "number",
+      "unit": "l",
+      "tolerance": 20,
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "hot_water.note",
+      "entity": "hot_water",
+      "valueType": "text",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "text",
+      "cardinality": "multi",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "hp_indoor.passage_width_cm",
+      "entity": "hp_indoor_site",
+      "valueType": "number",
+      "sources": [
+        "talk"
+      ],
+      "compare": "number",
+      "unit": "cm",
+      "tolerance": 2,
+      "flags": [
+        "access_too_narrow"
+      ],
+      "notes": "Measured beats estimated: 'about eighty' vs 'seventy-six clear'.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "hp_indoor.passage_height_cm",
+      "entity": "hp_indoor_site",
+      "valueType": "number",
+      "sources": [
+        "talk"
+      ],
+      "compare": "number",
+      "unit": "cm",
+      "tolerance": 2,
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "hp_indoor.ceiling_height_cm",
+      "entity": "hp_indoor_site",
+      "valueType": "number",
+      "sources": [
+        "talk"
+      ],
+      "compare": "number",
+      "unit": "cm",
+      "tolerance": 2,
+      "notes": "Do not confuse room ceiling with boiler-room ceiling.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "hp_indoor.note",
+      "entity": "hp_indoor_site",
+      "valueType": "text",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "text",
+      "cardinality": "multi",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "hp_outdoor.distance_to_neighbour_m",
+      "entity": "hp_outdoor_site",
+      "valueType": "number",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "number",
+      "unit": "m",
+      "tolerance": 1.0,
+      "buckets": [
+        ">50",
+        "20-50",
+        "10-20",
+        "5-10",
+        "<5"
+      ],
+      "flags": [
+        "outdoor_unit_close_to_neighbour"
+      ],
+      "notes": "Compare buckets too: 7.40 m measured vs '10-12 m' guessed land in different options.",
+      "cardinality": "single",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "hp_outdoor.note",
+      "entity": "hp_outdoor_site",
+      "valueType": "text",
+      "sources": [
+        "photo",
+        "talk"
+      ],
+      "compare": "text",
+      "cardinality": "multi",
+      "eligibleKinds": [
+        "observed",
+        "absent_observed",
+        "measured",
+        "stated",
+        "estimated",
+        "hedged",
+        "inferred"
+      ],
+      "personalData": false
+    },
+    {
+      "key": "person.account_holder",
+      "entity": "person",
+      "valueType": "text",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "eligibleKinds": [
+        "stated"
+      ],
+      "cardinality": "single",
+      "personalData": false
+    },
+    {
+      "key": "person.date_of_birth",
+      "entity": "person",
+      "valueType": "date",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "personalData": true,
+      "eligibleKinds": [
+        "stated"
+      ],
+      "notes": "Only from an explicit statement, and only for the person it belongs to. Never inferred.",
+      "cardinality": "single"
+    },
+    {
+      "key": "evidence.photo_announced",
+      "entity": "visit",
+      "valueType": "enum",
+      "sources": [
+        "talk"
+      ],
+      "compare": "none",
+      "cardinality": "multi",
+      "eligibleKinds": [
+        "announced"
+      ],
+      "values": [
+        "roof",
+        "roof_tile_closeup",
+        "meter_cabinet_open",
+        "meter_reading",
+        "service_connection_box",
+        "heating_system",
+        "heating_nameplate",
+        "hp_indoor_location",
+        "hp_outdoor_location",
+        "wall_penetration_inside",
+        "wall_penetration_outside",
+        "scaffolding_area",
+        "solar_thermal"
+      ],
+      "notes": "The consultant says a photo is being taken. No matching photo means a specific missing-photo flag.",
+      "personalData": false
+    }
+  ]
+}

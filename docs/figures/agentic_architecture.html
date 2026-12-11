@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copilot agent architecture</title>
+<meta name="claude:search" content="A one-page architecture figure for a site visit copilot that turns home-visit photos and a conversation transcript into a filled installer checklist. A large flow diagram shows inputs, specialist AI agents, a shared fact store, a code-only verification gate and the outputs, followed by cards explaining each component's role and tools, a toolbox list and team ownership. It reads like a systems diagram or engineering poster.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#070f26);--ink:light-dark(#0b1f4b,#e8edfb);--muted:light-dark(#4a5677,#a3b0d4);
+--band:light-dark(#0b1f4b,#0b1f4b);--panel:light-dark(#f2f5fc,#0f1d3f);--line:light-dark(#5a6788,#93a4cf);
+--agent:light-dark(#0b1f4b,#2c4fb8);--agentInk:#ffffff;--code:light-dark(#ffffff,#0f1d3f);--gate:#e0115f;--rule:light-dark(#d6ddef,#22345f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--band);color:#fff}
+h1{font:700 clamp(32px,5vw,52px)/1.05 "Red Hat Display",sans-serif;margin:0 0 14px}
+header p{margin:0;max-width:68ch;font-size:17px;color:#dfe6fb}
+h2{font:700 clamp(24px,3vw,32px)/1.1 "Red Hat Display",sans-serif;margin:0 0 6px}
+.lead{margin:0 0 22px;color:var(--muted);max-width:70ch}
+figure{margin:0}
+.scroll{overflow-x:auto;background:var(--panel);border-radius:14px;padding:14px}
+svg.arch{display:block;width:100%;min-width:900px;height:auto}
+figcaption{margin-top:12px;color:var(--muted);font-size:15px;max-width:80ch}
+.key{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:12px;font-size:14px}
+.key span{display:inline-flex;align-items:center;gap:8px}
+.sw{width:22px;height:14px;border-radius:4px;display:inline-block}
+.sw.a{background:var(--agent)}.sw.c{background:var(--code);border:1.5px solid var(--ink)}
+.sw.g{background:var(--gate)}.sw.i{border:1.5px dashed var(--line)}
+.groups{display:grid;gap:28px}
+.group h3{font:700 18px/1.2 "Red Hat Display",sans-serif;margin:0 0 10px;color:var(--muted)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
+.card{background:var(--panel);border-radius:12px;padding:16px 18px}
+.card h4{margin:0;font:700 17px/1.25 "Red Hat Display",sans-serif;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.tag{font:500 13px "Red Hat Text",sans-serif;padding:2px 9px;border-radius:99px;white-space:nowrap}
+.tag.agent{background:var(--agent);color:#fff}.tag.code{border:1.5px solid var(--ink)}.tag.gate{background:var(--gate);color:#fff}
+.card p{margin:8px 0 10px;font-size:15.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{font-size:13px;background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:2px 8px}
+.gate-card{background:var(--gate);color:#fff}.gate-card .chips span{background:transparent;border-color:#ffffff88;color:#fff}
+.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:0 28px}
+.tools div{padding:12px 0;border-top:1px solid var(--rule)}
+.tools b{display:block}
+.tools span{color:var(--muted);font-size:15px}
+.team{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:14px}
+.team div{border-top:4px solid var(--agent);padding-top:10px}
+.team div:nth-child(1){border-color:var(--gate)}
+.team b{font:700 20px "Red Hat Display",sans-serif;display:block}
+.team p{margin:4px 0 0;font-size:15px}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Copilot agent architecture</h1>
+<p>Plain code runs the pipeline in a fixed order. Small AI agents work only where judgement is needed. A code-only gate checks every answer before a planner sees it.</p>
+</div></header>
+
+<section class="band"><div class="wrap">
+<figure>
+<div class="scroll">
+<svg class="arch" viewBox="0 0 1240 700" role="img" aria-label="Photos and talk flow through specialist agents into a shared fact store, are cross-checked and answered per checklist segment, pass a code-only grounding verifier, and reach flags and the filled checklist, where user edits trigger a partial rerun.">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--line)"/></marker>
+</defs>
+<g font-family="Red Hat Text, sans-serif">
+
+<!-- orchestrator band -->
+<rect x="16" y="16" width="1210" height="50" rx="10" fill="var(--code)" stroke="var(--ink)" stroke-width="1.5"/>
+<text x="34" y="47" font-size="16" font-weight="700" fill="var(--ink)">Orchestrator</text>
+<text x="148" y="47" font-size="13" fill="var(--muted)">code · runs the stages in a fixed order · saves every run · reruns only what changed</text>
+
+<!-- column headings -->
+<g font-size="12" fill="var(--muted)" font-weight="500">
+<text x="16" y="92">Inputs</text><text x="216" y="92">Perception</text><text x="456" y="92">Memory</text>
+<text x="676" y="92">Reasoning</text><text x="896" y="92">Trust gate</text><text x="1096" y="92">Outputs</text>
+</g>
+
+<!-- inputs (dashed) -->
+<g fill="none" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="5 4">
+<rect x="16" y="105" width="140" height="60" rx="10"/><rect x="16" y="400" width="140" height="60" rx="10"/>
+<rect x="16" y="500" width="140" height="64" rx="10"/><rect x="16" y="620" width="140" height="60" rx="10"/>
+</g>
+<g fill="var(--ink)">
+<text x="28" y="131" font-size="14" font-weight="700">Photos</text><text x="28" y="151" font-size="12" fill="var(--muted)">unsorted, any quality</text>
+<text x="28" y="426" font-size="14" font-weight="700">Voice note</text><text x="28" y="446" font-size="12" fill="var(--muted)">recorded on site</text>
+<text x="28" y="527" font-size="14" font-weight="700">Transcript</text><text x="28" y="547" font-size="12" fill="var(--muted)">unnamed speakers</text>
+<text x="28" y="646" font-size="14" font-weight="700">Checklist</text><text x="28" y="666" font-size="12" fill="var(--muted)">any, same blocks</text>
+</g>
+
+<!-- perception agents -->
+<g fill="var(--agent)">
+<rect x="216" y="105" width="170" height="64" rx="10"/><rect x="216" y="200" width="170" height="64" rx="10"/>
+<rect x="216" y="295" width="170" height="64" rx="10"/><rect x="216" y="500" width="170" height="64" rx="10"/>
+</g>
+<rect x="216" y="400" width="170" height="60" rx="10" fill="var(--code)" stroke="var(--ink)" stroke-width="1.5"/>
+<g fill="var(--agentInk)">
+<text x="230" y="131" font-size="14" font-weight="700">Photo Triage</text><text x="230" y="151" font-size="12">quality, category, text</text>
+<text x="230" y="226" font-size="14" font-weight="700">Slot Assigner</text><text x="230" y="246" font-size="12">photos into upload slots</text>
+<text x="230" y="321" font-size="14" font-weight="700">Photo Inspector</text><text x="230" y="341" font-size="12">zooms in, reads details</text>
+<text x="230" y="526" font-size="14" font-weight="700">Transcript Analyst</text><text x="230" y="546" font-size="12">speakers, facts, fixes</text>
+</g>
+<text x="230" y="426" font-size="14" font-weight="700" fill="var(--ink)">Voice Note service</text>
+<text x="230" y="446" font-size="12" fill="var(--muted)">speech to text</text>
+
+<!-- fact store -->
+<rect x="456" y="150" width="160" height="420" rx="12" fill="var(--code)" stroke="var(--ink)" stroke-width="1.5"/>
+<text x="470" y="178" font-size="15" font-weight="700" fill="var(--ink)">Fact Store</text>
+<text x="470" y="197" font-size="12" fill="var(--muted)">shared memory of a visit</text>
+<g font-size="11.5" fill="var(--ink)">
+<rect x="468" y="220" width="136" height="34" rx="6" fill="var(--panel)"/><text x="478" y="236">tile type</text><text x="478" y="249" fill="var(--muted)">photo · Frankfurt pan</text>
+<rect x="468" y="264" width="136" height="34" rx="6" fill="var(--panel)" stroke="var(--gate)" stroke-width="1.5"/><text x="478" y="280">hot water</text><text x="478" y="293" fill="var(--muted)">talk · instant heater</text>
+<rect x="468" y="308" width="136" height="34" rx="6" fill="var(--panel)" stroke="var(--gate)" stroke-width="1.5"/><text x="478" y="324">hot water</text><text x="478" y="337" fill="var(--muted)">photo · storage tank</text>
+<rect x="468" y="352" width="136" height="34" rx="6" fill="var(--panel)"/><text x="478" y="368">main fuse</text><text x="478" y="381" fill="var(--muted)">photo · behind cover</text>
+<rect x="468" y="396" width="136" height="34" rx="6" fill="var(--panel)"/><text x="478" y="412">timeline</text><text x="478" y="425" fill="var(--muted)">talk · corrected later</text>
+<rect x="468" y="440" width="136" height="34" rx="6" fill="var(--panel)"/><text x="478" y="456">neighbour distance</text><text x="478" y="469" fill="var(--muted)">talk · measured 7.4 m</text>
+<text x="470" y="500" fill="var(--muted)">each fact keeps its</text><text x="470" y="516" fill="var(--muted)">photo or segment ids</text>
+<text x="470" y="540" fill="var(--gate)" font-weight="700">pink: a conflict</text>
+</g>
+
+<!-- reasoning agents -->
+<g fill="var(--agent)"><rect x="676" y="215" width="160" height="64" rx="10"/><rect x="676" y="395" width="160" height="64" rx="10"/></g>
+<g fill="var(--agentInk)">
+<text x="690" y="241" font-size="14" font-weight="700">Cross-Check</text><text x="690" y="261" font-size="12">photo vs. talk</text>
+<text x="690" y="421" font-size="14" font-weight="700">Item Answerer</text><text x="690" y="441" font-size="12">one call per segment</text>
+</g>
+
+<!-- trust gate -->
+<rect x="896" y="300" width="150" height="120" rx="12" fill="var(--gate)"/>
+<g fill="#fff">
+<text x="910" y="328" font-size="15" font-weight="700">Grounding</text><text x="910" y="346" font-size="15" font-weight="700">Verifier</text>
+<text x="910" y="370" font-size="12">code, never an AI</text><text x="910" y="388" font-size="12">quotes, ids, status</text><text x="910" y="406" font-size="12">signatures stay empty</text>
+</g>
+
+<!-- outputs -->
+<rect x="1096" y="150" width="130" height="64" rx="10" fill="var(--agent)"/>
+<text x="1108" y="176" font-size="13" font-weight="700" fill="#fff">Flags &amp; Follow-up</text><text x="1108" y="196" font-size="12" fill="#fff">planner warnings</text>
+<rect x="1096" y="300" width="130" height="80" rx="10" fill="none" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="1108" y="326" font-size="14" font-weight="700" fill="var(--ink)">Filled checklist</text><text x="1108" y="346" font-size="12" fill="var(--muted)">evidence per answer</text><text x="1108" y="364" font-size="12" fill="var(--muted)">consultant, planner</text>
+<rect x="1096" y="470" width="130" height="64" rx="10" fill="var(--agent)"/>
+<text x="1108" y="496" font-size="14" font-weight="700" fill="#fff">Refine</text><text x="1108" y="516" font-size="12" fill="#fff">edits, new photos</text>
+
+<!-- arrows -->
+<g fill="none" stroke="var(--line)" stroke-width="1.6" marker-end="url(#ah)">
+<path d="M156,135 H214"/>
+<path d="M301,169 V198"/><path d="M301,264 V293"/>
+<path d="M386,333 H454"/>
+<path d="M156,430 H214"/><path d="M301,460 V498"/><path d="M156,532 H214"/>
+<path d="M386,532 H454"/>
+<path d="M616,247 H674"/>
+<path d="M756,279 V393"/>
+<path d="M836,410 H894"/>
+<path d="M156,650 H971 V422"/>
+<path d="M756,650 V461"/>
+<path d="M971,300 V182 H1094"/>
+<path d="M1046,345 H1094"/>
+<path d="M1161,214 V298"/>
+<path d="M1161,380 V468"/>
+</g>
+<g fill="none" stroke="var(--line)" stroke-width="1.6" stroke-dasharray="6 5" marker-end="url(#ah)">
+<path d="M756,215 V112 H421 V310 H388"/>
+<path d="M1096,515 H1071 V68"/>
+</g>
+
+<!-- arrow labels -->
+<g font-size="11.5" fill="var(--muted)">
+<text x="309" y="189">category, quality</text>
+<text x="309" y="284">per slot</text>
+<text x="421" y="326" text-anchor="middle">photo facts</text>
+<text x="186" y="422" text-anchor="middle">audio</text>
+<text x="309" y="485">segments</text>
+<text x="421" y="525" text-anchor="middle">talk facts</text>
+<text x="645" y="240" text-anchor="middle">facts</text>
+<text x="764" y="333">fused facts,</text><text x="764" y="348">conflicts</text>
+<text x="865" y="402" text-anchor="middle">answers</text>
+<text x="440" y="642">questions, options, upload slots</text>
+<text x="979" y="560">ids, required</text>
+<text x="590" y="105" text-anchor="middle">asks to look closer</text>
+<text x="1031" y="174" text-anchor="middle">verified</text>
+<text x="1155" y="262" text-anchor="end">flags</text>
+<text x="1155" y="430" text-anchor="end">user edits</text>
+<text transform="translate(1086,250) rotate(-90)" text-anchor="middle">rerun what changed</text>
+</g>
+</g>
+</svg>
+</div>
+<div class="key">
+<span><i class="sw a"></i>AI agent, structured output, short tool loop</span>
+<span><i class="sw c"></i>Plain code, deterministic</span>
+<span><i class="sw g"></i>Trust gate, code only</span>
+<span><i class="sw i"></i>Input or output</span>
+</div>
+<figcaption>Photos and talk become facts with evidence first. Only then are facts mapped onto checklist questions, so a different checklist changes just the last step. The pink rows show the kind of conflict the system must surface, not hide.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="wrap">
+<h2>What each part does</h2>
+<p class="lead">Every component has one job, typed inputs and outputs, and can be tested on its own.</p>
+<div class="groups" id="groups"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Shared toolbox</h2>
+<p class="lead">Libraries and services the components above rely on.</p>
+<div class="tools" id="tools"></div>
+</div></section>
+
+<section class="band" style="background:var(--panel)"><div class="wrap">
+<h2>Who owns what</h2>
+<p class="lead">Four workstreams that can be built in parallel against the shared output contract.</p>
+<div class="team" id="team"></div>
+</div></section>
+
+<script>
+{
+const groups=[
+ {name:"Control and memory",items:[
+  {n:"Orchestrator",k:"code",r:"Runs the stages in a fixed order, saves every intermediate result, and reruns only the affected stages after a user edit.",t:["pipeline runner","run storage","dependency graph"]},
+  {n:"Fact Store",k:"code",r:"Holds every fact from photos and talk with its evidence. It is the shared memory of one visit.",t:["add fact","list by topic","supersede fact"]}]},
+ {name:"Perception",items:[
+  {n:"Photo Triage",k:"agent",r:"Scores photo quality, names the category, and reads visible text such as meter numbers. One call per photo.",t:["blur and brightness metrics","downscale image","vision model"]},
+  {n:"Slot Assigner",k:"agent",r:"Puts photos into the checklist's upload slots, many to many, with a reason for each choice.",t:["read slot titles","read triage results"]},
+  {n:"Photo Inspector",k:"agent",r:"Answers detailed questions on one photo: tile type, fuse type, cabinet age, nameplate. It can zoom before deciding.",t:["crop and zoom","brighten dark photo","record fact"]},
+  {n:"Voice Note service",k:"code",r:"Turns on-site audio into the transcript format, so nothing downstream changes.",t:["speech-to-text model"]},
+  {n:"Transcript Analyst",k:"agent",r:"Works out who each speaker is, then extracts facts with segment numbers, keeping hedges and self-corrections.",t:["read segment range","search transcript","record fact"]}]},
+ {name:"Reasoning",items:[
+  {n:"Cross-Check",k:"agent",r:"Compares photo facts with spoken facts, marks conflicts and keeps both sides. It can ask the Photo Inspector to look closer.",t:["get facts by topic","ask Photo Inspector"]},
+  {n:"Item Answerer",k:"agent",r:"Maps facts onto the real checklist questions, one segment at a time. Answering unknown is allowed and expected.",t:["read checklist items","get facts","schema built from the checklist"]}]},
+ {name:"Trust gate",items:[
+  {n:"Grounding Verifier",k:"gate",r:"Checks quotes word for word, file existence and option ids, then applies status rules. Signatures stay empty and personal data is never guessed.",t:["quote matcher","checklist index","status rules"]}]},
+ {name:"Outputs",items:[
+  {n:"Flags & Follow-up",k:"agent",r:"Raises planner warnings such as asbestos, an old meter cabinet or a hidden main fuse, and writes questions for missing items.",t:["domain rule list","read answers and facts"]},
+  {n:"Refine",k:"agent",r:"Treats a corrected field or an added photo as top-priority evidence and triggers a partial rerun.",t:["dependency graph","rerun affected stages"]}]}
+];
+const label={agent:"agent",code:"code",gate:"code only"};
+document.getElementById("groups").innerHTML=groups.map(g=>`<div class="group"><h3>${g.name}</h3><div class="cards">${g.items.map(c=>`<div class="card${c.k==="gate"?" gate-card":""}"><h4>${c.n}<span class="tag ${c.k}">${label[c.k]}</span></h4><p>${c.r}</p><div class="chips">${c.t.map(x=>`<span>${x}</span>`).join("")}</div></div>`).join("")}</div></div>`).join("");
+
+const tools=[
+ ["OpenAI Agents SDK","Tool-calling agents in Python with short, capped loops"],
+ ["OpenAI models","Vision for photos, text for transcripts, speech-to-text for voice notes"],
+ ["Test-data generation","Text-to-speech and image generation to build test visits"],
+ ["Pydantic","Typed structured outputs, always with an unknown option"],
+ ["OpenCV and Pillow","Blur scores, brightness, crop, zoom and downscaling"],
+ ["Model wrapper","Disk cache, cost log and budget guard on every call"],
+ ["FastAPI","Backend for the UI and the edit-and-rerun loop"],
+ ["React and TypeScript","Checklist, evidence and flags panes on Reonic's own types"],
+ ["Langfuse tracing","A trace of every agent step for debugging and the demo"],
+ ["pytest and eval runner","Unit tests per component, scores over test visits"]
+];
+document.getElementById("tools").innerHTML=tools.map(([a,b])=>`<div><b>${a}</b><span>${b}</span></div>`).join("");
+
+const team=[
+ ["Person 1","Orchestrator, model wrapper, Grounding Verifier, API, evaluation runner"],
+ ["Person 2","Photo Triage, Slot Assigner, Photo Inspector"],
+ ["Person 3","Transcript Analyst, Voice Note, Cross-Check, Item Answerer, Flags & Follow-up"],
+ ["Person 4","Interface, Refine experience, test visits, demo video and deck"]
+];
+document.getElementById("team").innerHTML=team.map(([a,b])=>`<div><b>${a}</b><p>${b}</p></div>`).join("");
+}
+</script>
+</body>
+</html>
