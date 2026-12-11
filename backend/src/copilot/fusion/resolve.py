@@ -88,7 +88,15 @@ def is_eligible(fact: Fact, entity: Entity, catalog: TopicCatalog) -> bool:
         return False
     if fact.speaker_role in never.get("speakerRoles", []):
         return False
+    if waits_for_speaker(fact):
+        return False
     return fact.kind not in never.get("kinds", [])
+
+
+def waits_for_speaker(fact: Fact) -> bool:
+    """A talk fact whose speaker has no role yet does not count: it could be a testimonial video or a neighbour.
+    It becomes eligible as soon as the Transcript Analyst maps the speaker (`FactStore.set_speaker`)."""
+    return fact.source == "talk" and fact.speaker_role in (None, "unknown")
 
 
 def resolve_topic(
@@ -115,8 +123,12 @@ def resolve_topic(
         return _resolve_multi(entity, topic, eligible, explicit_superseded, required, ctx, catalog)
 
     if not eligible:
+        waiting = sum(1 for f in facts if f.status == "active" and waits_for_speaker(f))
+        explanation = "No eligible fact. Not mentioned and not visible are not evidence."
+        if waiting:
+            explanation += f" {waiting} fact(s) wait for their speaker to be mapped to a role."
         claim = Claim(**base, status="unknown", superseded=explicit_superseded, rule=f"{topic.compare}:no_eligible_fact",
-                      explanation="No eligible fact. Not mentioned and not visible are not evidence.")
+                      explanation=explanation)
         return claim, ([_missing_question(entity, topic, ctx)] if required else [])
 
     eligible, auto_superseded = _correction_chains(topic, eligible, ctx, text_judge, catalog)

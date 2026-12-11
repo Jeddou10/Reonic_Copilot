@@ -7,7 +7,7 @@ description: How every pipeline stage writes to and reads from the Fact Store (c
 
 The Fact Store is the shared memory of one visit. **Extractors write facts; only code writes claims.**
 Design and reasons: `docs/FACT_STORE.md`. Code: `backend/src/copilot/fusion/`. Contracts: `contracts/topics.json`,
-`contracts/fact_store.schema.json`. Item map: `data/catalog/item_topic_map.json`.
+`contracts/fact_store.schema.json`, `contracts/photo_categories.json`. Item map: `data/catalog/item_topic_map.json` (built from `data/catalog/item_topic_hints.json` by `copilot.fusion.mapping`).
 
 ## Rules for every stage
 
@@ -28,19 +28,19 @@ Design and reasons: `docs/FACT_STORE.md`. Code: `backend/src/copilot/fusion/`. C
    - Use other names for a second instance, for example `meter:attic` or `roof:dormer`.
    - Facts about another house, such as the neighbour's or a rented property, need `store.add_entity("heating_system:rented_house", scope="other_property")` before you record them. They are stored but never used.
 8. **Corrections**: put the earlier fact's id in `supersedes`. It must be on the same entity and topic, and said by the same speaker. Across speakers, record both facts and precedence decides. When the same speaker later contradicts themself, the resolver supersedes the earlier statement on its own, but only if the later one is at least as strong (a later guess never erases an earlier measurement).
-9. **Speakers**: the Transcript Analyst calls `store.set_speaker("Speaker 4", "media")` before writing facts. If you omit `speakerRole`, it is filled from this map. Facts from the `media` role (testimonial videos and similar) never count.
+9. **Speakers**: the Transcript Analyst calls `store.set_speaker("Speaker 4", "media")` before writing facts. If you omit `speakerRole`, it is filled from this map. Facts from the `media` role (testimonial videos and similar) never count. Talk facts from a speaker with no role yet do not count either until the speaker is mapped.
 10. **No model inside the store.** Resolution, precedence, buckets and verification are code. The only optional model hook is `text_judge`, for `text` topics. Pass it in from `copilot.llm`.
 
 ## Who calls what
 
 | Stage | Calls |
 |---|---|
-| Ingest / orchestrator | `VisitContext.from_files(transcript, photos, visit_id)` or `.from_visit_json(path)`, then `FactStore(ctx, required_topics=ItemTopicMap.load().required_topics(items))` |
-| Photo triage (B1) | sets `ctx.photo_categories = {file: [category, ...]}` so announced-but-missing photos are detected |
+| Ingest / orchestrator | `VisitContext.from_files(transcript, photos, visit_id)` or `.from_visit_json(path)`, then `FactStore(ctx, required_topics=ItemTopicMap.load().required_topics(items))`. After extraction, `store.set_required_topics(item_map.required_topics(items, store))` drops the questions of declined products. For a checklist other than the example, build the map with `mapping.build_item_topic_map(flatten_checklist(checklist))` |
+| Photo triage (B2) | `ctx.set_photo_categories({file: [category, ...]})`, names from `contracts/photo_categories.json` only, so announced-but-missing photos are detected |
 | Photo Inspector, OCR (B4) | `record_fact` with photo/ocr evidence and `photoQuality`; then `open_questions("inspector")`, followed by `answer_question(qid, fact)` or `mark_unanswerable(qid, "cover closed")` |
 | Transcript Analyst (C1, C2) | `set_speaker`, `record_fact` with segments and verbatim quotes; `open_questions("transcript")` for targeted searches |
 | Cross-Check / resolver (C3) | `store.resolve()`, `store.claims()`, `store.ask(...)` for its own questions |
-| Item Answerer (C4) | `draft_for_item(store, link)` gives part ids, status and fact ids. Write the Freetext wording from the drafted claims and cite their facts' evidence |
+| Item Answerer (C4) | `item_map.draft(store, item_id)` gives part ids, status and fact ids (a declined product gives a suggested `not_applicable`). Write the Freetext wording from the drafted claims and cite their facts' evidence |
 | Flags (C5) | `claims()` where `cross_source_disagreement`, `status in {conflict, needs_human}`, the topic's `flags`, and `open_questions("consultant")` as follow-ups |
 | Grounding (A4) | `fact(fid)`, `facts_for_segment(i)`, `facts_for_photo(file)`; `reject_fact(fid, reason)` when an answer's evidence fails |
 | Refine (D3) | `record_user_correction(topic, value, author=...)`, then `claims()` (only changed pairs recompute) |
@@ -71,13 +71,14 @@ draft = draft_for_item(store, item_map.get(item_id))                            
 | `resolved` with `cross_source_disagreement=True` | `conflict`, suggested | A different source lost (photo vs talk), or a multi-valued topic's sources share no value. `draft_for_item` preselects the stronger side (`suggested=True`) and lists the other side in `alternatives`. Show both and a flag; a planner edit settles it |
 | `conflict` | `conflict` | Equally strong sources disagree. An open question exists |
 | `needs_human` | `needs_human` | There is only low-quality photo evidence, confidence is below 0.5, photo digits lack two independent readings, or personal data was not stated by the customer side |
-| `unknown` | `missing` | No eligible fact. If a required item needs it, an open question exists |
+| `unknown` | `missing` | No eligible fact (talk facts from an unmapped speaker are not eligible yet). If a required item needs it, an open question exists |
+| `customer.wants_pv` / `wants_heat_pump` resolved `false` | `not_applicable`, suggested | The customer declined or postponed the product. Every item of its sections is suggested not applicable with the customer's quote as evidence; the planner confirms |
 
 A resolved value that has no checklist option (for example `terraced`) becomes `needs_human` in `draft_for_item`. It is never forced into a wrong option.
 
 ## Changing topics or shapes
 
 1. Edit `contracts/topics.json`: the key, entity type, value type, compare method, eligible kinds, and unit, values, buckets or tolerance as needed.
-2. If the topic answers checklist items, add it to `SPEC` in `scripts/build_item_topic_map.py`. Then run `uv run python scripts/build_item_topic_map.py`, which validates against the checklist.
+2. If the topic answers checklist items, add or edit the item's hint in `data/catalog/item_topic_hints.json` (title, topics, and a `valueMap` only for what the option texts cannot say). Then run `uv run python scripts/build_item_topic_map.py`, which validates against the checklist and fails on unused hints. Photo categories live in `contracts/photo_categories.json`; keep `evidence.photo_announced` in step.
 3. A schema change must update `contracts/fact_store.schema.json` and `backend/src/copilot/fusion/models.py` together. The parity test in `backend/tests/test_fact_store.py` fails if they drift.
 4. `cd backend && uv run pytest`, then run the `contract-keeper` reviewer.

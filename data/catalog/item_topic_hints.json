@@ -1,0 +1,265 @@
+{
+  "description": "Hand-written hints: which topics answer a checklist item with this title, and which option text stands for which topic value when the text does not say it plainly. Used by copilot.fusion.mapping for any checklist: titles match exactly or closely; Yes/No options and number ranges are read from the option texts. Items no hint matches go to the proposer (a model via copilot.llm) and are validated in code.",
+  "hints": [
+    {
+      "title": "Desired system size in kWp",
+      "topics": [
+        "customer.pv_size_wish"
+      ],
+      "note": "Customer wish only; the consultant's proposal never answers it."
+    },
+    {
+      "title": "Does the customer want smart energy management?",
+      "topics": [
+        "customer.smart_energy_wish"
+      ]
+    },
+    {
+      "title": "When should the project be carried out?",
+      "topics": [
+        "customer.timeline"
+      ],
+      "valueMap": {
+        "asap": "As soon as possible",
+        "2_3_months": "In 2-3 months",
+        "4_6_months": "In 4-6 months",
+        "6_12_months": "In 6-12 months"
+      },
+      "note": "'later' has no option: planner decides."
+    },
+    {
+      "title": "Competing offer received?",
+      "topics": [
+        "customer.competing_offer"
+      ]
+    },
+    {
+      "title": "Other customer wishes",
+      "topics": [
+        "customer.other_wish",
+        "customer.battery_wish",
+        "customer.wallbox_wish"
+      ]
+    },
+    {
+      "title": "Is the building listed (heritage protection)?",
+      "topics": [
+        "property.listed_building"
+      ]
+    },
+    {
+      "title": "Ownership",
+      "topics": [
+        "property.ownership"
+      ],
+      "valueMap": {
+        "owner_primary_residence": "Owner and primary residence",
+        "owner_only": "Owner only",
+        "not_owner": "Not the owner"
+      }
+    },
+    {
+      "title": "Can scaffolding be put up?",
+      "topics": [
+        "property.scaffolding_possible"
+      ]
+    },
+    {
+      "title": "More information about the building",
+      "topics": [
+        "property.build_year",
+        "property.type",
+        "property.scaffolding_note"
+      ]
+    },
+    {
+      "title": "Roof pitch",
+      "topics": [
+        "roof.pitch_deg"
+      ],
+      "note": "Main roof; dormers are separate roof entities."
+    },
+    {
+      "title": "Tile type",
+      "topics": [
+        "roof.tile_type"
+      ],
+      "valueMap": {
+        "beaver_tail": "Beaver tail",
+        "flat_tile": "Flat tile",
+        "pantile": "Pantile",
+        "frankfurt_pan": "Frankfurt pan tile",
+        "corrugated_fibre_cement": "Other",
+        "slate": "Other",
+        "metal": "Other",
+        "bitumen": "Other",
+        "other": "Other"
+      }
+    },
+    {
+      "title": "Meter cabinet replacement",
+      "topics": [
+        "meter_cabinet.replacement_needed"
+      ],
+      "valueMap": {
+        "yes": "Yes",
+        "no": "No",
+        "not_sure": "Not sure"
+      }
+    },
+    {
+      "title": "Meter cabinet number",
+      "topics": [
+        "meter_cabinet.number"
+      ]
+    },
+    {
+      "title": "How is hot water supplied?",
+      "topics": [
+        "hot_water.system"
+      ],
+      "valueMap": {
+        "storage_tank": "Hot water storage tank",
+        "instantaneous_heater": "Instantaneous water heater"
+      },
+      "note": "combi_boiler has no option: planner decides."
+    },
+    {
+      "title": "Is there a solar thermal system?",
+      "topics": [
+        "solar_thermal.present"
+      ]
+    },
+    {
+      "title": "More information about the hot water",
+      "topics": [
+        "hot_water.system",
+        "hot_water.tank_volume_l",
+        "hot_water.note"
+      ]
+    },
+    {
+      "title": "What are the dimensions of the narrowest and lowest passage",
+      "topics": [
+        "hp_indoor.passage_width_cm",
+        "hp_indoor.passage_height_cm"
+      ]
+    },
+    {
+      "title": "Anything else noticeable",
+      "topics": [
+        "hp_indoor.note",
+        "hp_indoor.ceiling_height_cm",
+        "heating.type",
+        "heating.brand_model",
+        "heating.install_year",
+        "heating.power_kw"
+      ]
+    },
+    {
+      "title": "How far is the heat pump's location from neighbouring buildings?",
+      "topics": [
+        "hp_outdoor.distance_to_neighbour_m"
+      ]
+    },
+    {
+      "title": "More information about the outdoor area",
+      "topics": [
+        "hp_outdoor.note"
+      ]
+    },
+    {
+      "title": "Customer's date of birth",
+      "topics": [
+        "person.date_of_birth"
+      ],
+      "note": "Personal data: explicit statement only."
+    },
+    {
+      "title": "Option for reduced grid fees",
+      "topics": [
+        "grid.para14a_module"
+      ],
+      "valueMap": {
+        "module_1": "Module 1",
+        "module_2": "Module 2"
+      }
+    },
+    {
+      "title": "Connection to the control box",
+      "topics": [
+        "grid.control_box_connection"
+      ],
+      "valueMap": {
+        "eebus": "EEBUS (digital)",
+        "relay": "Relay contact"
+      }
+    },
+    {
+      "title": "Existing PV system (incl. balcony solar)",
+      "topics": [
+        "pv_existing.present"
+      ]
+    },
+    {
+      "title": "Details of the existing system",
+      "topics": [
+        "pv_existing.detail"
+      ]
+    },
+    {
+      "title": "Meter number",
+      "topics": [
+        "meter.number"
+      ],
+      "note": "Main meter."
+    },
+    {
+      "title": "Meter location",
+      "topics": [
+        "meter.location"
+      ]
+    },
+    {
+      "title": "If meters are merged: both meter numbers",
+      "topics": [
+        "meter.number"
+      ],
+      "entitySelector": "all meter"
+    },
+    {
+      "title": "Property type",
+      "topics": [
+        "property.type"
+      ],
+      "valueMap": {
+        "single_family": "Single-family house",
+        "multi_family": "Multi-family house",
+        "semi_detached": "Semi-detached house",
+        "apartment": "Apartment",
+        "barn": "Barn",
+        "garage": "Garage",
+        "carport": "Carport"
+      },
+      "note": "'terraced' has no option: planner decides."
+    },
+    {
+      "title": "Meters need merging?",
+      "topics": [
+        "meters.merge_needed"
+      ]
+    },
+    {
+      "title": "Meter change needed?",
+      "topics": [
+        "meter.change_needed"
+      ]
+    },
+    {
+      "title": "Apply for a meter?",
+      "topics": [
+        "grid.apply_for_meter"
+      ]
+    }
+  ]
+}

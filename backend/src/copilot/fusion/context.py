@@ -92,6 +92,20 @@ class VisitContext:
         segs = [self.segments[i] for i in sorted(indices) if 0 <= i < len(self.segments)]
         return segs[0].speaker if segs else None
 
+    def set_photo_categories(self, categories: dict[str, list[str]]) -> None:
+        """Photo triage result: file -> categories from contracts/photo_categories.json. Unknown categories or files
+        raise, so a typo in a prompt cannot silently break the announced-photo check."""
+        from copilot.fusion.topics import photo_category_keys
+
+        allowed = set(photo_category_keys())
+        bad = {f: sorted(set(c) - allowed) for f, c in categories.items() if set(c) - allowed}
+        if bad:
+            raise ValueError(f"unknown photo categories {bad}; allowed: {sorted(allowed)}")
+        unknown_files = [f for f in categories if not self.has_photo(f)]
+        if unknown_files:
+            raise ValueError(f"photos not in this visit: {unknown_files}")
+        self.photo_categories = {Path(f).name: list(c) for f, c in categories.items()}
+
     def voice_segment(self, file: str, index: int) -> Segment | None:
         segs = self.voice_notes.get(Path(file).name, [])
         return segs[index] if 0 <= index < len(segs) else None
