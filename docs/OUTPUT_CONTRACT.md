@@ -89,7 +89,7 @@ The machine-readable version is `contracts/filled_checklist.schema.json`. Backen
 
 ## Intermediate shapes
 
-- `PhotoAnalysis`: `file`, `category`, `description`, `quality {blurScore, brightness, issues[]}`, `readableValues {}`, `observations[]`.
+- `PhotoAnalysis` (output of photo triage, stage 2): `file`, `sha256`, `category` (primary), `categories` (primary first, then up to two secondary), `description`, `quality {blurScore, brightness, metrics{}, issues[], usable}` where `usable` is `good` | `degraded` | `unusable` and `issues` use the values of `Fact.photoQuality` in `contracts/fact_store.schema.json` (`PhotoIssue` in `fusion/models.py`), `confidence` (`low` | `medium` | `high`), `triagedBy {stage, model, promptVersion}`. Category ids come from `contracts/photo_categories.json`. Readable values and observations are **not** triage output: they are photo facts (stage 4) written through the Fact Store. In the final output, `photos[]` (`PhotoSummary`) carries `category`, `categories`, `description`, `quality {blurScore, brightness, issues, usable}` and `slots`.
 - `Fact`, `Claim`, `OpenQuestion`, `Entity`, `SpeakerRole`, `ItemTopicLink`: defined in `contracts/fact_store.schema.json` and mirrored by `backend/src/copilot/fusion/models.py` (a parity test keeps them equal). Extractors hand a `FactIn` to `FactStore.record_fact`; the store sets id, status and verification. Planner edits use `FactStore.record_user_correction`. Fact evidence of type `ocr` is rendered as `photo` evidence in the FilledChecklist.
 - `ItemAnswer`: one entry of `items` above.
 

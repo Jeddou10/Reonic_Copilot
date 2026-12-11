@@ -17,10 +17,11 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 
 | Id | Task | Status |
 |---|---|---|
+| B0 | Photo category list `contracts/photo_categories.json`, shared by triage, slot assignment and the announced-photo check | done (branch `feat/B0-photo-taxonomy`) |
 | B1 | Quality metrics in code: blur (Laplacian variance), brightness, glare; calibrate thresholds on the catalog's bad photos | todo |
-| B2 | Classification prompt: category (only from `contracts/photo_categories.json`), description, readable values, quality judgement; compare against `data/catalog/photos.json` | todo |
+| B2 | Classification prompt: category (only from `contracts/photo_categories.json`; primary + up to two secondary), description, quality judgement; compare against `data/catalog/photos.json` | todo |
 | B3 | Slot assignment from checklist Image parts (titles and descriptions read at runtime), many-to-many, with reasons | todo |
-| B4 | Category-specific photo facts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate, surroundings, obstacles | todo |
+| B4 | Category-specific photo facts (incl. readable values such as meter digits and fuse labels): tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate, surroundings, obstacles | todo |
 
 ## C. Conversation
 
