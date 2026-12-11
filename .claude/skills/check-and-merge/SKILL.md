@@ -119,14 +119,16 @@ Merge only if all of these hold:
 
 ```bash
 cd <scratchpad>                     # outside the shared folder
-gh pr merge <n> -R "$REPO" --squash --delete-branch --subject "<PR title> (#<n>)"
+gh pr merge <n> -R "$REPO" --squash --delete-branch=false --subject "<PR title> (#<n>)"
 ```
+
+Keep the branch on GitHub so every merged PR stays traceable: never `--delete-branch`, never `git push --delete`. This skill works in detached worktrees, so there is no local branch to delete.
 
 ### 7. Next PR
 
 1. Remove the worktree: `git worktree remove "$WT"`. Use `--force` only for your own scratch worktree when only ignored files such as `.venv` are left.
 2. Fetch `origin` so the next PR is checked against the new `main`.
-3. If the merged PR was the base of a stacked PR, make sure that PR now targets `main`. GitHub usually retargets it when the base branch is deleted; if not, run `gh pr edit <n> -R "$REPO" --base main`. Then handle it like any other PR. It will often need step 3, because the squash made its old base commits look new.
+3. If the merged PR was the base of a stacked PR, retarget that PR to `main`: `gh pr edit <n> -R "$REPO" --base main`. GitHub does not do it by itself, because the base branch is kept on GitHub. Then handle it like any other PR. It will often need step 3, because the squash made its old base commits look new.
 
 ## Final report
 
