@@ -871,10 +871,22 @@
             {
               "id": "triage.module",
               "title": "Photo module implemented (not a stub)",
-              "status": "todo",
+              "status": "partial",
               "detect": {
-                "module": "backend/src/copilot/photos"
-              }
+                "grep": "def run",
+                "path": "backend/src/copilot/photos/triage.py"
+              },
+              "task": "B1",
+              "detail": "Offline triage works (code metrics, category 'other'); vision classification comes with B2.",
+              "files": [
+                "backend/src/copilot/photos/triage.py",
+                "backend/src/copilot/photos/quality.py",
+                "backend/src/copilot/photos/models.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_quality.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "triage.taxonomy",
@@ -898,26 +910,74 @@
             {
               "id": "triage.blur",
               "title": "Blur score (Laplacian variance)",
-              "status": "todo",
-              "task": "B1"
+              "status": "done",
+              "task": "B1",
+              "detail": "Laplacian variance; hard gate < 40 = unusable (only the finger/flare photo). Subtle and partial blur is judged by the model (B2).",
+              "files": [
+                "backend/src/copilot/photos/quality.py"
+              ],
+              "detect": {
+                "grep": "UNUSABLE_MAX_LAPLACIAN_VAR",
+                "path": "backend/src/copilot/photos/quality.py"
+              },
+              "tests": [
+                "backend/tests/test_photo_quality.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "triage.dark",
               "title": "Brightness and darkness score",
-              "status": "todo",
-              "task": "B1"
+              "status": "done",
+              "task": "B1",
+              "detail": "Mean brightness < 75 = dark (gate); dim but readable rooms left to the model.",
+              "files": [
+                "backend/src/copilot/photos/quality.py"
+              ],
+              "detect": {
+                "grep": "DARK_MAX_MEAN_BRIGHTNESS",
+                "path": "backend/src/copilot/photos/quality.py"
+              },
+              "tests": [
+                "backend/tests/test_photo_quality.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "triage.glare",
               "title": "Glare and reflection detection",
-              "status": "todo",
-              "task": "B1"
+              "status": "partial",
+              "task": "B1",
+              "detail": "Code catches large blown-out areas (> 8% of the image). Glare on the subject (e.g. a meter display) needs the model (B2).",
+              "files": [
+                "backend/src/copilot/photos/quality.py"
+              ],
+              "detect": {
+                "grep": "UNUSABLE_MIN_SATURATED_BLOB",
+                "path": "backend/src/copilot/photos/quality.py"
+              },
+              "tests": [
+                "backend/tests/test_photo_quality.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "triage.calibrate",
               "title": "Thresholds calibrated on the catalog's bad photos",
-              "status": "todo",
-              "task": "B1"
+              "status": "done",
+              "task": "B1",
+              "detail": "Spike on all 48 catalog photos; test guards that the code gates mark only fyapcn unusable.",
+              "files": [
+                "backend/src/copilot/photos/quality.py"
+              ],
+              "detect": {
+                "grep": "test_code_gates_mark_no_other_catalog_photo_unusable",
+                "path": "backend/tests/test_photo_quality.py"
+              },
+              "tests": [
+                "backend/tests/test_photo_quality.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "triage.classify",
@@ -934,8 +994,20 @@
             {
               "id": "triage.categories",
               "title": "Photo categories passed to the Fact Store (enables missing-photo checks)",
-              "status": "todo",
-              "task": "B2"
+              "status": "done",
+              "task": "B1",
+              "detail": "apply_to_context sets VisitContext.photo_categories (unusable photos keep their category).",
+              "files": [
+                "backend/src/copilot/photos/triage.py"
+              ],
+              "detect": {
+                "grep": "def apply_to_context",
+                "path": "backend/src/copilot/photos/triage.py"
+              },
+              "tests": [
+                "backend/tests/test_photo_quality.py"
+              ],
+              "updated": "2026-12-11"
             }
           ]
         },
