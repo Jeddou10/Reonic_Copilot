@@ -797,8 +797,15 @@
             {
               "id": "wf.langfuse",
               "title": "Langfuse tracing of agent sessions (local plugin, not in the repo)",
-              "status": "partial",
-              "detail": "Configured per machine. Pipeline LLM calls are not traced yet.",
+              "status": "done",
+              "detail": "Claude Code sessions: the langfuse-observability plugin, configured per machine with /plugin configure. Pipeline model calls: copilot.llm.tracing (point llm.tracing), same Langfuse project, keys in .env.",
+              "files": [
+                "backend/src/copilot/llm/tracing.py"
+              ],
+              "detect": {
+                "grep": "class Tracer",
+                "path": "backend/src/copilot/llm/tracing.py"
+              },
               "updated": "2026-12-11"
             }
           ]
@@ -2105,6 +2112,22 @@
               "detect": {
                 "grep": "(?i)model",
                 "path": "backend/src/copilot/config.py"
+              },
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "llm.tracing",
+              "title": "Langfuse trace of every model call (photo, output, tokens, cost), off without keys",
+              "status": "done",
+              "task": "A1",
+              "detail": "Each vision_json call (cache hits too) is a Langfuse generation; tracer.run(name, session_id=visit) groups a visit into one trace. Never breaks a run: SDK errors are logged once and ignored.",
+              "files": [
+                "backend/src/copilot/llm/tracing.py",
+                "backend/tests/test_tracing.py"
+              ],
+              "detect": {
+                "grep": "self.tracer.generation",
+                "path": "backend/src/copilot/llm/client.py"
               },
               "updated": "2026-12-11"
             }

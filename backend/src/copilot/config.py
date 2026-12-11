@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -28,6 +28,26 @@ class Settings(BaseSettings):
     copilot_temperature: float | None = None
     """Sent only when set: some models reject a temperature parameter."""
     copilot_cache_dir: Path = REPO_ROOT / ".cache" / "llm"
+
+    # Langfuse tracing of pipeline model calls (copilot.llm.tracing). Off unless both keys are set. Use the same
+    # Langfuse project as the Claude Code plugin, so agent sessions and pipeline runs sit side by side.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_user_id: str = ""
+    """Who ran the pipeline (first name is enough), shown as the user on each trace."""
+    copilot_tracing: bool = True
+    """Kill switch: COPILOT_TRACING=0 turns tracing off even when keys are set."""
+    copilot_trace_images: bool = True
+    """Upload the downscaled photo with each vision trace. All test data is fictional; set 0 to send names only."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_means_default(cls, data):
+        """`KEY=` with nothing after it (as copied from .env.example) keeps the default instead of failing."""
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if not (isinstance(v, str) and v.strip() == "")}
+        return data
 
     @field_validator("copilot_cache_dir")
     @classmethod
