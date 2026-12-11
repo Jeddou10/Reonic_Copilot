@@ -104,4 +104,4 @@ def default_catalog() -> TopicCatalog:
 def photo_category_keys() -> tuple[str, ...]:
     """The photo category vocabulary (contracts/photo_categories.json), shared by triage, topics and the catalog."""
     data = json.loads(PHOTO_CATEGORIES_PATH.read_text(encoding="utf-8"))
-    return tuple(c["key"] for c in data["categories"])
+    return tuple(c["id"] for c in data["categories"])

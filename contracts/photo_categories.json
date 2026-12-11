@@ -1,24 +1,101 @@
 {
-  "version": "0.1.0",
-  "description": "The one vocabulary for what a site-visit photo shows. Photo triage writes these categories (VisitContext.photo_categories), the topic evidence.photo_announced uses them, and data/catalog/photos.json labels with them. A photo can have several categories. Change this file, contracts/topics.json and the catalog together; a test keeps them aligned.",
+  "version": "0.2.0",
+  "description": "The one vocabulary for what a site-visit photo shows. Photo triage picks one primary and up to two secondary categories per photo (VisitContext.photo_categories); the topic evidence.photo_announced uses every category but other; data/catalog/photos.json labels with them. Descriptions are shown to the vision model, so keep them generic (never about one example photo). Change this file, contracts/topics.json and the catalog together; tests keep them aligned.",
   "categories": [
-    { "key": "roof_overview", "description": "Roof surfaces from the ground, a window or a drone" },
-    { "key": "roof_tile_closeup", "description": "Close-up of one roof tile or covering, close enough to tell its type" },
-    { "key": "meter_cabinet_open", "description": "Meter cabinet with the door open" },
-    { "key": "meter_reading", "description": "Electricity meter display or counter, ideally with meter number and OBIS code" },
-    { "key": "service_connection_box", "description": "Service connection box (main fuse), closed or open" },
-    { "key": "heating_system", "description": "The current heating system: boiler, burner, tanks" },
-    { "key": "heating_nameplate", "description": "Nameplate of the current heating system, readable" },
-    { "key": "hot_water_heater", "description": "Hot water tank or instantaneous water heater on its own" },
-    { "key": "hp_indoor_location", "description": "Where the heat pump indoor unit would stand" },
-    { "key": "hp_outdoor_location", "description": "Where the heat pump outdoor unit would stand, with some surroundings" },
-    { "key": "wall_penetration_inside", "description": "Planned core hole, seen from inside" },
-    { "key": "wall_penetration_outside", "description": "Planned core hole, seen from outside" },
-    { "key": "scaffolding_area", "description": "Ground where scaffolding would stand" },
-    { "key": "solar_thermal", "description": "Solar thermal collectors" },
-    { "key": "existing_pv", "description": "Existing PV modules, including balcony kits" },
-    { "key": "wallbox", "description": "Existing wallbox or EV charger" },
-    { "key": "power_of_attorney", "description": "Photo or scan of the signed power of attorney" },
-    { "key": "other", "description": "Anything else; never fills a checklist slot by itself" }
+    {
+      "id": "roof_overview",
+      "title": "Roof overview",
+      "description": "A whole roof face or the house with its roof, from the street, the garden, a ladder or a drone. Includes flat roofs and roofs with existing modules or obstacles."
+    },
+    {
+      "id": "roof_tile_closeup",
+      "title": "Roof tile close-up",
+      "description": "Close-up of the roof covering, where the tile or sheet type can be recognised: tiles, slates, corrugated sheets, metal, bitumen."
+    },
+    {
+      "id": "solar_thermal",
+      "title": "Solar thermal system",
+      "description": "Solar thermal collectors (hot-water panels with pipes) on a roof or facade, seen from outside."
+    },
+    {
+      "id": "meter_cabinet_open",
+      "title": "Open meter cabinet",
+      "description": "An electricity meter cabinet with the door open, showing meters, fuses or breakers and wiring as a whole."
+    },
+    {
+      "id": "meter_reading",
+      "title": "Electricity meter close-up",
+      "description": "Close-up of one electricity meter so that its display, counter or number plate is the main subject. Not water or gas meters."
+    },
+    {
+      "id": "service_connection_box",
+      "title": "Service connection box",
+      "description": "The grid operator's house connection box where the supply cable enters the building (open or closed), usually with main fuses inside; separate from the meter cabinet."
+    },
+    {
+      "id": "heating_system",
+      "title": "Current heating system",
+      "description": "The existing heating appliance: boiler, furnace, heat pump indoor unit or district heating station, with its surroundings."
+    },
+    {
+      "id": "heating_nameplate",
+      "title": "Heating nameplate",
+      "description": "Close-up of the type plate or label of a heating appliance, where brand, model, power or year can be read."
+    },
+    {
+      "id": "hot_water_heater",
+      "title": "Hot water system",
+      "description": "A hot water storage tank or an instantaneous (tankless) water heater as the main subject."
+    },
+    {
+      "id": "hp_indoor_location",
+      "title": "Heat pump indoor location",
+      "description": "An indoor room or free floor area shown as a possible place for a heat pump indoor unit or storage tank."
+    },
+    {
+      "id": "hp_outdoor_location",
+      "title": "Heat pump outdoor location",
+      "description": "An outdoor spot near the house shown as a possible place for a heat pump outdoor unit, with some surroundings (wall, ground, distance to neighbours)."
+    },
+    {
+      "id": "wall_penetration_inside",
+      "title": "Wall penetration, inside",
+      "description": "An inside wall where a hole for pipes or cables to the outside is planned or exists, often marked."
+    },
+    {
+      "id": "wall_penetration_outside",
+      "title": "Wall penetration, outside",
+      "description": "An outside wall where a hole for pipes or cables from the inside is planned or exists, often marked."
+    },
+    {
+      "id": "scaffolding_area",
+      "title": "Scaffolding area",
+      "description": "A side of the house and the ground along it, showing whether a scaffold can stand there (access, slope, obstacles)."
+    },
+    {
+      "id": "document",
+      "title": "Document",
+      "description": "A photo or scan of a paper document, form, bill or data sheet."
+    },
+    {
+      "id": "wallbox",
+      "title": "Wallbox or EV charger",
+      "description": "An electric vehicle charging station (wallbox), installed or its planned place."
+    },
+    {
+      "id": "existing_pv",
+      "title": "Existing PV system",
+      "description": "Existing photovoltaic modules on a roof, facade or balcony (including balcony kits), seen from outside, as the main subject."
+    },
+    {
+      "id": "power_of_attorney",
+      "title": "Power of attorney",
+      "description": "A photo or scan of the signed power of attorney form."
+    },
+    {
+      "id": "other",
+      "title": "Other",
+      "description": "Anything that fits none of the categories above, or cannot be recognised."
+    }
   ]
 }

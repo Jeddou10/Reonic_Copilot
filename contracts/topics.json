@@ -1284,9 +1284,10 @@
         "solar_thermal",
         "existing_pv",
         "wallbox",
-        "power_of_attorney"
+        "power_of_attorney",
+        "document"
       ],
-      "notes": "The consultant says a photo is being taken. Values are the photo categories of contracts/photo_categories.json (all but other). No photo of that category means a specific missing-photo flag.",
+      "notes": "The consultant says a photo is being taken. Values are the photo category ids of contracts/photo_categories.json (all but other). No photo of that category means a specific missing-photo flag. Map an announcement to the closest value only when it clearly fits (a terrace shown as a heat pump spot -> hp_outdoor_location); otherwise do not record it, because no missing-photo check is possible.",
       "personalData": false
     }
   ]
