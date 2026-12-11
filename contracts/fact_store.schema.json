@@ -13,7 +13,8 @@
     "claims": { "type": "array", "items": { "$ref": "#/$defs/Claim" } },
     "questions": { "type": "array", "items": { "$ref": "#/$defs/OpenQuestion" } },
     "speakers": { "type": "array", "items": { "$ref": "#/$defs/SpeakerRole" } },
-    "itemTopicMap": { "type": "array", "items": { "$ref": "#/$defs/ItemTopicLink" } }
+    "itemTopicMap": { "type": "array", "items": { "$ref": "#/$defs/ItemTopicLink" } },
+    "requiredTopics": { "type": "array", "items": { "type": "string" }, "description": "Topics needed by required checklist items (from the item-topic map); unknown ones raise open questions" }
   },
   "$defs": {
     "Entity": {
@@ -33,11 +34,12 @@
       "properties": {
         "type": { "enum": ["photo", "transcript", "voice_note", "email", "ocr", "user"] },
         "file": { "type": "string" },
-        "region": { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } } },
+        "region": { "type": "object", "description": "Box in the photo as fractions of width and height (0..1)", "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } } },
         "segments": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
         "time": { "type": "number" },
         "quote": { "type": "string" },
-        "author": { "type": "string" }
+        "author": { "type": "string" },
+        "note": { "type": "string", "description": "What in the photo supports the fact" }
       }
     },
     "Fact": {
@@ -86,6 +88,9 @@
         "winner": { "type": ["string", "null"] },
         "factIds": { "type": "array", "items": { "type": "string" } },
         "opposing": { "type": "array", "items": { "type": "string" } },
+        "superseded": { "type": "array", "items": { "type": "string" }, "description": "Facts replaced by a later correction (explicit supersedes or a later statement of the same speaker)" },
+        "crossSourceDisagreement": { "type": "boolean", "description": "A losing fact came from a different source (photo vs talk): Flags must show it even though precedence decided" },
+        "candidates": { "type": "array", "description": "Other readings still possible, e.g. an ambiguous spelled id" },
         "rule": { "type": "string", "description": "Which compare method and precedence step decided, e.g. 'number:measured>estimated'" },
         "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
         "explanation": { "type": "string" }
@@ -106,7 +111,9 @@
         "candidateSegments": { "type": "array", "items": { "type": "integer" } },
         "status": { "enum": ["open", "answered", "unanswerable"] },
         "answerFactId": { "type": ["string", "null"] },
-        "askedBy": { "type": "string" }
+        "askedBy": { "type": "string", "description": "resolver, cross_check, flags, a human, or escalated:<question id>" },
+        "rounds": { "type": "integer", "minimum": 0, "description": "How often the Inspector or transcript search tried; capped, then escalated to the consultant" },
+        "note": { "type": "string", "description": "Why it could not be answered, e.g. 'cover closed'" }
       }
     },
     "SpeakerRole": {
@@ -128,9 +135,12 @@
       "properties": {
         "itemId": { "type": "string" },
         "topics": { "type": "array", "items": { "type": "string" } },
-        "entitySelector": { "type": "string", "description": "e.g. roof:main, or 'all roof' for checkbox-style aggregation" },
-        "valueMap": { "type": "object", "description": "Topic value or bucket -> checklist part id", "additionalProperties": { "type": "string" } },
-        "note": { "type": "string" }
+        "entitySelector": { "type": "string", "description": "Empty -> the topic's '<type>:main' entity; 'roof:dormer' -> that entity; 'all meter' -> every visited-property entity of that type" },
+        "valueMap": { "type": "object", "description": "Topic value, 'true'/'false', or number bucket -> checklist part id", "additionalProperties": { "type": "string" } },
+        "note": { "type": "string" },
+        "path": { "type": "string", "description": "block.segment.item index, for humans" },
+        "itemType": { "type": "string" },
+        "title": { "type": "string" }
       }
     }
   }

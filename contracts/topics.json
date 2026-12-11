@@ -1206,7 +1206,7 @@
         "stated"
       ],
       "cardinality": "single",
-      "personalData": false
+      "personalData": true
     },
     {
       "key": "person.date_of_birth",

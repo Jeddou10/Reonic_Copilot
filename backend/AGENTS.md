@@ -9,5 +9,6 @@ Python 3.11, managed with uv. Read the root `AGENTS.md` first.
 - LLM calls only via `copilot.llm` (skill `llm-calls`). Unit tests must not hit the network; mark real-model tests with `@pytest.mark.llm`.
 - Prompts: `src/copilot/<stage>/prompts/<name>.md`, versioned, small and focused.
 - Each stage exposes a pure function `run(input) -> output` so it can be tested and replayed alone.
+- Fact Store (`copilot.fusion`): extractors write with `FactStore.record_fact`, later stages read claims, questions and item drafts. Never build `Fact`/`Claim` objects by hand. Skill `fact-store`.
 - Save intermediate outputs of every run to `out/runs/` for debugging and the demo.
 - Git: work on a task branch and open a pull request; never commit to `main` (root `AGENTS.md`, section 7).

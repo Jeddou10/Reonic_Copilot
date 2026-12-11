@@ -30,11 +30,12 @@ These come straight from the judging criteria. Breaking one loses points in fron
 4. **Signatures stay empty. Always.** Never fill a `Signature` item.
 5. **Personal data is never guessed.** Date of birth, IBAN, power of attorney and similar fields are only filled from an explicit source, otherwise `needs_human`.
 6. **A pipeline, not one giant prompt.** Separate stages for photo triage, slot assignment, fact extraction, cross-checking and grounding. Each stage has typed input and output and can be tested on its own.
-7. **Work for any checklist built from the same blocks.** Never hardcode item ids, option texts or answers from the example checklist or the three example transcripts in pipeline logic. Read them from the checklist JSON at runtime. Hardcoding to pass a demo is forbidden.
-8. **All LLM calls go through `backend/src/copilot/llm/`.** That wrapper owns structured outputs, the disk cache, retries, token and cost logging, and the budget guard. Model names come from `.env`, never from code.
-9. **Budget.** The team has 75 USD of OpenAI credit. Cache everything, downscale images before sending, run the full evaluation only when needed. Check spend with the cost log.
-10. **Data hygiene.** Never commit `data/raw/` or `.env`. Use only fictional data. Public images may only be used if their license allows it, and must be listed in the README.
-11. **Every team member must be able to explain every line.** Prefer simple, readable code over clever code.
+7. **Everything known goes through the Fact Store.** Extractors write facts only via `FactStore.record_fact` (`backend/src/copilot/fusion/`); only code turns facts into claims; checklist items are answered from claims (`draft_for_item`), never from raw model output. Skill: `fact-store`.
+8. **Work for any checklist built from the same blocks.** Never hardcode item ids, option texts or answers from the example checklist or the three example transcripts in pipeline logic. Read them from the checklist JSON at runtime. Hardcoding to pass a demo is forbidden.
+9. **All LLM calls go through `backend/src/copilot/llm/`.** That wrapper owns structured outputs, the disk cache, retries, token and cost logging, and the budget guard. Model names come from `.env`, never from code.
+10. **Budget.** The team has 75 USD of OpenAI credit. Cache everything, downscale images before sending, run the full evaluation only when needed. Check spend with the cost log.
+11. **Data hygiene.** Never commit `data/raw/` or `.env`. Use only fictional data. Public images may only be used if their license allows it, and must be listed in the README.
+12. **Every team member must be able to explain every line.** Prefer simple, readable code over clever code.
 
 ## 4. Repository map
 
@@ -56,6 +57,7 @@ docs/
   data/                    generated and reviewed views of the data (checklist map, photo catalog, transcript digests)
   reference/               organizer originals, do not edit
 contracts/                 JSON Schemas and the topic catalog (topics.json) shared by backend, frontend and eval
+                           data/catalog/item_topic_map.json links checklist items to topics (generated)
 data/
   raw/                     organizer data, gitignored, created by scripts/setup_data.py
   catalog/                 derived metadata: photos.json, checklist_items.json
@@ -87,6 +89,7 @@ cd backend && uv sync                                # Python dependencies
 # daily
 cd backend && uv run pytest                          # unit tests, no network, no LLM calls
 uv run python scripts/build_checklist_map.py         # regenerate docs/data/CHECKLIST_MAP.md
+uv run python scripts/build_item_topic_map.py        # regenerate + validate data/catalog/item_topic_map.json
 # eval and app commands are added to this list as soon as they exist
 ```
 
@@ -122,6 +125,7 @@ Read the matching file before starting that kind of work. They live in `.claude/
 | `seek-for-best` | Before building a component: deep research for the best tool, design and plan (open source first, model calls only when needed) |
 | `reonic-domain` | You need to understand a checklist question, a photo, or what a planner cares about |
 | `checklist-schema` | You parse, fill, validate or render a checklist, or handle conditions and required fields |
+| `fact-store` | You write extractor output, read claims to answer items or raise flags, verify evidence, or change topics |
 | `evidence-grounding` | You produce or verify evidence, quotes, conflicts, confidence or flags |
 | `llm-calls` | You add or change any OpenAI call: vision, text, speech-to-text, structured outputs |
 | `build-test-case` | You create a synthetic site visit with known expected answers |

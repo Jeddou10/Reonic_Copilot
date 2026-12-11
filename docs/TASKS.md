@@ -28,8 +28,9 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 |---|---|---|
 | C1 | Speaker role inference (consultant, homeowner, other people, media) with evidence | todo |
 | C2 | Transcript fact extraction in overlapping time windows; every fact cites segment indices; keep hedges and corrections | todo |
-| C0 | Fact Store core per `docs/FACT_STORE.md`: Pydantic models from `contracts/fact_store.schema.json`, `record_fact` gate, normalizer (numbers in words, spelled ids), snapshot to `out/runs/` | todo |
-| C3 | Resolver: correction chains, compare methods, precedence, claim statuses, open questions (`docs/FACT_STORE.md` sections 5 and 6), unit tests from section 9 | todo |
+| C0 | Fact Store core per `docs/FACT_STORE.md`: Pydantic models from `contracts/fact_store.schema.json`, `record_fact` gate, normalizer (numbers in words, spelled ids), snapshot to `out/runs/` | done (`copilot.fusion`, branch `feat/C0-fact-store`) |
+| C3 | Resolver: correction chains, compare methods, precedence, claim statuses, open questions (`docs/FACT_STORE.md` sections 5 and 6), unit tests from section 9 | done (code part); open: an LLM `text_judge` via `copilot.llm` for `text` topics |
+| C3b | Item-topic map for the example checklist (`scripts/build_item_topic_map.py`, `data/catalog/item_topic_map.json`) and `draft_for_item` for C4 | done |
 | C4 | Item answering per checklist segment with structured outputs generated from item types; explicit unknown | todo |
 | C5 | Flag rules and follow-up questions (see `docs/DOMAIN.md` flag table) | todo |
 | C6 | Voice note: speech-to-text into the transcript format (stretch) | todo |

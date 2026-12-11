@@ -1,0 +1,364 @@
+"""Resolution: from facts to claims, plus the open questions they raise (docs/FACT_STORE.md sections 5 and 6).
+
+Pure and deterministic: the same facts always give the same claims, questions and ids. No model calls, except an
+optional `text_judge` for `text` topics that is passed in from outside.
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+from dataclasses import dataclass, field
+
+from copilot.fusion.compare import TextJudge, agree, id_readings
+from copilot.fusion.context import VisitContext
+from copilot.fusion.models import Claim, Entity, Fact, OpenQuestion, QuestionReason, QuestionTarget
+from copilot.fusion.normalize import norm_id
+from copilot.fusion.topics import Topic, TopicCatalog
+from copilot.fusion.verify import LOW_QUALITY, fact_time, speaker_labels
+
+PERSONAL_DATA_ROLES = {"homeowner", "other_present"}
+
+
+@dataclass
+class ResolveSettings:
+    require_ocr_for_photo_digits: bool = True
+    """Digits read only from a photo (meter numbers, readings, fuse labels) need an agreeing OCR fact or a
+    second source; otherwise the claim is `needs_human`."""
+    max_question_rounds: int = 2
+    """How often the Inspector or transcript search may try one question before it goes to the consultant."""
+    ambiguous_id_confidence: float = 0.6
+    min_confidence: float = 0.5
+    """A resolved claim below this confidence (e.g. a lone hedge) becomes `needs_human`."""
+    conflict_penalty: float = 0.85
+
+
+@dataclass
+class _Ranked:
+    fact: Fact
+    rank: float
+    key: str
+    time: float | None
+
+
+@dataclass
+class _Cluster:
+    members: list[_Ranked] = field(default_factory=list)
+
+    @property
+    def head(self) -> _Ranked:
+        return self.members[0]
+
+    @property
+    def fact_ids(self) -> list[str]:
+        return [m.fact.id for m in self.members]
+
+
+def question_id(entity: str, topic: str, reason: str, target: str, extra: str = "") -> str:
+    h = hashlib.sha1(f"{entity}|{topic}|{reason}|{target}|{extra}".encode()).hexdigest()[:10]
+    return f"q_{h}"
+
+
+def precedence(fact: Fact, catalog: TopicCatalog) -> tuple[float, str]:
+    """Rank of a fact: lower is stronger. Low-quality photo facts drop below every `stated` fact."""
+    order = catalog.precedence
+    if fact.source == "user":
+        key = "user"
+    elif fact.kind == "measured":
+        key = "measured"
+    elif fact.kind in {"observed", "absent_observed"}:
+        key = "observed"
+    elif fact.kind in {"stated", "wish", "announced"}:
+        role = fact.speaker_role if fact.speaker_role in {"consultant", "homeowner", "other_present"} else "other_present"
+        key = f"stated:{role}"
+    else:
+        key = fact.kind  # estimated, hedged, inferred
+    if key not in order:
+        return float(len(order)), key
+    rank = float(order.index(key))
+    if key == "observed" and set(fact.photo_quality) & LOW_QUALITY:
+        return order.index("stated:other_present") + 0.5, "observed:low_quality"
+    return rank, key
+
+
+def is_eligible(fact: Fact, entity: Entity, catalog: TopicCatalog) -> bool:
+    never = catalog.never_eligible
+    if fact.status != "active" or (fact.verification is not None and not fact.verification.passed):
+        return False
+    if entity.scope in never.get("scope", []):
+        return False
+    if fact.speaker_role in never.get("speakerRoles", []):
+        return False
+    return fact.kind not in never.get("kinds", [])
+
+
+def resolve_topic(
+    entity: Entity,
+    topic: Topic,
+    facts: list[Fact],
+    *,
+    catalog: TopicCatalog,
+    ctx: VisitContext,
+    required: bool = False,
+    settings: ResolveSettings | None = None,
+    text_judge: TextJudge | None = None,
+) -> tuple[Claim, list[OpenQuestion]]:
+    """Resolve one entity and topic. `facts` are all facts recorded on it, in any status."""
+    settings = settings or ResolveSettings()
+    explicit_superseded = sorted(f.id for f in facts if f.status == "superseded")
+    eligible = [f for f in facts if is_eligible(f, entity, catalog)]
+    base = {"entity": entity.id, "topic": topic.key}
+
+    if topic.multi:
+        return _resolve_multi(entity, topic, eligible, explicit_superseded, required, ctx, catalog)
+
+    if not eligible:
+        claim = Claim(**base, status="unknown", superseded=explicit_superseded, rule=f"{topic.compare}:no_eligible_fact",
+                      explanation="No eligible fact. Not mentioned and not visible are not evidence.")
+        return claim, ([_missing_question(entity, topic, ctx)] if required else [])
+
+    eligible, auto_superseded = _correction_chains(topic, eligible, ctx, text_judge)
+    superseded = sorted(set(explicit_superseded) | set(auto_superseded))
+
+    ranked = sorted(
+        (_Ranked(f, *precedence(f, catalog), fact_time(f, ctx)) for f in eligible),
+        key=lambda r: (r.rank, -r.fact.confidence, math.inf if r.time is None else r.time, r.fact.id),
+    )
+    clusters: list[_Cluster] = []
+    for r in ranked:
+        home = next((c for c in clusters if agree(topic, c.head.fact, r.fact, text_judge)), None)
+        if home is None:
+            clusters.append(_Cluster([r]))
+        else:
+            home.members.append(r)
+
+    win = clusters[0]
+    others = clusters[1:]
+    opposing = [fid for c in others for fid in c.fact_ids]
+    winner = win.head.fact
+    value, candidates = _cluster_value(topic, win)
+    questions: list[OpenQuestion] = []
+    cross_source = any(m.fact.source != winner.source for c in others for m in c.members)
+    loser_keys = sorted({c.head.key for c in others})
+    rule = f"{topic.compare}:{win.head.key}" + (f">{'|'.join(loser_keys)}" if loser_keys else "")
+    if len(win.members) > 1 and not others:
+        rule = f"{topic.compare}:agree({len(win.members)})"
+
+    claim = Claim(
+        **base, value=value, candidates=candidates or None, status="resolved", winner=winner.id,
+        fact_ids=win.fact_ids, opposing=opposing, superseded=superseded, cross_source_disagreement=cross_source,
+        rule=rule, confidence=_confidence(win, bool(others), settings),
+    )
+
+    # precedence cannot decide
+    if others and others[0].head.rank == win.head.rank:
+        values = [_fmt(c.head.fact.value) for c in clusters if c.head.rank == win.head.rank]
+        claim.status, claim.value, claim.winner = "conflict", None, None
+        claim.fact_ids = [fid for c in clusters for fid in c.fact_ids]
+        claim.opposing = []
+        claim.rule = f"{topic.compare}:tie:{win.head.key}"
+        claim.explanation = f"Equally strong sources disagree: {' vs '.join(values)}."
+        sources_involved = {m.fact.source for c in clusters for m in c.members}
+        target: QuestionTarget = "inspector" if "photo" in topic.sources and "photo" not in sources_involved else "consultant"
+        questions.append(_question(entity, topic, "conflict", target, claim.explanation, ctx, clusters))
+        return claim, questions
+
+    if others:
+        claim.explanation = (
+            f"{_fmt(value)} from {win.head.key} wins over {', '.join(_fmt(c.head.fact.value) + ' (' + c.head.key + ')' for c in others)}."
+        )
+
+    # "looked and it is not there" says nothing about a number or a text: no value to fill
+    if value is None and topic.value_type != "bool":
+        claim.status, claim.winner = "unknown", None
+        claim.explanation = "Looked for and not found; no value can be filled."
+        if required:
+            questions.append(_missing_question(entity, topic, ctx))
+        return claim, questions
+
+    # personal data only from an explicit statement by the right person
+    if topic.personal_data and not any(
+        m.fact.kind == "stated" and m.fact.speaker_role in PERSONAL_DATA_ROLES for m in win.members
+    ):
+        claim.status = "needs_human"
+        claim.explanation = "Personal data is only taken from an explicit statement by the customer side."
+        return claim, questions
+
+    # only low-quality photo evidence
+    if all(m.fact.source == "photo" and set(m.fact.photo_quality) & LOW_QUALITY for m in win.members):
+        claim.status = "needs_human"
+        claim.explanation = "Only low-quality photo evidence (" + ", ".join(sorted({q for m in win.members for q in m.fact.photo_quality})) + ")."
+        questions.append(_question(entity, topic, "low_quality", "inspector" if len(ctx.photos or []) > 1 else "consultant",
+                                   claim.explanation, ctx, [win]))
+        return claim, questions
+
+    # digits read from a photo need OCR agreement or a second source
+    if topic.compare == "exact_id" and settings.require_ocr_for_photo_digits and winner.source == "photo":
+        # two independent readings: a separate OCR fact, a vision read, the talk, or a user entry
+        confirmed = len({_reading(m.fact) for m in win.members}) >= 2
+        ocr_disagrees = any(_reading(m.fact) == "ocr" for c in others for m in c.members)
+        if not confirmed or ocr_disagrees:
+            claim.status = "needs_human"
+            claim.explanation = (
+                "OCR disagrees with the digits read from the photo." if ocr_disagrees
+                else "Digits read from a photo without OCR confirmation or a second source."
+            )
+            questions.append(_question(entity, topic, "ambiguous_id", "inspector", claim.explanation, ctx, [win]))
+            return claim, questions
+
+    # a lone weak statement is not enough to fill an item
+    if (claim.confidence or 0) < settings.min_confidence:
+        claim.status = "needs_human"
+        claim.explanation = ((claim.explanation or "") + f" Confidence {claim.confidence} is below {settings.min_confidence}.").strip()
+        target = "inspector" if "photo" in topic.sources and winner.source != "photo" else "consultant"
+        questions.append(_question(entity, topic, "low_quality", target, claim.explanation, ctx, [win]))
+        return claim, questions
+
+    # spelled ids with ambiguous characters that no other source pins down
+    if topic.value_type == "id" and candidates:
+        claim.confidence = min(claim.confidence or 1.0, settings.ambiguous_id_confidence)
+        claim.explanation = ((claim.explanation or "") + f" Ambiguous reading; alternatives: {', '.join(candidates)}.").strip()
+        target = "inspector" if "photo" in topic.sources else "consultant"
+        questions.append(_question(entity, topic, "ambiguous_id", target, claim.explanation, ctx, [win]))
+
+    return claim, questions
+
+
+def _resolve_multi(
+    entity: Entity, topic: Topic, eligible: list[Fact], superseded: list[str], required: bool, ctx: VisitContext,
+    catalog: TopicCatalog,
+) -> tuple[Claim, list[OpenQuestion]]:
+    """Multi-valued topics: the union of values, but each value follows the same rules as a single topic:
+    present vs absent is decided by precedence (tie -> conflict), and values seen only on low-quality photos
+    are not filled."""
+    base = {"entity": entity.id, "topic": topic.key}
+    if not eligible:
+        claim = Claim(**base, status="unknown", superseded=superseded, rule="multi:no_eligible_fact",
+                      explanation="No eligible fact.")
+        return claim, ([_missing_question(entity, topic, ctx)] if required else [])
+
+    def low(f: Fact) -> bool:
+        return f.source == "photo" and bool(set(f.photo_quality) & LOW_QUALITY)
+
+    support: dict[object, dict[str, list[Fact]]] = {}
+    for f in sorted(eligible, key=lambda f: (_time_or_inf(f, ctx), f.id)):
+        for v in (f.value if isinstance(f.value, list) else [f.value]):
+            if v is not None:
+                side = "absent" if f.kind == "absent_observed" else "present"
+                support.setdefault(v, {"present": [], "absent": []})[side].append(f)
+
+    present, absent, weak, tied, opposing = [], [], [], [], []
+    for v, sides in support.items():
+        best_p = min((precedence(f, catalog)[0] for f in sides["present"]), default=math.inf)
+        best_a = min((precedence(f, catalog)[0] for f in sides["absent"]), default=math.inf)
+        if sides["present"] and sides["absent"] and best_p == best_a:
+            tied.append(v)
+        elif best_p < best_a:
+            if all(low(f) for f in sides["present"]):
+                weak.append(v)
+            else:
+                present.append(v)
+                opposing += [f.id for f in sides["absent"]]
+        else:
+            absent.append(v)
+            opposing += [f.id for f in sides["present"]]
+
+    used = [f for f in eligible if any(v in present for v in (f.value if isinstance(f.value, list) else [f.value]))]
+    conf = 1 - math.prod(1 - f.confidence for f in used) if used else 0.0
+    value = sorted(present, key=str) if topic.value_type == "enum" else present
+    notes = []
+    if absent:
+        notes.append(f"Seen as absent: {', '.join(map(str, absent))}.")
+    if weak:
+        notes.append(f"Only on low-quality photos, not filled: {', '.join(map(str, weak))}.")
+    if tied:
+        notes.append(f"Equally strong sources disagree on: {', '.join(map(str, tied))}.")
+    status = "conflict" if tied else "needs_human" if (weak and not present) else "resolved"
+    claim = Claim(**base, value=value, status=status, winner=None, fact_ids=sorted(f.id for f in eligible),
+                  opposing=sorted(set(opposing)), superseded=superseded, candidates=(weak + tied) or None,
+                  cross_source_disagreement=bool(opposing), rule="multi:union",
+                  confidence=round(min(conf, 0.99), 3), explanation=" ".join(notes) or None)
+    questions = []
+    if tied:
+        questions.append(_question(entity, topic, "conflict", "consultant", claim.explanation or "", ctx, []))
+    elif weak and not present:
+        questions.append(_question(entity, topic, "low_quality", "inspector", claim.explanation or "", ctx, []))
+    return claim, questions
+
+
+def _time_or_inf(f: Fact, ctx: VisitContext) -> float:
+    t = fact_time(f, ctx)
+    return math.inf if t is None else t
+
+
+def _reading(f: Fact) -> str:
+    """Independent ways of reading a value: a separate OCR fact, a vision read of the photo, talk, user, document."""
+    return "ocr" if f.evidence_types == {"ocr"} else f.source
+
+
+def _correction_chains(
+    topic: Topic, facts: list[Fact], ctx: VisitContext, text_judge: TextJudge | None
+) -> tuple[list[Fact], list[str]]:
+    """Within one speaker, a later statement replaces an earlier one it disagrees with."""
+    talk = [f for f in facts if f.source == "talk" and f.segments]
+    by_speaker: dict[str, list[Fact]] = {}
+    for f in talk:
+        labels = speaker_labels(f, ctx)
+        by_speaker.setdefault(next(iter(labels)) if len(labels) == 1 else "?", []).append(f)
+    dropped: set[str] = set()
+    for group in by_speaker.values():
+        group.sort(key=lambda f: (_time_or_inf(f, ctx), f.id))
+        for i, later in enumerate(group):
+            for earlier in group[:i]:
+                if earlier.id not in dropped and not agree(topic, earlier, later, text_judge):
+                    dropped.add(earlier.id)
+    return [f for f in facts if f.id not in dropped], sorted(dropped)
+
+
+def _cluster_value(topic: Topic, cluster: _Cluster) -> tuple[object, list]:
+    winner = cluster.head.fact
+    if topic.value_type != "id":
+        return winner.value, []
+    common = id_readings(winner)
+    for m in cluster.members[1:]:
+        common &= id_readings(m.fact)
+    primary = norm_id(winner.value) if norm_id(winner.value) in common else min(common)
+    return primary, sorted(common - {primary})
+
+
+def _confidence(cluster: _Cluster, opposed: bool, settings: ResolveSettings) -> float:
+    by_source: dict[tuple, float] = {}
+    for m in cluster.members:
+        key = (m.fact.source, tuple(sorted({e.file or "" for e in m.fact.evidence})) if m.fact.source == "photo" else m.fact.speaker_role)
+        by_source[key] = max(by_source.get(key, 0.0), m.fact.confidence)
+    conf = 1 - math.prod(1 - c for c in by_source.values())
+    if opposed:
+        conf *= settings.conflict_penalty
+    return round(min(conf, 0.99), 3)
+
+
+def _missing_question(entity: Entity, topic: Topic, ctx: VisitContext) -> OpenQuestion:
+    if "photo" in topic.sources and ctx.photos != set():
+        target: QuestionTarget = "inspector"
+    elif "talk" in topic.sources and ctx.segments:
+        target = "transcript"
+    else:
+        target = "consultant"
+    return _question(entity, topic, "missing", target, f"No evidence yet for {topic.key} ({entity.id}).", ctx, [])
+
+
+def _question(
+    entity: Entity, topic: Topic, reason: QuestionReason, target: QuestionTarget, text: str, ctx: VisitContext,
+    clusters: list[_Cluster],
+) -> OpenQuestion:
+    photos = sorted({e.file for c in clusters for m in c.members for e in m.fact.evidence if e.file and e.type in {"photo", "ocr"}})
+    segs = sorted({s for c in clusters for m in c.members for s in m.fact.segments})
+    allowed = list(topic.values) if topic.values else ([True, False] if topic.value_type == "bool" else None)
+    return OpenQuestion(
+        id=question_id(entity.id, topic.key, reason, target), entity=entity.id, topic=topic.key, reason=reason,
+        target=target, question=text, allowed_values=allowed, candidate_photos=photos or None,
+        candidate_segments=segs or None, asked_by="resolver",
+    )
+
+
+def _fmt(v: object) -> str:
+    return "unknown" if v is None else str(v)

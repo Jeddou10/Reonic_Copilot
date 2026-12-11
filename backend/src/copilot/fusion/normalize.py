@@ -1,0 +1,440 @@
+"""Deterministic normalization for the Fact Store write gate and the verifier. No model calls.
+
+Handles the spoken forms found in our transcripts (docs/data/TRANSCRIPT_DIGESTS.md):
+- numbers in words: "sixty-six hundred" -> 6600, "a hundred and sixty" -> 160
+- colloquial pairs: "seven forty" -> 7.40 or 740, "one ninety-two" -> 1.92 or 192, "two oh two" -> 2.02 or 202,
+  "nineteen sixty-six" -> 1966; the unit decides which reading is the value, the others stay candidates
+- spelled ids: "one E S Y, one one six one, ..." -> 1ESY1161...; "one"/"oh" next to letters also give I/O candidates
+- dates: "Seventeenth of March, nineteen sixty-six" -> 1966-03-17
+- quotes: whitespace, case, curly quotes and dashes are normalized before the verbatim check
+
+We tested text2num (alpha2digit) on these phrases: it splits colloquial pairs ("7 40"), ignores "two oh two" and
+mangles spelled ids, so this module is our own (decision logged in docs/DECISIONS.md).
+"""
+from __future__ import annotations
+
+import itertools
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Any
+
+UNITS = {
+    "zero": 0, "oh": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9,
+}
+TEENS = {
+    "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19,
+}
+TENS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fourty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80,
+    "ninety": 90,
+}
+SCALES = {"thousand": 1000, "million": 1_000_000}
+NUMBER_WORDS = set(UNITS) | set(TEENS) | set(TENS) | set(SCALES) | {"hundred"}
+
+ORDINALS = {
+    "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9,
+    "tenth": 10, "eleventh": 11, "twelfth": 12, "thirteenth": 13, "fourteenth": 14, "fifteenth": 15,
+    "sixteenth": 16, "seventeenth": 17, "eighteenth": 18, "nineteenth": 19, "twentieth": 20, "thirtieth": 30,
+}
+MONTHS = {
+    m: i + 1
+    for i, m in enumerate(
+        ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+         "november", "december"]
+    )
+}
+
+# Units where a colloquial pair is read as a decimal ("seven forty" metres = 7.40). Everything else reads as
+# one number ("one ninety-two" centimetres = 192, "nineteen sixty-six" = 1966).
+DECIMAL_PAIR_UNITS = {"m", "kwp", "kw", "t"}
+
+
+# ---------------------------------------------------------------------------------------------------------- text
+
+
+def norm_text(s: str) -> str:
+    """Lowercase, unify quotes and dashes, collapse whitespace. Used for verbatim quote checks."""
+    s = unicodedata.normalize("NFKC", s)
+    s = s.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
+    s = s.replace("–", "-").replace("—", "-").replace("…", "...")
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def quote_in(quote: str, source: str) -> bool:
+    """True if the quote appears verbatim in the source text (after `norm_text`, edge punctuation ignored)."""
+    q = norm_text(quote).strip(" .,!?;:\"'")
+    if len(q) < 2:
+        return False
+    # whole words only: "no" must not match inside "I don't know"
+    return re.search(r"(?<![\w])" + re.escape(q) + r"(?![\w])", norm_text(source)) is not None
+
+
+def norm_enum(value: Any) -> str:
+    return re.sub(r"[\s\-]+", "_", str(value).strip().lower())
+
+
+def parse_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    s = str(value).strip().lower()
+    if s in {"true", "yes", "y", "ja", "1", "present"}:
+        return True
+    if s in {"false", "no", "n", "nein", "0", "absent", "none"}:
+        return False
+    return None
+
+
+def norm_id(value: Any) -> str:
+    """Canonical id: uppercase, no spaces, dashes, dots, slashes or underscores."""
+    return re.sub(r"[\s\-./_]", "", str(value)).upper()
+
+
+def clean_number(v: float) -> int | float:
+    return int(v) if float(v).is_integer() else round(float(v), 6)
+
+
+# ------------------------------------------------------------------------------------------------------ numbers
+
+
+@dataclass
+class NumberMention:
+    """One number said in text. `chunks` are the cardinals said in a row ("seven forty" -> [7, 40])."""
+
+    text: str
+    chunks: list[float]
+    explicit_decimal: bool = False
+    readings: dict[str, float] = field(default_factory=dict)  # single | concat | decimal
+
+    def values(self) -> list[float]:
+        out = list(dict.fromkeys(self.readings.values()))
+        for c in self.chunks:
+            if c not in out:
+                out.append(c)
+        return out
+
+    def choose(self, unit: str | None = None, year: bool = False) -> tuple[float, list[float]]:
+        """Pick the reading for this unit; the other readings become candidates."""
+        if "single" in self.readings:
+            value = self.readings["single"]
+        elif year and "concat" in self.readings:
+            value = self.readings["concat"]
+        elif (unit or "").lower() in DECIMAL_PAIR_UNITS and "decimal" in self.readings:
+            value = self.readings["decimal"]
+        else:
+            value = self.readings.get("concat", self.chunks[0])
+        if year and value < 100:
+            value = 1900 + value if value > 30 else 2000 + value
+        return value, [v for v in self.values() if v != value]
+
+
+_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*|[a-z]+|[^\sa-z\d]")
+
+
+def _tokens(text: str) -> list[str]:
+    return _TOKEN_RE.findall(norm_text(text).replace("-", " "))
+
+
+def _parse_numeral(tok: str) -> list[float] | None:
+    """'48,213' -> [48213, 48.213]; '7,40' -> [7.4]; '7.40' -> [7.4]; '1.8.0' (an OBIS code) -> None."""
+    if tok.count(".") + tok.count(",") > 1:
+        if re.fullmatch(r"\d{1,3}(,\d{3})+", tok) or re.fullmatch(r"\d{1,3}(\.\d{3})+", tok):
+            return [float(re.sub(r"[.,]", "", tok))]
+        return None
+    m = re.fullmatch(r"(\d+)[.,](\d+)", tok)
+    if not m:
+        return [float(tok)]
+    whole, frac = m.groups()
+    decimal = float(f"{whole}.{frac}")
+    if len(frac) == 3 and "," in tok:
+        return [float(whole + frac), decimal]  # thousands separator is the more common reading
+    if len(frac) == 3:
+        return [decimal, float(whole + frac)]  # "48.213" is ambiguous in German notation
+    return [decimal]
+
+
+class _ChunkParser:
+    """Turns a run of number words into chunks. A new chunk starts when a word cannot continue the cardinal."""
+
+    def __init__(self) -> None:
+        self.chunks: list[float] = []
+        self.total = 0
+        self.cur: int | None = None
+        self.last: str | None = None
+
+    def _flush(self) -> None:
+        if self.cur is not None or self.total:
+            self.chunks.append(self.total + (self.cur or 0))
+        self.total, self.cur, self.last = 0, None, None
+
+    def feed(self, w: str) -> None:
+        if w in UNITS:
+            v = UNITS[w]
+            if v and self.last in {"tens", "hundred", "scale"}:
+                self.cur = (self.cur or 0) + v
+                self.last = "unit"
+            else:
+                self._flush()
+                self.cur, self.last = v, ("zero" if v == 0 else "unit")
+        elif w in TEENS:
+            if self.last in {"hundred", "scale"}:
+                self.cur = (self.cur or 0) + TEENS[w]
+            else:
+                self._flush()
+                self.cur = TEENS[w]
+            self.last = "teen"
+        elif w in TENS:
+            if self.last in {"hundred", "scale"}:
+                self.cur = (self.cur or 0) + TENS[w]
+            else:
+                self._flush()
+                self.cur = TENS[w]
+            self.last = "tens"
+        elif w == "hundred":
+            if self.last in {"unit", "teen", "tens", None}:
+                self.cur = (self.cur or 1) * 100
+                self.last = "hundred"
+            else:
+                self._flush()
+                self.cur, self.last = 100, "hundred"
+        elif w in SCALES:
+            self.total += (self.cur or 1) * SCALES[w]
+            self.cur, self.last = None, "scale"
+
+    def result(self) -> list[float]:
+        self._flush()
+        return [float(c) for c in self.chunks]
+
+
+def find_numbers(text: str) -> list[NumberMention]:
+    """All numbers in a text, in order. Punctuation and other words separate mentions."""
+    toks = _tokens(text)
+    mentions: list[NumberMention] = []
+    i = 0
+    while i < len(toks):
+        tok = toks[i]
+        if tok[0].isdigit():
+            vals = _parse_numeral(tok)
+            if vals:
+                m = NumberMention(text=tok, chunks=[vals[0]], readings={"single": vals[0]})
+                for alt in vals[1:]:
+                    m.readings["alt"] = alt
+                mentions.append(m)
+            i += 1
+            continue
+        starts_run = tok in NUMBER_WORDS or (tok == "a" and i + 1 < len(toks) and toks[i + 1] in {"hundred", "thousand"})
+        if not starts_run:
+            i += 1
+            continue
+        words: list[str] = []
+        j = i
+        decimal_digits = ""
+        explicit_decimal = False
+        while j < len(toks):
+            t = toks[j]
+            nxt = toks[j + 1] if j + 1 < len(toks) else ""
+            if t in NUMBER_WORDS:
+                words.append(t)
+            elif t == "a" and nxt in {"hundred", "thousand"}:
+                words.append("one")
+            elif t == "and" and words and words[-1] in {"hundred", "thousand"} and nxt in NUMBER_WORDS:
+                pass
+            elif t == "point" and words and nxt in UNITS:
+                k = j + 1
+                while k < len(toks) and toks[k] in UNITS:
+                    decimal_digits += str(UNITS[toks[k]])
+                    k += 1
+                explicit_decimal = True
+                j = k
+                break
+            else:
+                break
+            j += 1
+        parser = _ChunkParser()
+        for w in words:
+            parser.feed(w)
+        chunks = parser.result()
+        if chunks:
+            m = NumberMention(text=" ".join(toks[i:j]), chunks=chunks, explicit_decimal=explicit_decimal)
+            if explicit_decimal:
+                head = chunks[:-1]
+                m.chunks = head + [float(f"{int(chunks[-1])}.{decimal_digits}")]
+                m.readings["single"] = m.chunks[-1]
+            elif len(chunks) == 1:
+                m.readings["single"] = chunks[0]
+            else:
+                digits = [str(int(c)) for c in chunks]
+                m.readings["concat"] = float("".join(digits))
+                rest = "".join(digits[1:])
+                if 1 <= len(rest) <= 3:
+                    m.readings["decimal"] = float(f"{digits[0]}.{rest}")
+            if toks[j:j + 3] == ["and", "a", "half"] and not explicit_decimal and len(m.chunks) == 1:
+                m.chunks = [m.chunks[0] + 0.5]
+                m.readings = {"single": m.chunks[0]}
+                m.text += " and a half"
+                j += 3
+            mentions.append(m)
+        i = max(j, i + 1)
+    return mentions
+
+
+def number_candidates(text: str, year: bool = False) -> set[float]:
+    """Every number reading the text supports. Used by the verifier's round-trip check."""
+    out: set[float] = set()
+    for m in find_numbers(text):
+        for v in m.values():
+            out.add(v)
+            if year and v < 100:
+                out.update({1900 + v, 2000 + v})
+    return out
+
+
+def parse_number(value: Any, unit: str | None = None, year: bool = False) -> tuple[float | None, list[float], str | None]:
+    """Normalize a number value. Returns (value, candidates, error)."""
+    if isinstance(value, bool):
+        return None, [], "expected a number, got a boolean"
+    if isinstance(value, (int, float)):
+        return float(value), [], None
+    if value is None:
+        return None, [], "missing number"
+    mentions = find_numbers(str(value))
+    if not mentions:
+        return None, [], f"no number found in {value!r}"
+    if len(mentions) > 1:
+        return None, [], f"several numbers in {value!r}: give one value and put the alternatives in candidates"
+    v, cands = mentions[0].choose(unit, year)
+    return v, cands, None
+
+
+# ----------------------------------------------------------------------------------------------------------- ids
+
+_ID_DIGIT_WORDS = {k: str(v) for k, v in UNITS.items()}
+
+
+def parse_spelled_id(text: str, max_candidates: int = 16) -> tuple[str | None, list[str]]:
+    """Read an id spelled character by character. Returns (primary reading, alternative readings).
+
+    "one, I, T, R, zero zero five seven" -> ("1ITR0057", ["IITR0057"])
+    """
+    # possessive 's is not a spelled letter; sentence punctuation ends an id ("the attic one. One E M H ...")
+    clean = re.sub(r"'s\b", "", norm_text(text)).replace("'", "").replace("-", " ")
+    toks = re.findall(r"[a-z]+|\d+|\.\.\.|[.?!;]", clean)
+    # each piece: (possible strings, source word) or None for a word that is not part of an id
+    pieces: list[tuple[list[str], str] | None] = []
+    k = 0
+    while k < len(toks):
+        t = toks[k]
+        nxt = toks[k + 1] if k + 1 < len(toks) else ""
+        if t[0] in ".?!;":
+            pieces.append(None)
+            k += 1
+            continue
+        if t in {"double", "triple"} and nxt:
+            base = _ID_DIGIT_WORDS.get(nxt) or (nxt.upper() if len(nxt) == 1 else nxt if nxt.isdigit() else None)
+            pieces.append(([base * (2 if t == "double" else 3)], nxt) if base else None)
+            k += 2
+            continue
+        if t.isdigit():
+            pieces.append(([t], t))
+        elif t in _ID_DIGIT_WORDS:
+            pieces.append(([_ID_DIGIT_WORDS[t]], t))
+        elif t in TEENS:
+            pieces.append(([str(TEENS[t])], t))
+        elif t in TENS:
+            if nxt in UNITS and UNITS[nxt] > 0:
+                pieces.append(([str(TENS[t] + UNITS[nxt])], t))
+                k += 1
+            else:
+                pieces.append(([str(TENS[t])], t))
+        elif len(t) == 1:
+            pieces.append(([t.upper()], t))
+        else:
+            pieces.append(None)
+        k += 1
+
+    best: tuple[int, int] = (0, 0)
+    start = None
+    for idx, p in enumerate(pieces + [None]):
+        if p is not None and start is None:
+            start = idx
+        elif p is None and start is not None:
+            if idx - start > best[1] - best[0]:
+                best = (start, idx)
+            start = None
+    run = [p for p in pieces[best[0]:best[1]] if p is not None]
+    while len(run) > 1 and run[0][1] in {"a", "i"} and run[1][1] in _ID_DIGIT_WORDS:
+        run = run[1:]  # "it is a one E S Y ..." -> not "A1ESY"
+    if len("".join(opts[0] for opts, _ in run)) < 4:
+        return None, []
+
+    options: list[list[str]] = []
+    for offset, (opts, tok) in enumerate(run):
+        opts = list(opts)
+        neighbours = [run[offset - 1][1] if offset > 0 else "", run[offset + 1][1] if offset + 1 < len(run) else ""]
+        next_to_letter = any(len(n) == 1 and n.isalpha() for n in neighbours)
+        if tok == "one" and next_to_letter:
+            opts.append("I")
+        if tok == "oh" and next_to_letter:
+            opts.append("O")
+        options.append(opts)
+    readings = ["".join(combo) for combo in itertools.islice(itertools.product(*options), max_candidates + 1)]
+    return readings[0], readings[1:]
+
+
+# ---------------------------------------------------------------------------------------------------------- dates
+
+
+def parse_date(value: Any) -> str | None:
+    """ISO date (YYYY-MM-DD) from ISO, '17.03.1966', '17/03/1966' or words ('Seventeenth of March, nineteen sixty-six')."""
+    s = norm_text(str(value))
+    m = re.search(r"\b(\d{4})-(\d{2})-(\d{2})\b", s)
+    if m:
+        return _iso(int(m[1]), int(m[2]), int(m[3]))
+    m = re.search(r"\b(\d{1,2})[./](\d{1,2})[./](\d{4})\b", s)
+    if m:
+        return _iso(int(m[3]), int(m[2]), int(m[1]))
+    toks = _tokens(s)
+    month_idx = next((i for i, t in enumerate(toks) if t in MONTHS), None)
+    if month_idx is None:
+        return None
+    month = MONTHS[toks[month_idx]]
+    after = find_numbers(" ".join(toks[month_idx + 1:]))
+    day = _day_from(toks[:month_idx])
+    if day is None:
+        day = _day_from(toks[month_idx + 1:month_idx + 4])
+        after = after[1:] if day is not None and after else after  # "March 17, 1966": 17 is the day
+    year = None
+    for mention in after:  # a spoken or written 4-digit year first, then a 2-digit one
+        v, _ = mention.choose(year=True)
+        if v >= 1000 and 1800 <= v <= 2100 and (mention.readings.get("concat") or mention.readings.get("single", 0) >= 1000):
+            year = int(v)
+            break
+    if year is None and after:
+        v, _ = after[0].choose(year=True)
+        year = int(v) if 1800 <= v <= 2100 else None
+    if day is None or year is None:
+        return None
+    return _iso(year, month, day)
+
+
+def _day_from(toks: list[str]) -> int | None:
+    toks = [t for t in toks if t not in {"the", "of", "on", ","}]
+    for i, t in enumerate(toks):
+        m = re.fullmatch(r"(\d{1,2})(st|nd|rd|th)?", t)
+        if m:
+            return int(m[1])
+        if t in ORDINALS:
+            prev = toks[i - 1] if i > 0 else ""
+            return ORDINALS[t] + TENS.get(prev, 0)
+    return None
+
+
+def _iso(y: int, mo: int, d: int) -> str | None:
+    import datetime
+
+    try:
+        return datetime.date(y, mo, d).isoformat()  # rejects 31.02.
+    except ValueError:
+        return None
