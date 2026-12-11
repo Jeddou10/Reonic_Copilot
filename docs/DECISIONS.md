@@ -2,6 +2,15 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-11 — Fact Store implementation choices (C0, C3)
+
+- **Own number and id normalizer, no new dependency.** We tested `text2num` (alpha2digit) on 16 phrases from our transcripts: it handles plain cardinals but returns "7 40" for "seven forty", ignores "two oh two" and mangles spelled meter ids ("2 04 9 3 7"). Our normalizer (`fusion/normalize.py`) reads colloquial pairs by unit, keeps alternative readings as candidates, and is tested on every phrase in the transcript digests. Rejected: text2num, word2number (cardinals only).
+- **Deterministic precedence, not truth discovery.** Libraries like `truthdiscovery` (TruthFinder) learn source trust from many sources per variable; we have 1-3 sources per topic and a known trust order, and the jury needs a rule it can read (`claim.rule`). Rejected: TruthFinder-style iteration.
+- **Digits read from a photo need OCR agreement or a second source**, otherwise `needs_human` (`ResolveSettings.require_ocr_for_photo_digits`). A wrong meter number is worse than an empty one.
+- **Same-speaker corrections are automatic only on disagreement**; agreeing repeats corroborate. Cross-speaker corrections go through precedence.
+- **Item-topic map is generated** from titles and option texts (not ids) and validated against the checklist; a value without a checklist option becomes `needs_human`, never a forced option.
+- Owner: team (C0/C3).
+
 ## 2026-12-11 — All work through branches and pull requests
 
 - **Every change goes through a task branch and a pull request; a human squash-merges.** Four people plus several coding agents work in parallel against shared contracts; PRs keep `main` runnable, make every change reviewable, and give the jury a readable history. Rejected: committing to `main` directly (too risky with agents), long-lived personal branches (painful merges under time pressure).

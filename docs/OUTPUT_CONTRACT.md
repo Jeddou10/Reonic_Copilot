@@ -79,7 +79,7 @@ The machine-readable version is `contracts/filled_checklist.schema.json`. Backen
 ## Intermediate shapes
 
 - `PhotoAnalysis`: `file`, `category`, `description`, `quality {blurScore, brightness, issues[]}`, `readableValues {}`, `observations[]`.
-- `Fact`: `id`, `topic` (e.g. `roof.tile_type`, `hot_water.supply`), `value`, `statement`, `source` (`photo`/`transcript`/...), `speakerRole`, `hedged` (bool), `evidence[]`, `confidence`, `supersededBy`.
+- `Fact`, `Claim`, `OpenQuestion`, `Entity`, `SpeakerRole`, `ItemTopicLink`: defined in `contracts/fact_store.schema.json` and mirrored by `backend/src/copilot/fusion/models.py` (a parity test keeps them equal). Extractors hand a `FactIn` to `FactStore.record_fact`; the store sets id, status and verification. Planner edits use `FactStore.record_user_correction`. Fact evidence of type `ocr` is rendered as `photo` evidence in the FilledChecklist.
 - `ItemAnswer`: one entry of `items` above.
 
 Fact, claim and open-question shapes are defined in `contracts/fact_store.schema.json`; topic names in `contracts/topics.json`. Design: `docs/FACT_STORE.md`. Keep topics generic, never tied to item ids.

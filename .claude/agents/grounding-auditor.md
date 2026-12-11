@@ -12,6 +12,8 @@ When given code or prompts, check:
 - Status rules are enforced in code: signatures empty, personal data not guessed, no default options when evidence is missing.
 - Quotes are verified verbatim against transcript segments by code.
 - LLM calls go through `backend/src/copilot/llm/` only.
+- Extractors write only through `FactStore.record_fact`; nothing builds `Fact`/`Claim` by hand or answers an item from raw model output (answers come from claims via `draft_for_item`).
+- Facts from `media` speakers, `proposal` kind or `other_property` entities never reach a claim; photo digits without OCR or a second source end as `needs_human`.
 
 When given a FilledChecklist JSON plus its inputs, check:
 - Each `filled` or `conflict` item has evidence; transcript quotes appear in the cited segments; photo files exist.

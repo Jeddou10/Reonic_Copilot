@@ -1,4 +1,4 @@
-# Fact Store design (v0.1)
+# Fact Store design (v0.2, implemented)
 
 The Fact Store is the shared memory of one site visit. Every extractor writes into it; Cross-Check, the Verifier and the Item Answerer read from it.
 Contracts: `contracts/topics.json` (what can be known) and `contracts/fact_store.schema.json` (record shapes).
@@ -79,7 +79,7 @@ For each entity and topic, over facts that are `active`, verified, about the vis
 
    | Method | Topics (examples) | Agreement means |
    |---|---|---|
-   | `exact_id` | meter number, readings, main fuse label, cabinet number | Equal after normalization; a single different digit is a conflict |
+   | `exact_id` | meter number, readings, main fuse label, cabinet number | Ids: equal after normalization (a candidate reading may match); a single different character is a disagreement. Readings (numbers): integer parts within the topic tolerance (1 kWh) |
    | `enum` | tile type, heating type, hot water system | Same value (sets for multi-valued topics) |
    | `number` | distance to neighbour, pitch, collector count, passage width | Within tolerance **and** in the same checklist bucket |
    | `presence` | existing PV, solar thermal, scaffolding possible | `absent_observed` counts; "not seen" does not |
@@ -131,7 +131,7 @@ On every claim and answer:
 
 ## 8. Storage and indexes
 
-- **In memory** during a run: Pydantic models in `backend/src/copilot/fusion/` (store) with the resolver next to them.
+- **In memory** during a run: `FactStore` in `backend/src/copilot/fusion/store.py`, Pydantic models in `models.py`, the resolver in `resolve.py` (section 12).
 - **Snapshot per run** under `out/runs/<visit>/<timestamp>/fact_store.json`, matching `contracts/fact_store.schema.json`. This is what the evidence UI, the eval and debugging read.
 - **Indexes:** by (entity, topic) for resolution; by segment and by photo for the evidence pane and the Verifier; by checklist item via the item-topic map.
 - SQLite is not needed for the hackathon.
@@ -163,9 +163,38 @@ On every claim and answer:
 | Answering open questions | | yes (Inspector, transcript search) |
 | Verifier invariants | yes | never |
 
-## 11. Tests to write first
+## 11. Tests (implemented in `backend/tests/test_fact_store*.py`)
 
 - Topic catalog loads; every enum topic has values; every `flags` id has a rule in the flag rules (task C5) and a row in the `docs/DOMAIN.md` flag table.
 - `record_fact` rejects each invalid case in section 4.
 - Normalizer: the number-in-words and spelled-ID cases quoted in `docs/data/TRANSCRIPT_DIGESTS.md`.
 - Resolver: one unit test per worked example in section 9, written as plain fact lists without any model call.
+
+## 12. Implementation (`backend/src/copilot/fusion/`)
+
+How to call it from a stage: `.claude/skills/fact-store/SKILL.md`. Choices and rejected alternatives: `docs/DECISIONS.md` (2026-12-11, Fact Store implementation). Research note: `docs/research/fact-store.md`.
+
+| Module | Role |
+|---|---|
+| `models.py` | Pydantic mirror of `contracts/fact_store.schema.json` (camelCase JSON, snake_case Python). `FactIn` is what extractors pass in; `WriteResult` is what they get back |
+| `topics.py` | Loads `contracts/topics.json`; buckets (`bucket_of`), default entity `<type>:main` |
+| `context.py` | `VisitContext`: segments, photo files, photo categories (from triage); builders from transcript files or a test-case `visit.json` |
+| `normalize.py` | Numbers in words with unit-aware pair readings, spelled ids with I/1 and O/0 candidates, dates, verbatim quote normalization |
+| `gate.py` | Write gate (section 4): topic, kind, entity type, value type and unit, evidence existence. Refused facts are not stored |
+| `verify.py` | Fact invariants (section 7): verbatim quote, speaker role, value round-trip from the quote, correction order, confidence cap by photo quality. Failing facts are stored as `rejected` |
+| `compare.py` | Compare methods (section 5 table) |
+| `resolve.py` | Correction chains, precedence, clusters of agreeing facts, claim statuses and open questions. Pure and deterministic |
+| `store.py` | `FactStore`: entities, speakers, `record_fact`, `resolve`/`claim`/`claims`, questions (`ask`, `answer_question`, `mark_unanswerable` with escalation to the consultant), `snapshot`/`save`/`load` |
+| `items.py` | `ItemTopicMap` (`data/catalog/item_topic_map.json`, built by `scripts/build_item_topic_map.py`) and `draft_for_item` -> part ids, status, fact ids for the Item Answerer |
+
+Behaviour worth knowing:
+- **Ids are deterministic**: fact ids hash entity, topic, value, kind and evidence; question ids hash entity, topic, reason and target. Reruns diff cleanly.
+- **Within-speaker corrections** are applied automatically only when the later statement disagrees; agreeing repeats corroborate.
+- **Clusters**: eligible facts are sorted by precedence and grouped by agreement. The strongest cluster wins; a tie in precedence between the two strongest clusters is a `conflict`. Confidence combines independent sources in the winning cluster and is lowered when there is opposition.
+- **`needs_human`** when: only low-quality photo evidence; digits read from a photo without an agreeing OCR fact or second source (`ResolveSettings.require_ocr_for_photo_digits`); personal data not stated by the customer side.
+- **Multi-valued topics** (`cardinality: multi`) resolve to the union of observed values; `absent_observed` values are reported in the explanation.
+- **Questions**: unknown required topics -> `missing` (target inspector if a photo can show it, else transcript, else consultant); ties -> `conflict`; ambiguous spelled ids -> `ambiguous_id`; announced but missing photos -> `announced_photo_missing` (needs `photo_categories`). After `max_question_rounds` or `mark_unanswerable`, a consultant follow-up is created and the original is not reopened.
+- **Item drafts**: conflict > needs_human > filled (at least one of the item's topics resolved) > missing. A resolved value with no checklist option (e.g. `terraced`, `combi_boiler`) gives `needs_human` with `unmappedValues`, never a forced option. `Signature`, `Title`, `Description` and `Image` items are never drafted from facts. Fact evidence of type `ocr` appears as `photo` evidence in the FilledChecklist.
+- **Hardening from the review (2026-12-11)**: `user` evidence only through `record_user_correction`; the speaker is taken from the segment that holds the quote (a quote spanning two speakers is rejected); changing the speaker map re-verifies facts; order comes from segment time and quote position, never from an extractor's `time`; `supersedes` must stay on the same entity, topic and speaker, and is undone if the correcting fact is rejected; photo digits need two independent readings (a separate OCR fact, a vision read, talk or user); a resolved claim below `min_confidence` (0.5) becomes `needs_human`; `absent_observed` on number or text topics gives `unknown`; photo files fail closed without a photo list. Regression tests: `backend/tests/test_fact_store.py`, section "review regressions".
+- **Schema additions in v0.2** (additive): `Claim.superseded`, `Claim.crossSourceDisagreement`, `Claim.candidates`, `OpenQuestion.rounds`, `OpenQuestion.note`, `Evidence.note`, `ItemTopicLink.path/itemType/title`, snapshot `requiredTopics`.
+- **Open work**: an LLM `text_judge` for `text` topics (via `copilot.llm`); entity merging by alias across extractors (supported by `add_entity(..., aliases=...)`, not yet used by any extractor).

@@ -53,6 +53,7 @@ def test_topic_catalog_is_consistent():
 
 def test_fact_store_schema_is_valid():
     import jsonschema
+
     from copilot.config import REPO_ROOT
 
     schema = json.loads((REPO_ROOT / "contracts" / "fact_store.schema.json").read_text(encoding="utf-8"))

@@ -1,0 +1,146 @@
+"""Verifier invariants for facts (docs/FACT_STORE.md section 7). Code only, never a model.
+
+The verifier never trusts the writer; it recomputes. A fact that fails is stored with status `rejected`
+and the reason, so the UI and the eval can show what was caught.
+"""
+from __future__ import annotations
+
+import re
+
+from copilot.fusion.context import VisitContext
+from copilot.fusion.models import Fact, SpeakerRole, Verification
+from copilot.fusion.normalize import norm_id, norm_text, number_candidates, parse_date, parse_spelled_id, quote_in
+from copilot.fusion.topics import Topic
+
+LOW_QUALITY = {"obstructed", "dark", "blur", "reflection", "ai_text_artifact"}
+MINOR_QUALITY = {"finger", "partial_view", "overexposed"}
+LOW_QUALITY_CAP = 0.6
+MINOR_QUALITY_CAP = 0.8
+SCALE_FACTORS = (1, 100, 0.01, 1000, 0.001, 10, 0.1)
+
+
+def verify_fact(
+    fact: Fact,
+    topic: Topic | None,
+    ctx: VisitContext,
+    speakers: dict[str, SpeakerRole],
+    facts: dict[str, Fact],
+) -> tuple[Fact, Verification]:
+    """Return the fact (speaker role filled, confidence capped) and its verification result."""
+    checks: list[str] = []
+    failures: list[str] = []
+    talk = [e for e in fact.evidence if e.type in {"transcript", "voice_note"}]
+
+    # quotes are verbatim in the cited segments
+    for ev in talk:
+        if ev.type == "transcript":
+            if quote_in(ev.quote or "", ctx.text_of(ev.segments or [])):
+                checks.append("quote_verbatim")
+            else:
+                failures.append(f"quote {ev.quote!r} is not verbatim in segments {ev.segments}")
+
+    # speaker role matches the speaker map, using the segments that actually contain the quote
+    labels = speaker_labels(fact, ctx)
+    if len(labels) > 1:
+        failures.append(f"the quote spans several speakers ({', '.join(sorted(labels))}); cite one speaker per fact")
+    elif labels:
+        label = next(iter(labels))
+        mapped = speakers.get(label)
+        if mapped:
+            if fact.speaker_role in (None, "unknown"):
+                fact = fact.model_copy(update={"speaker_role": mapped.role})
+                checks.append("speaker_role_filled")
+            elif fact.speaker_role != mapped.role:
+                failures.append(f"speakerRole '{fact.speaker_role}' but {label} is mapped to '{mapped.role}'")
+            else:
+                checks.append("speaker_role")
+
+    # the normalized value can be re-derived from the quote
+    if topic and talk and fact.value is not None:
+        quote = " ".join(e.quote or "" for e in talk)
+        ok = _roundtrip(fact, topic, quote)
+        if ok is True:
+            checks.append("value_roundtrip")
+        elif ok is False:
+            failures.append(f"value {fact.value!r} cannot be derived from the quote {quote!r}")
+
+    # a correction is later than what it corrects, and comes from the same speaker (design section 5.1:
+    # corrections across speakers are decided by precedence, not by `supersedes`)
+    if fact.supersedes and fact.supersedes in facts:
+        old = facts[fact.supersedes]
+        t_new, t_old = fact_time(fact, ctx), fact_time(old, ctx)
+        old_labels, new_labels = speaker_labels(old, ctx), speaker_labels(fact, ctx)
+        if t_new is not None and t_old is not None and t_new < t_old:
+            failures.append("a correction cannot be earlier than the fact it supersedes")
+        elif old_labels and new_labels and old_labels != new_labels:
+            failures.append("supersedes across speakers is not allowed; record both facts and let precedence decide")
+        else:
+            checks.append("correction_order")
+
+    # photo quality caps confidence
+    issues = set(fact.photo_quality)
+    cap = LOW_QUALITY_CAP if issues & LOW_QUALITY else MINOR_QUALITY_CAP if issues & MINOR_QUALITY else None
+    if cap is not None and fact.confidence > cap:
+        fact = fact.model_copy(update={"confidence": cap})
+        checks.append(f"confidence_capped:{cap}")
+
+    verification = Verification(passed=not failures, checks=checks, reason="; ".join(failures) or None)
+    return fact, verification
+
+
+def _roundtrip(fact: Fact, topic: Topic, quote: str) -> bool | None:
+    """True/False when the check applies, None when it does not (enum, bool and text values are judgements)."""
+    if topic.value_type == "number" and isinstance(fact.value, (int, float)):
+        cands = number_candidates(quote, year=topic.is_year)
+        if not cands:
+            return False
+        v = float(fact.value)
+        if any(abs(c * f - v) <= 1e-6 * max(1.0, abs(v)) for c in cands for f in SCALE_FACTORS):
+            return True
+        # "ten, twelve metres?" recorded as 11
+        return fact.kind in {"estimated", "hedged"} and len(cands) >= 2 and min(cands) <= v <= max(cands)
+    if topic.value_type == "id":
+        primary, alts = parse_spelled_id(quote)
+        readings = {r for r in [primary, *alts] if r}
+        value = norm_id(fact.value)
+        # the value itself (not the extractor's candidates) must be a spelled reading or whole tokens of the quote
+        tokens = re.findall(r"[a-z0-9]+", norm_text(quote))
+        windows = {norm_id("".join(tokens[i:j])) for i in range(len(tokens)) for j in range(i + 1, len(tokens) + 1)}
+        return value in readings or value in windows
+    if topic.value_type == "date":
+        return parse_date(quote) == fact.value
+    return None
+
+
+def speaker_labels(fact: Fact, ctx: VisitContext) -> set[str]:
+    """Speaker labels of the segments that contain the fact's quotes (all cited segments if a quote spans them)."""
+    labels: set[str] = set()
+    for ev in fact.evidence:
+        if ev.type != "transcript" or not ev.segments:
+            continue
+        holding = [i for i in ev.segments if ctx.segment(i) and quote_in(ev.quote or "", ctx.segments[i].text)]
+        for i in holding or ev.segments:
+            seg = ctx.segment(i)
+            if seg is not None:
+                labels.add(seg.speaker)
+    return labels
+
+
+def fact_time(fact: Fact, ctx: VisitContext) -> float | None:
+    """When the fact was said, from the visit itself (never from the extractor): the time of the segment holding the
+    quote plus a tiny offset for the quote's position, so "No, nothing. Well, the balcony kit." keeps its order."""
+    times = []
+    for ev in fact.evidence:
+        if ev.type == "transcript" and ev.segments:
+            for i in sorted(ev.segments):
+                seg = ctx.segment(i)
+                if seg is None:
+                    continue
+                text, q = norm_text(seg.text), norm_text(ev.quote or "").strip(" .,!?;:\"'")
+                pos = text.find(q) if q else -1
+                if pos >= 0 or i == max(ev.segments):
+                    times.append(seg.time + (max(pos, 0) / max(len(text), 1)) * 1e-3)
+                    break
+        elif ev.type == "voice_note" and ev.time is not None:
+            times.append(ev.time)
+    return min(times) if times else None

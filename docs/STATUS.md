@@ -38,5 +38,6 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 ## Handoff log (newest first, keep at most 10 lines)
 
 - Fri 11 Dec — `/fast_check` skill added: checks every component edge and data flow, then opens the PR and squash-merges it when there is no conflict with `main`, no blocker and tests pass. Merge exception noted in AGENTS.md section 7.
+- Fri 11 Dec — Fact Store implemented (C0, C3, C3b) in `backend/src/copilot/fusion/`: write gate, normalizer, verifier, resolver, open questions, snapshots, item-topic map + `draft_for_item`. 96 tests incl. real-transcript checks and regressions for all 15 review findings (grounding + contract review). Next: C1/C2 and B4 write via `record_fact`; C4 uses `draft_for_item`; C5 reads `crossSourceDisagreement`. Skill: `fact-store`. Branch `feat/C0-fact-store` (stacked on PR #1).
 - Fri 11 Dec — Fact Store designed: `docs/FACT_STORE.md`, `contracts/topics.json` (55 topics), `contracts/fact_store.schema.json`. Task C0 added; C3 rewritten as the resolver. Branch-and-PR workflow added (AGENTS.md section 7). PR: https://github.com/Jeddou10/Reonic_Copilot/pull/1
 - Fri 11 Dec 19:00 — Setup complete: docs, catalogs (photos, transcripts, checklist map), skills, contracts, backend skeleton. Catalog labels are AI-made; two spot-checked OK.

@@ -68,7 +68,7 @@ Status: **agreed starting point, not implemented yet.** Change it through `docs/
 | 3 | Slot assignment | VLM/LLM + code | `PhotoAnalysis[]`, checklist Image parts | slot -> files | Many-to-many; respects `maxAttachments`; each assignment has a reason |
 | 4 | Photo facts | VLM | photo + category | `Fact[]` | Category-specific prompts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate data, surroundings, obstacles |
 | 5 | Transcript facts | LLM | segments | `Fact[]`, speaker roles | Chunk by time windows with overlap; every fact cites segment indices; keep hedges ("I think") and corrections |
-| 6 | Fusion | code + LLM | all facts | fused facts, conflicts | Rules: later statement beats earlier from same speaker; photo beats rough statement but conflict is still shown |
+| 6 | Fusion (Fact Store) | code (+ optional text judge) | facts via `record_fact` | claims, open questions | `copilot.fusion`: write gate, verifier, resolver with precedence and compare methods; later statement beats earlier from the same speaker; photo beats a rough statement but `crossSourceDisagreement` keeps it visible. See `docs/FACT_STORE.md` |
 | 7 | Item answering | LLM | segment items + facts | `ItemAnswer[]` | One call per checklist segment, structured output generated from the item types; must allow `unknown` |
 | 8 | Grounding verifier | code | answers + sources | answers with final status | Rejects unverifiable quotes, invalid option ids, missing evidence; enforces signature and personal-data rules |
 | 9 | Assembly + flags | code (+ LLM wording) | answers | `FilledChecklist` | Applies `conditionalAction`; required-but-empty -> `missing`; flag rules from `backend/src/copilot/flags/rules` |
@@ -84,7 +84,7 @@ backend/src/copilot/
   checklist/         parse checklist, item index, conditions, required logic, output assembly
   photos/            quality metrics, classification, slot assignment, photo facts
   transcript/        speaker roles, fact extraction, speech-to-text for voice notes
-  fusion/            merge facts, detect conflicts
+  fusion/            Fact Store: write gate, normalizer, verifier, resolver, item drafts (skill fact-store)
   grounding/         verify evidence, apply status rules
   flags/             domain flag rules and follow-up question generation
   refine/            user corrections, dependency graph, incremental recompute
