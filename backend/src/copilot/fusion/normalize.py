@@ -438,3 +438,77 @@ def _iso(y: int, mo: int, d: int) -> str | None:
         return datetime.date(y, mo, d).isoformat()  # rejects 31.02.
     except ValueError:
         return None
+
+
+# ------------------------------------------------------------------------------------------------------ bands
+# Checklist options for numbers are ranges written as text ("< 5 kWp", "20-50 m", "Detached (> 50 m)"). They are read
+# from the checklist at runtime, so another checklist with other ranges works without code changes.
+
+_NUM = r"(\d+(?:[.,]\d+)?)"
+_BAND_PATTERNS = [
+    (re.compile(rf"^\D*?{_NUM}\s*(?:-|to|bis)\s*{_NUM}"), "range"),
+    (re.compile(rf"(?:<|≤|<=|less than|under|below|up to|bis)\s*{_NUM}"), "below"),
+    (re.compile(rf"(?:>|≥|>=|more than|over|above|at least|ab)\s*{_NUM}"), "above"),
+]
+
+
+def _num(s: str) -> float:
+    return float(s.replace(",", "."))
+
+
+def parse_band(text: str) -> tuple[float | None, float | None] | None:
+    """Range of a number option: '< 5 kWp' -> (None, 5), '5-7 kWp' -> (5, 7), 'Detached (> 50 m)' -> (50, None).
+    None when the text is not a range (e.g. 'As much as possible')."""
+    t = norm_text(str(text)).replace("–", "-")
+    for pattern, kind in _BAND_PATTERNS:
+        m = pattern.search(t)
+        if not m:
+            continue
+        if kind == "range":
+            lo, hi = sorted((_num(m.group(1)), _num(m.group(2))))
+            return lo, hi
+        return (None, _num(m.group(1))) if kind == "below" else (_num(m.group(1)), None)
+    return None
+
+
+def band_key(lo: float | None, hi: float | None) -> str:
+    """Canonical key of a range: '<5', '5-7', '>50'. Used as value-map key for number topics."""
+    def f(v: float) -> str:
+        return str(clean_number(v))
+    if lo is None and hi is not None:
+        return f"<{f(hi)}"
+    if hi is None and lo is not None:
+        return f">{f(lo)}"
+    return f"{f(lo)}-{f(hi)}"
+
+
+def band_of_key(key: str) -> tuple[float | None, float | None] | None:
+    """Inverse of band_key ('<5' -> (None, 5)); None for keys that are not ranges."""
+    k = str(key).replace(" ", "")
+    try:
+        if k.startswith("<"):
+            return None, float(k[1:])
+        if k.startswith(">"):
+            return float(k[1:]), None
+        if "-" in k[1:]:
+            i = k.index("-", 1)
+            return float(k[:i]), float(k[i + 1:])
+    except ValueError:
+        return None
+    return None
+
+
+def pick_band(value: float, keys: list[str]) -> str | None:
+    """The range key that holds the value. Closed ranges win over open-ended ones, and a shared edge goes to the
+    range that starts there: 10 between '5-10' and '10-20' -> '10-20'; 15 with '10-15' as the top range -> '10-15';
+    exactly 50 with '20-50' and '> 50' -> '20-50' ('> 50' means more than 50)."""
+    bands = [(k, b) for k in keys if (b := band_of_key(k)) is not None]
+    closed = [(k, lo, hi) for k, (lo, hi) in bands if lo is not None and hi is not None]
+    open_ = [(k, lo, hi) for k, (lo, hi) in bands if lo is None or hi is None]
+    passes = (
+        [k for k, lo, hi in closed if lo <= value < hi],
+        [k for k, lo, hi in closed if value == hi],
+        [k for k, lo, hi in open_ if (lo is None and value < hi) or (hi is None and value > lo)],
+        [k for k, lo, hi in open_ if value == (hi if lo is None else lo)],
+    )
+    return next((found[0] for found in passes if found), None)

@@ -18,7 +18,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | Id | Task | Status |
 |---|---|---|
 | B1 | Quality metrics in code: blur (Laplacian variance), brightness, glare; calibrate thresholds on the catalog's bad photos | todo |
-| B2 | Classification prompt: category, description, readable values, quality judgement; compare against `data/catalog/photos.json` | todo |
+| B2 | Classification prompt: category (only from `contracts/photo_categories.json`), description, readable values, quality judgement; compare against `data/catalog/photos.json` | todo |
 | B3 | Slot assignment from checklist Image parts (titles and descriptions read at runtime), many-to-many, with reasons | todo |
 | B4 | Category-specific photo facts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate, surroundings, obstacles | todo |
 
@@ -31,7 +31,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | C0 | Fact Store core per `docs/FACT_STORE.md`: Pydantic models from `contracts/fact_store.schema.json`, `record_fact` gate, normalizer (numbers in words, spelled ids), snapshot to `out/runs/` | done (`copilot.fusion`, branch `feat/C0-fact-store`) |
 | C3 | Resolver: correction chains, compare methods, precedence, claim statuses, open questions (`docs/FACT_STORE.md` sections 5 and 6), unit tests from section 9 | done (code part); open: an LLM `text_judge` via `copilot.llm` for `text` topics |
 | C3b | Item-topic map for the example checklist (`scripts/build_item_topic_map.py`, `data/catalog/item_topic_map.json`) and `draft_for_item` for C4 | done |
-| C4 | Item answering per checklist segment with structured outputs generated from item types; explicit unknown | todo |
+| C4 | Item answering: choice items from `draft_for_item` in code; one LLM call per segment only for Freetext wording and items without topics, structured outputs from item types; explicit unknown | todo |
 | C5 | Flag rules and follow-up questions (see `docs/DOMAIN.md` flag table) | todo |
 | C6 | Voice note: speech-to-text into the transcript format (stretch) | todo |
 
