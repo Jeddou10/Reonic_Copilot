@@ -639,7 +639,8 @@
                 "file": ".claude/skills/code-chart/SKILL.md"
               },
               "updated": "2026-12-11",
-              "task": "D6"
+              "task": "D6",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/5"
             }
           ]
         },
@@ -743,7 +744,8 @@
                   "docs/project_map/map.json"
                 ]
               },
-              "updated": "2026-12-11"
+              "updated": "2026-12-11",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/5"
             },
             {
               "id": "wf.hook",
@@ -757,7 +759,8 @@
                 "grep": "build_project_map",
                 "path": ".claude/settings.json"
               },
-              "updated": "2026-12-11"
+              "updated": "2026-12-11",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/5"
             },
             {
               "id": "wf.langfuse",
