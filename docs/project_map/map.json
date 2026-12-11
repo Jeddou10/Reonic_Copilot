@@ -1762,41 +1762,111 @@
             {
               "id": "llm.module",
               "title": "LLM wrapper implemented (not a stub)",
-              "status": "todo",
+              "status": "partial",
               "task": "A1",
               "detect": {
-                "module": "backend/src/copilot/llm"
-              }
+                "grep": "def vision_json",
+                "path": "backend/src/copilot/llm/client.py"
+              },
+              "detail": "Minimal slice for photo triage: vision_json only. Text and speech-to-text calls not built yet.",
+              "files": [
+                "backend/src/copilot/llm/client.py"
+              ],
+              "tests": [
+                "backend/tests/test_llm.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "llm.structured",
               "title": "Structured outputs with Pydantic",
-              "status": "todo",
-              "task": "A1"
+              "status": "done",
+              "task": "A1",
+              "detail": "responses.parse with a Pydantic text_format; no parseable output raises.",
+              "files": [
+                "backend/src/copilot/llm/client.py"
+              ],
+              "detect": {
+                "grep": "text_format",
+                "path": "backend/src/copilot/llm/client.py"
+              },
+              "tests": [
+                "backend/tests/test_llm.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "llm.cache",
               "title": "Disk cache keyed by request hash",
-              "status": "todo",
-              "task": "A1"
+              "status": "done",
+              "task": "A1",
+              "detail": "Key = model, prompt name/version/text, original image sha256, downscale params, schema, temperature.",
+              "files": [
+                "backend/src/copilot/llm/cache.py"
+              ],
+              "detect": {
+                "grep": "def request_key",
+                "path": "backend/src/copilot/llm/cache.py"
+              },
+              "tests": [
+                "backend/tests/test_llm.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "llm.cost",
               "title": "Token and cost log",
-              "status": "todo",
-              "task": "A1"
+              "status": "done",
+              "task": "A1",
+              "detail": "One JSON line per call in .cache/llm/cost_log.jsonl: stage, model, prompt, tokens, USD, latency, cache hit.",
+              "files": [
+                "backend/src/copilot/llm/cost.py"
+              ],
+              "detect": {
+                "grep": "class CostLog",
+                "path": "backend/src/copilot/llm/cost.py"
+              },
+              "tests": [
+                "backend/tests/test_llm.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "llm.budget",
               "title": "Budget guard (COPILOT_BUDGET_USD)",
-              "status": "todo",
-              "task": "A1"
+              "status": "done",
+              "task": "A1",
+              "detail": "Refuses uncached calls past min(COPILOT_BUDGET_USD, COPILOT_MACHINE_BUDGET_USD); refuses when prices are unset (fail closed). Local spend only.",
+              "files": [
+                "backend/src/copilot/llm/cost.py",
+                "backend/src/copilot/llm/client.py"
+              ],
+              "detect": {
+                "grep": "def check_budget",
+                "path": "backend/src/copilot/llm/cost.py"
+              },
+              "tests": [
+                "backend/tests/test_llm.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "llm.downscale",
               "title": "Images downscaled before sending",
-              "status": "todo",
-              "task": "A1"
+              "status": "done",
+              "task": "A1",
+              "detail": "Long side 1024 px, JPEG q85, EXIF rotation respected, never upscales.",
+              "files": [
+                "backend/src/copilot/llm/images.py"
+              ],
+              "detect": {
+                "grep": "def downscale_jpeg",
+                "path": "backend/src/copilot/llm/images.py"
+              },
+              "tests": [
+                "backend/tests/test_llm.py"
+              ],
+              "updated": "2026-12-11"
             },
             {
               "id": "llm.models",
