@@ -322,6 +322,23 @@
               "updated": "2026-12-11"
             },
             {
+              "id": "contracts.alternatives",
+              "title": "Conflict items carry the other side in `alternatives`, with its evidence",
+              "status": "done",
+              "task": "C3",
+              "detail": "New optional field in the FilledChecklist: the stronger side is preselected, the other side stays visible for the planner.",
+              "files": [
+                "contracts/filled_checklist.schema.json",
+                "docs/OUTPUT_CONTRACT.md"
+              ],
+              "detect": {
+                "grep": "\"alternatives\"",
+                "path": "contracts/filled_checklist.schema.json"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
+              "updated": "2026-12-11"
+            },
+            {
               "id": "contracts.expected",
               "title": "Expected answers schema (test cases)",
               "status": "done",
@@ -1228,7 +1245,11 @@
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-11",
+              "detail": "A same-speaker correction applies only when the later statement is at least as strong, so a guess no longer erases a measurement (PR #7).",
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ]
             },
             {
               "id": "fs.precedence",
@@ -1259,7 +1280,11 @@
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-11",
+              "detail": "Sources that name values with no overlap (heater under the sink vs a tank photo) keep the union as the suggestion, are flagged and the consultant is asked to confirm (PR #7).",
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ]
             },
             {
               "id": "fs.disputes",
@@ -1274,7 +1299,12 @@
               "detect": {
                 "grep": "def alternatives_for",
                 "path": "backend/src/copilot/fusion/items.py"
-              }
+              },
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ],
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
+              "updated": "2026-12-11"
             },
             {
               "id": "fs.voice",
@@ -1289,7 +1319,12 @@
               "detect": {
                 "grep": "def add_voice_note",
                 "path": "backend/src/copilot/fusion/context.py"
-              }
+              },
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ],
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
+              "updated": "2026-12-11"
             },
             {
               "id": "fs.ocr",
@@ -1466,6 +1501,13 @@
               "title": "Freetext wording from claims, citing their evidence",
               "status": "todo",
               "task": "C4"
+            },
+            {
+              "id": "ans.alternatives",
+              "title": "Conflict alternatives: draft factIds turned into contract evidence and partIds",
+              "status": "todo",
+              "task": "C4",
+              "detail": "draft_for_item gives {topic, entity, source, factIds, value}; the FilledChecklist needs {source, value, partIds, evidence} (docs/OUTPUT_CONTRACT.md, Alternatives). Found by /fast_check on PR #8."
             },
             {
               "id": "ans.schema",
@@ -1726,6 +1768,25 @@
                 "path": "backend/src/copilot/fusion/store.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
+              "updated": "2026-12-11"
+            },
+            {
+              "id": "rf.latest",
+              "title": "Latest planner edit wins; earlier edits become history; an edit replaces a multi-valued set",
+              "status": "done",
+              "task": "C3",
+              "detail": "Store side of the refine loop (resolve.py). The refine module that takes edits from the UI is still a stub.",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_gaps.py"
+              ],
+              "detect": {
+                "grep": "def _latest_user_edit",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
               "updated": "2026-12-11"
             },
             {
