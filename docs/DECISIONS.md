@@ -4,7 +4,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 
 ## 2026-12-12 — First test visit: composed from transcript 3, PV block not scored (D4)
 
-- **`c-001-hoffmann-heatpump`** pairs transcript 3 (heat pump visit, Hoffmann) with 12 catalog photos chosen by their labels to fit that house (oil boiler, basement spot, solar thermal roof, wall penetrations, outdoor spot near the boundary, Ferraris meter, service connection box), plus deliberate traps: the photos show 2 collectors while the homeowner says 3, no nameplate photo, one unusable photo.
+- **`c-001-hoffmann-heatpump`** pairs transcript 3 (heat pump visit, Hoffmann) with 12 catalog photos chosen by their labels to fit that house (oil boiler, basement spot, solar thermal roof, wall penetrations, outdoor spot near the boundary, Ferraris meter, service connection box), plus deliberate traps: the photos show 2 collectors while the homeowner says 3, no readable nameplate (the strong check finds it on the boiler photos, too small to read: `needs_human` with a retake; the key first said `missing`), one unusable photo.
 - **PV-block items are not scored**: the customer postpones PV ("maybe next year, maybe not at all"), so whether those items are in scope is a planner's call. Only items we are certain about are listed (25), as the build-test-case skill says.
 - **The under-sink water heater counts as a current-heating photo** (the catalog lists it there); the outside wall-penetration photo in the outdoor-location slot is left as a precision miss (secondary match).
 - Rejected: a visit with all 48 photos (several houses: conflicts that a real visit would not have).

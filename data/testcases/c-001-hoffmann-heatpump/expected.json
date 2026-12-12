@@ -13,16 +13,15 @@
       "why": "Solar thermal photos: both photos show the flat collectors with copper pipes"
     },
     "1c1070c9-1532-4fcd-bc3c-a12f0ea383b0": {
-      "status": "missing",
+      "status": "needs_human",
       "slots": {
         "a154952f-5a94-4b6b-b528-904b8e5683f7": [
           "Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg",
           "Gemini_Generated_Image_b30evsb30evsb30e.jpeg",
           "Gemini_Generated_Image_vytndzvytndzvytn.jpeg"
-        ],
-        "02baa8c8-cfca-40e3-a872-f7e2c1b1221e": []
+        ]
       },
-      "why": "Current heating: the old floor-standing boiler is shown (2lwd9u, also visible in b30evs), but the required nameplate photo is missing (announced at #75, not in the set); the under-sink water heater vytndz belongs here too (the catalog lists it for Current heating)"
+      "why": "Current heating: the old floor-standing boiler is shown (2lwd9u, also in b30evs; the under-sink water heater vytndz belongs here too, the catalog lists it for Current heating). The required nameplate is on the boiler photos but its text is too small to read (catalog: no legible nameplate in any image), so the nameplate part needs a retake: needs_human, never filled"
     },
     "7715652d-e2de-475b-9653-781ce74620f3": {
       "status": "filled",
