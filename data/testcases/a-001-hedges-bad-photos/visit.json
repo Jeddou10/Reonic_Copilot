@@ -1,0 +1,18 @@
+{
+  "visitId": "a-001-hedges-bad-photos",
+  "kind": "adversarial",
+  "heldOut": true,
+  "description": "Flag-never-invent test. A fictional heat pump visit (maybe PV) in an old timber-frame semi-detached house, written by us (91 segments, 3 speakers: consultant, homeowner, a neighbour who drops in), with 6 deliberately bad catalog photos only: unusable street photo (finger, blur, flare), blurred-thirds street view of a timber-frame house, gas boiler with a blurred label, hallway meter cabinet behind coats with the lower part locked, meter display washed out by glare, closed service connection box in a dark cellar (water meter next to it). The homeowner hedges almost everything ('no idea', 'I think', 'or'); numbers that sound like answers belong to someone else (brother's 10 kWp barn, neighbour's heat pump 4 m from the fence, neighbour's 40 degree roof and 80 cm cellar door, aunt's birthday on a phone call, customer number read instead of the meter number, main fuse 'thirty-five' maybe from another flat); the date of birth, meter number, power of attorney and §14a module are asked but never given; 'detached' is corrected to 'semi-detached'; 'no panels' is followed by a balcony panel that may or may not still be there. Only two items are answerable from talk (meter location, property type) and one photo slot (open meter cabinet). HELD OUT: do not tune prompts on it.",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/testcases/a-001-hedges-bad-photos/transcript.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_fyapcnfyapcnfyap.jpeg",
+    "data/raw/images/Gemini_Generated_Image_qonin4qonin4qoni.jpeg",
+    "data/raw/images/Gemini_Generated_Image_y6e1xey6e1xey6e1.jpeg",
+    "data/raw/images/Gemini_Generated_Image_rmd9u5rmd9u5rmd9.jpeg",
+    "data/raw/images/Gemini_Generated_Image_dojgfxdojgfxdojg.jpeg",
+    "data/raw/images/Gemini_Generated_Image_z587n9z587n9z587.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "Transcript written by hand for this test (fictional people, no real names, addresses or numbers). Photos: provided catalog images picked from the 'deliberately bad' list in docs/data/PHOTO_CATALOG.md; checked by eye: rmd9u5 shows the open upper part with one electronic meter and a locked lower compartment, dojgfx a meter whose display is a white glare spot and whose labels are blurred, z587n9 a closed grey box in a dark cellar with a water meter on the right, y6e1xe a wall-hung boiler in a kitchen cabinet with the label blurred, qonin4 a timber-frame house with blurred side thirds."
+}
