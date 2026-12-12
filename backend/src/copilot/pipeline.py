@@ -9,6 +9,7 @@ flags, flag rules from the Fact Store and follow-ups, copilot.flags.rules; then 
 checklist's conditions, sets Signature items to needs_human, asks for required items still missing and counts the
 required tasks per segment). Stages 5-7 are not built yet; the run says so in `run.json` instead of inventing answers,
 and the FilledChecklist only holds the items this run really answered (plus the Signature items, always needs_human).
+Stage 10 (planner edits, added photos) is copilot.refine: it reruns `answer_and_check` and only the stages that changed.
 
 Use:
     from copilot.pipeline import VisitInput, run_visit
@@ -109,6 +110,12 @@ class PipelineResult:
     store: FactStore
     run_dir: Path | None
     inspect: inspector.InspectReport | None = None
+    visit: VisitInput | None = None
+    items: list[dict] = field(default_factory=list)
+    """The flattened checklist items (copilot.fusion.mapping.flatten_checklist)."""
+    item_map: Any = None
+    user_answers: dict[str, dict] = field(default_factory=dict)
+    """Item id -> the planner's answer (stage 10, copilot.refine); it replaces the computed one on every rerun."""
 
 
 class _Timer:
@@ -124,6 +131,105 @@ class _Timer:
 
 # ------------------------------------------------------------------------------------------------ run
 
+def make_llm(mode: Mode, max_usd: float | None) -> Any:
+    """The LLM client from .env, with the machine budget lowered to what is already spent + `max_usd` when given."""
+    if mode == "offline":
+        return None
+    from copilot.llm import LLM, CostLog
+
+    cfg = settings
+    if max_usd is not None:
+        spent = CostLog(cfg.copilot_cache_dir / "cost_log.jsonl").total_usd()
+        cfg = cfg.model_copy(update={"copilot_machine_budget_usd": min(cfg.copilot_machine_budget_usd,
+                                                                       spent + max_usd)})
+    return LLM(cfg)
+
+
+@dataclass
+class Checked:
+    answers: list[dict]
+    flags: list[dict]
+    followups: list[dict]
+    grounding: GroundingReport
+    assembly: checklist_engine.Assembly
+    slots: list[slotmod.SlotResult]
+    """The slot results with the planner's photos applied (the input list itself is not changed)."""
+
+
+def apply_planner_photos(slot_results: list[slotmod.SlotResult],
+                         user_answers: dict[str, dict]) -> list[slotmod.SlotResult]:
+    """A copy of the slot results where every photo slot the planner set (a filled Image user answer names it in
+    `value.slots`) holds exactly the planner's files, confirmed. Slots the planner did not touch keep the pipeline's
+    photos, so status, flags and follow-ups stay per slot."""
+    import copy
+
+    planner = {iid: a["value"]["slots"] for iid, a in user_answers.items()
+               if a.get("type") == "Image" and a.get("status") == "filled" and (a.get("value") or {}).get("slots")}
+    if not planner:
+        return slot_results
+    out = copy.deepcopy(slot_results)
+    for r in out:
+        files = planner.get(r.slot.item_id, {}).get(r.slot.part_id)
+        if files is None:
+            continue
+        r.placements = [slotmod.Placement(f, "set by the planner", primary=True, usable="good",
+                                          confirmed_by="strong_check") for f in files]
+        r.unusable, r.doubts = [], []
+        r.notes = ["Set by the planner."] if files else ["Emptied by the planner."]
+        slotmod._set_status(r)
+    return out
+
+
+def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store: FactStore,
+                     analyses: list[PhotoAnalysis], slot_results: list[slotmod.SlotResult], timer: _Timer,
+                     user_answers: dict[str, dict] | None = None) -> Checked:
+    """Stages 8-9 on what the earlier stages produced: Image answers, photo flags, flag rules, the planner's answers
+    (they replace computed ones; photo flags and follow-ups about an item the planner answered are dropped),
+    grounding, assembly. Code only, no model calls: Refine (stage 10) reruns it after every edit."""
+    user_answers = user_answers or {}
+    slot_results = apply_planner_photos(slot_results, user_answers)
+    answers = slotmod.image_answers(slot_results, items)
+    flags, followups = slotmod.flags_and_followups(slot_results)
+    flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
+    flags += triage.photo_flags(analyses, flagged)
+    # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo facts today)
+    rule_flags, rule_followups = timer.stage("flag_rules", lambda: flag_rules.run(store, item_map, slotmod.items_by_file(slot_results)))
+    timer.stages[-1].update({"flags": len(rule_flags), "followUps": len(rule_followups)})
+    if user_answers:
+        # Image answers the planner filled are recomputed from the slots above (per-slot flags stay right) and carry
+        # the planner's evidence and history; every other planner answer replaces the computed one
+        photo_set = {iid for iid, a in user_answers.items() if a.get("type") == "Image" and a.get("status") == "filled"}
+        replaced = set(user_answers) - photo_set
+        def settled(entry: dict) -> bool:
+            ids = entry.get("itemIds") or []
+            return bool(ids) and all(i in replaced for i in ids)
+        flags = [f for f in flags if not settled(f)]  # photo flags only: rule flags come from the (corrected) store
+        followups = [q for q in followups + rule_followups if not settled(q)]
+        merged = []
+        for a in answers:
+            u = user_answers.get(a["itemId"])
+            if a["itemId"] in replaced:
+                continue
+            if u is not None:
+                files = {e.get("file") for e in u["evidence"] if e.get("type") == "photo"}
+                a = {**a, "evidence": u["evidence"] + [e for e in a.get("evidence", []) if e.get("file") not in files],
+                     "confidence": 1.0 if a["status"] == "filled" else a.get("confidence"),
+                     "note": " ".join(n for n in (u.get("note"), a.get("note")) if n), "history": u.get("history", [])}
+            merged.append(a)
+        answers = merged + [user_answers[i] for i in replaced]
+    else:
+        followups += rule_followups
+    flags += rule_flags
+    # 8 grounding: every answer and flag is checked against this visit's sources before anyone sees it
+    answers, flags, grounding = timer.stage("grounding", lambda: ground(answers, items, store.context, flags))
+    timer.stages[-1].update(grounding.summary())
+    # 9 assembly: conditions (hidden items -> not_applicable), Signature items, follow-ups for required items still
+    # missing, required-task progress per segment
+    assembly = timer.stage("assembly", lambda: checklist_engine.assemble(visit.checklist, answers, flags, followups))
+    timer.stages[-1].update(assembly.summary())
+    return Checked(answers, assembly.flags, assembly.followups, grounding, assembly, slot_results)
+
+
 def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool = True, inspect: bool = True,
               llm: Any = None, max_usd: float | None = None, out_root: Path | None = OUT_RUNS,
               workers: int = 4) -> PipelineResult:
@@ -136,14 +242,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     timer = _Timer()
 
     if mode != "offline" and llm is None:
-        from copilot.llm import LLM, CostLog
-
-        cfg = settings
-        if max_usd is not None:
-            spent = CostLog(cfg.copilot_cache_dir / "cost_log.jsonl").total_usd()
-            cfg = cfg.model_copy(update={"copilot_machine_budget_usd": min(cfg.copilot_machine_budget_usd,
-                                                                           spent + max_usd)})
-        llm = LLM(cfg)
+        llm = make_llm(mode, max_usd)
     log_before = len(llm.costs.records()) if llm is not None and hasattr(llm, "costs") else 0
 
     # 1 ingest: the item-topic map (and its product scopes) is built for this checklist, never read from the example
@@ -197,24 +296,8 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     for name, why in NOT_IMPLEMENTED:  # transcript facts, item answering
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 
-    # 8 grounding: every answer and flag is checked against this visit's sources before anyone sees it
-    answers = slotmod.image_answers(slot_results, items)
-    flags, followups = slotmod.flags_and_followups(slot_results)
-    flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
-    flags += triage.photo_flags(analyses, flagged)
-    # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo facts today)
-    rule_flags, rule_followups = timer.stage("flag_rules", lambda: flag_rules.run(store, item_map, slotmod.items_by_file(slot_results)))
-    timer.stages[-1].update({"flags": len(rule_flags), "followUps": len(rule_followups)})
-    flags += rule_flags
-    followups += rule_followups
-    answers, flags, grounding = timer.stage("grounding", lambda: ground(answers, items, store.context, flags))
-    timer.stages[-1].update(grounding.summary())
-
-    # 9 assembly: conditions (hidden items -> not_applicable), Signature items, follow-ups for required items still
-    # missing, required-task progress per segment
-    assembly = timer.stage("assembly", lambda: checklist_engine.assemble(visit.checklist, answers, flags, followups))
-    timer.stages[-1].update(assembly.summary())
-    flags, followups = assembly.flags, assembly.followups
+    checked = answer_and_check(visit, items, item_map, store, analyses, slot_results, timer)
+    assembly, grounding, flags, followups = checked.assembly, checked.grounding, checked.flags, checked.followups
     by_file = slotmod.slots_by_file(slot_results)
     calls = llm.costs.records()[log_before:] if llm is not None and hasattr(llm, "costs") else []
     filled = {
@@ -231,11 +314,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         "warnings": slot_warnings + [f"item-topic map: {p}" for p in map_report.problems],
         "itemTopicMap": map_report.lines()[0],
         "answeredItems": len(assembly.items), "checklistItems": sum(i["type"] not in ("Title", "Description") for i in items),
-        "photos": {"total": len(analyses), "good": _count(analyses, "good"), "degraded": _count(analyses, "degraded"),
-                   "unusable": _count(analyses, "unusable"),
-                   "escalated": sum(bool(a.triaged_by.escalations) for a in analyses),
-                   "needsHuman": [a.file for a in analyses if a.triaged_by.needs_human],
-                   "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]},
+        "photos": photo_counts(analyses),
         "photoFacts": report.summary() if report else None,
         "grounding": grounding.summary(),
         "checklist": {**assembly.summary(), "segmentProgress": assembly.progress,
@@ -246,11 +325,20 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     }
     if run_dir is not None:
         _save(run_dir, filled, run, slot_results, store, report, grounding)
-    return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report)
+    return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report, visit=visit, items=items,
+                          item_map=item_map)
 
 
 def _count(analyses: list[PhotoAnalysis], usable: str) -> int:
     return sum(a.quality.usable == usable for a in analyses)
+
+
+def photo_counts(analyses: list[PhotoAnalysis]) -> dict[str, Any]:
+    return {"total": len(analyses), "good": _count(analyses, "good"), "degraded": _count(analyses, "degraded"),
+            "unusable": _count(analyses, "unusable"),
+            "escalated": sum(bool(a.triaged_by.escalations) for a in analyses),
+            "needsHuman": [a.file for a in analyses if a.triaged_by.needs_human],
+            "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]}
 
 
 def contract_errors(filled: dict) -> list[str]:
