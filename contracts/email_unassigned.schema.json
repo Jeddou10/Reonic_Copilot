@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Unassigned emails",
+  "description": "GET /api/input/email/unassigned: emails that matched no visit, newest first (D9).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["enabled", "emails"],
+  "properties": {
+    "enabled": { "type": "boolean", "description": "A mailbox is configured (EMAIL_IMAP_USER and EMAIL_IMAP_PASSWORD)." },
+    "emails": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "sender", "subject", "received_at", "reason", "parts"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "Use in POST /api/input/email/{id}/assign." },
+          "sender": { "type": "string" },
+          "subject": { "type": "string" },
+          "received_at": { "type": "string", "description": "The email's Date header (ISO 8601), else when the server stored it." },
+          "reason": { "type": ["string", "null"], "description": "Why the email matched no visit." },
+          "parts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type", "text", "filename"],
+              "properties": {
+                "type": { "enum": ["text", "image", "voice"] },
+                "text": { "type": ["string", "null"] },
+                "filename": { "type": ["string", "null"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

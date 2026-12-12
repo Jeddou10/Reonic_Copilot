@@ -60,6 +60,8 @@ test('the website forwards private uploads and the public listener exposes only 
   assert.equal((await fetch(origins.website + webhook)).status, 404);
   assert.equal((await fetch(origins.webhook + submissionPath)).status, 404);
   assert.equal((await fetch(`${origins.webhook}/api/visits`)).status, 404);
+  // Email intake routes are for the local website only, never through the public webhook tunnel.
+  assert.equal((await fetch(`${origins.webhook}/api/input/email/unassigned`)).status, 404);
   const verifyPath = `${webhook}?hub.mode=subscribe&hub.challenge=123`;
   assert.equal((await fetch(origins.webhook + verifyPath)).status, 200);
   assert.equal(seen.at(-1).path, verifyPath);

@@ -62,6 +62,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from copilot.api import notes, photo_check
+from copilot.api.email_intake import EmailIntake, model_matcher
 from copilot.api.input_routes import SubmissionProcessor, input_router
 from copilot.api.schemas import EditIn, NoteSpendIn, NoteStatus, RunIn
 from copilot.api.state import Busy, DuplicateNote, HasTranscript, NameTaken, NoResult, RefineFn, RunFn, Visits, stamp
@@ -207,7 +208,9 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         # Load the pipeline while the server already listens: on a cold venv the import takes ~20 s, and the
         # first /api/health (which imports it) would time out in the page and leave it in simulated mode.
         threading.Thread(target=importlib.import_module, args=("copilot.pipeline",), daemon=True).start()
+        email_intake.start()
         yield
+        email_intake.stop()
         visits.close()
 
     app = FastAPI(title="Reonic Site Visit Copilot API", lifespan=lifespan,
@@ -217,6 +220,10 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     process_submission = SubmissionProcessor(submissions, settings, offline=mode == "offline")
     app.include_router(input_router(submissions, settings, process_submission))
     app.include_router(whatsapp_router(settings, submissions, process_submission))
+    # Emails: read in the background, matched to a visit, analysed like website and WhatsApp submissions.
+    email_intake = EmailIntake(settings, submissions, process_submission,
+                               None if mode == "offline" else model_matcher(process_submission))
+    app.state.email_intake = email_intake
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request, exc: RequestValidationError) -> JSONResponse:

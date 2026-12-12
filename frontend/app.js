@@ -2305,7 +2305,7 @@ function connectLive() {
 // visits the files are read by fake-extract.js, a stand-in that only pretends to understand them,
 // and arrive through run-adapter.js like a pipeline run would, labelled "Simulated".
 // The standalone demo still simulates checklist updates when FastAPI is unavailable.
-const siteInputs = createSiteInputs(visit?.id);
+const siteInputs = createSiteInputs(visit?.id, visit && { name: visit.name ?? '', address: visit.address ?? '' });
 const uploadDialog = document.querySelector('#upload-dialog');
 const uploadForm = uploadDialog.querySelector('form');
 const uploadInput = uploadDialog.querySelector('#upload-input');

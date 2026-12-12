@@ -88,6 +88,20 @@ class Settings(BaseSettings):
     whatsapp_verify_token: str = Field(default="", repr=False)
     whatsapp_app_secret: str = Field(default="", repr=False)
     whatsapp_api_version: str = ""
+    # Email intake: the server reads this mailbox over IMAP (for Gmail, an app password) and files each new
+    # email under the visit it names. Empty user or password switches it off.
+    email_imap_host: str = "imap.gmail.com"
+    email_imap_user: str = ""
+    email_imap_password: str = Field(default="", repr=False)
+    email_imap_folder: str = "INBOX"
+    email_poll_seconds: int = Field(default=30, ge=10)
+    # Only emails received on or after this day (YYYY-MM-DD) are read; empty means the day the server starts.
+    email_since: str = ""
+    # Off (default): an email that names no visit is ignored, not stored, never sent to a model, so a normal
+    # inbox can be read. On: such emails go to the text model, then wait under "Unassigned emails".
+    email_review_unmatched: bool = False
+    # Only emails whose subject contains this text (any case) are read, e.g. "Reonic inquiry". Empty = all.
+    email_subject_filter: str = ""
     public_base_url: str = ""
 
     @property

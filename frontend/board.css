@@ -201,3 +201,19 @@
   .processing-dot, .visit-card.is-new, .new-visit-dialog[open], .confirm-dialog[open], .card-menu, .card-menu-backdrop { animation: none !important; }
   .board-toast, .column, .visit-card, .card-more { transition: none; }
 }
+
+/* Unassigned emails (email intake) */
+.email-inbox { margin-bottom: 24px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.email-inbox h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 17px; }
+.email-inbox-intro, .email-inbox-empty, .email-inbox-status { margin: 0 0 10px; color: var(--ink-2); font-size: 13.5px; }
+.email-inbox-status:empty { display: none; }
+.email-inbox ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.email-row { padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.email-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.email-from, .email-time { color: var(--ink-2); font-size: 13px; }
+.email-parts { margin: 6px 0; padding-left: 18px; font-size: 13.5px; }
+.email-parts li { overflow-wrap: anywhere; }
+.email-reason { margin: 0 0 8px; color: var(--ink-2); font-size: 12.5px; }
+.email-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.email-visit { min-width: 240px; height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); font: inherit; font-size: 14px; color: var(--ink); }
+.email-assign { min-height: 36px; padding: 0 18px; font-size: 14px; }

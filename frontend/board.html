@@ -50,6 +50,14 @@
           <article class="kpi"><h2>Avg. time from visit to checklist</h2><p class="kpi-value" data-kpi="avgMinutes">–</p><p class="kpi-note" data-kpi-note="avgMinutes"></p></article>
         </section>
 
+        <section class="email-inbox" id="email-inbox" aria-labelledby="email-inbox-title" hidden>
+          <h2 id="email-inbox-title">Unassigned emails <span class="column-count email-inbox-count"></span></h2>
+          <p class="email-inbox-intro">Emails that name no visit clearly wait here. Pick the visit, and the email with its attachments moves to that visit's Site submissions.</p>
+          <p class="email-inbox-empty">No emails are waiting.</p>
+          <ol></ol>
+          <p class="email-inbox-status" role="status"></p>
+        </section>
+
         <nav class="stage-tabs" aria-label="Stages"></nav>
         <section class="board" id="board" tabindex="-1" aria-label="Visits by stage" aria-busy="true"></section>
         <p class="board-empty" hidden></p>

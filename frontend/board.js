@@ -14,6 +14,7 @@ import {
   ApiError, apiVisitRecord, checkJsonFile, createClient, freshApiId, hasFiles, newVisitProblems, photoSrcFor, problemList, slugId, visitForm,
 } from './api-client.js';
 import { fieldsFromRun } from './run-adapter.js';
+import { mountEmailInbox } from './email-inbox.js';
 
 const board = document.querySelector('#board');
 const empty = document.querySelector('.board-empty');
@@ -875,6 +876,8 @@ try {
   // "New visit" opened while the API was still starting: switch it to the API form (unless it is sending).
   if (dialog.open && !sending) setDialogMode();
   if (apiUp) await syncApiVisits();
+  // Email intake: register every visit for matching and list unassigned emails (hidden without a mailbox).
+  if (apiUp) void mountEmailInbox(document.querySelector('#email-inbox'), allVisits);
 } catch (error) {
   console.error(error);
   board.replaceChildren(element('p', 'load-error', 'The visits could not be loaded. Refresh the page to try again.'));
