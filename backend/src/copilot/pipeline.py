@@ -4,9 +4,11 @@ output under out/runs/<visit>/<timestamp>/.
 Implemented today: 1 ingest (checklist, transcript, photos, Fact Store with the item-topic map built for THIS
 checklist at runtime), 2 photo triage, 3 slot assignment, 4 photo facts (the inspector writes facts into the Fact
 Store; they reach fact_store.json and inspect.json, not yet the checklist items), 8 grounding (every answer and flag
-checked against this visit's sources, copilot.grounding) and a partial 9 assembly (Image items, photos, photo flags,
-flag rules from the Fact Store and follow-ups, copilot.flags.rules). Stages 5-7 are not built yet; the run says so in `run.json` instead of
-inventing answers, and the FilledChecklist only holds the items this run really answered.
+checked against this visit's sources, copilot.grounding) and 9 flag rules plus assembly (Image items, photos, photo
+flags, flag rules from the Fact Store and follow-ups, copilot.flags.rules; then copilot.checklist.engine applies the
+checklist's conditions, sets Signature items to needs_human, asks for required items still missing and counts the
+required tasks per segment). Stages 5-7 are not built yet; the run says so in `run.json` instead of inventing answers,
+and the FilledChecklist only holds the items this run really answered (plus the Signature items, always needs_human).
 
 Use:
     from copilot.pipeline import VisitInput, run_visit
@@ -30,6 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from copilot.checklist import engine as checklist_engine
 from copilot.config import REPO_ROOT, settings
 from copilot.flags import rules as flag_rules
 from copilot.fusion import FactStore, VisitContext
@@ -207,13 +210,17 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     answers, flags, grounding = timer.stage("grounding", lambda: ground(answers, items, store.context, flags))
     timer.stages[-1].update(grounding.summary())
 
-    # 9 assembly (partial)
+    # 9 assembly: conditions (hidden items -> not_applicable), Signature items, follow-ups for required items still
+    # missing, required-task progress per segment
+    assembly = timer.stage("assembly", lambda: checklist_engine.assemble(visit.checklist, answers, flags, followups))
+    timer.stages[-1].update(assembly.summary())
+    flags, followups = assembly.flags, assembly.followups
     by_file = slotmod.slots_by_file(slot_results)
     calls = llm.costs.records()[log_before:] if llm is not None and hasattr(llm, "costs") else []
     filled = {
         "visitId": visit.visit_id, "checklistType": visit.checklist.get("type", ""),
         "pipelineVersion": PIPELINE_VERSION, "generatedAt": started.isoformat().replace("+00:00", "Z"),
-        "items": {a["itemId"]: a for a in answers}, "flags": flags, "followUps": followups,
+        "items": assembly.items, "flags": flags, "followUps": followups,
         "photos": [{**a.summary(), "slots": by_file.get(a.file, [])} for a in analyses],
         "stats": {"costUsd": round(sum(c.get("usd", 0.0) for c in calls), 4),
                   "durationS": round((datetime.now(UTC) - started).total_seconds(), 1), "llmCalls": len(calls)},
@@ -223,7 +230,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         "mode": mode, "doubleCheck": check is not None, "maxUsd": max_usd, "stages": timer.stages,
         "warnings": slot_warnings + [f"item-topic map: {p}" for p in map_report.problems],
         "itemTopicMap": map_report.lines()[0],
-        "answeredItems": len(answers), "checklistItems": sum(i["type"] not in ("Title", "Description") for i in items),
+        "answeredItems": len(assembly.items), "checklistItems": sum(i["type"] not in ("Title", "Description") for i in items),
         "photos": {"total": len(analyses), "good": _count(analyses, "good"), "degraded": _count(analyses, "degraded"),
                    "unusable": _count(analyses, "unusable"),
                    "escalated": sum(bool(a.triaged_by.escalations) for a in analyses),
@@ -231,6 +238,8 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
                    "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]},
         "photoFacts": report.summary() if report else None,
         "grounding": grounding.summary(),
+        "checklist": {**assembly.summary(), "segmentProgress": assembly.progress,
+                      "hiddenItems": assembly.visibility.hidden, "undecidedItems": assembly.visibility.undecided},
         "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                 "newSpendUsd": filled["stats"]["costUsd"]},
         "contractErrors": contract_errors(filled),
