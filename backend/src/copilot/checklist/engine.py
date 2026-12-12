@@ -217,7 +217,7 @@ def assemble(checklist: dict, answers: list[dict], flags: list[dict], followups:
                     why = f" It is shown only if {vis.undecided[iid]}." if iid in vis.undecided else ""
                     items[iid] = {"itemId": iid, "type": item["type"], "status": "needs_human", "value": None,
                                   "confidence": None, "evidence": [], "history": [],
-                                  "note": "No source of this visit answered this item; please answer it." + why}
+                                  "note": "No stage of this run answered this item; please answer it." + why}
                     unanswered.append(iid)
     for a in answers:  # answers for items the checklist does not know are kept as they were (grounding removes them)
         items.setdefault(a["itemId"], a)

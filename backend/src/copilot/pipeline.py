@@ -151,11 +151,12 @@ class Checked:
     """The slot results with the planner's photos applied (the input list itself is not changed)."""
 
 
-def apply_planner_photos(slot_results: list[slotmod.SlotResult],
-                         user_answers: dict[str, dict]) -> list[slotmod.SlotResult]:
+def apply_planner_photos(slot_results: list[slotmod.SlotResult], user_answers: dict[str, dict],
+                         items: list[dict] | None = None) -> list[slotmod.SlotResult]:
     """A copy of the slot results where every photo slot the planner set (a filled Image user answer names it in
     `value.slots`) holds exactly the planner's files, confirmed. Slots the planner did not touch keep the pipeline's
-    photos, so status, flags and follow-ups stay per slot."""
+    photos, so status, flags and follow-ups stay per slot. A part with no slot (no category map entry, another
+    checklist's wording) gets one from `items` when the planner sets it, so the planner's photos are never lost."""
     import copy
 
     planner = {iid: a["value"]["slots"] for iid, a in user_answers.items()
@@ -163,6 +164,15 @@ def apply_planner_photos(slot_results: list[slotmod.SlotResult],
     if not planner:
         return slot_results
     out = copy.deepcopy(slot_results)
+    known = {(r.slot.item_id, r.slot.part_id) for r in out}
+    for item in items or []:
+        for part in item.get("parts") or [] if item["id"] in planner else []:
+            if (item["id"], part["id"]) not in known and part["id"] in planner[item["id"]]:
+                out.append(slotmod.SlotResult(slotmod.Slot(
+                    part_id=part["id"], item_id=item["id"], path=item.get("path", ""), item_title=item.get("title", ""),
+                    item_description="", part_title=part.get("title") or "", part_description="", categories=(),
+                    required=bool(part.get("required")), max_attachments=int(part.get("maxAttachments") or 10),
+                    verify=None, note=None)))
     for r in out:
         files = planner.get(r.slot.item_id, {}).get(r.slot.part_id)
         if files is None:
@@ -187,7 +197,7 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     # 7 slot re-check: a required photo slot for a system someone said the house does not have becomes
     # not_applicable (on a copy; the planner's photos below still win). Photos that saw nothing never do.
     rechecked = recheck_slots(slot_results, store)
-    slot_results = apply_planner_photos(rechecked.results, user_answers)
+    slot_results = apply_planner_photos(rechecked.results, user_answers, items)
     answers = slotmod.image_answers(slot_results, items)
     flags, followups = slotmod.flags_and_followups(slot_results)
     # 7 item answering: Radio, Checkbox and Freetext items from the Fact Store's claims, with evidence

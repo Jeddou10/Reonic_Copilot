@@ -164,3 +164,16 @@ def test_sources_analysed_from_the_stage_statuses():
     assert sources_analysed([{"stage": "photo_facts", "status": "done", "inspected": 0}]) == set(), "no photo was read"
     assert sources_analysed([{"stage": "photo_facts", "status": "skipped"},
                              {"stage": "transcript_facts", "status": "skipped"}]) == set()
+
+
+def test_planner_photos_fill_a_part_with_no_category_map_entry():
+    """Review of the every-item change: the planner's photo for an unmapped part was only in the evidence."""
+    from copilot.photos import slots as slotmod
+    from copilot.pipeline import apply_planner_photos
+    item = {"id": "img1", "type": "Image", "title": "Weird photos", "path": "0.0.0",
+            "parts": [{"id": "pA", "title": "Some unmapped wording", "required": True}]}
+    user = {"img1": {"itemId": "img1", "type": "Image", "status": "filled", "value": {"slots": {"pA": ["a.jpg"]}},
+                     "evidence": [{"type": "user", "author": "P"}], "history": []}}
+    (a,) = slotmod.image_answers(apply_planner_photos([], user, [item]), [item])
+    assert a["status"] == "filled" and a["value"] == {"slots": {"pA": ["a.jpg"]}}
+    assert apply_planner_photos([], {}, [item]) == []  # no planner photo: nothing is made up

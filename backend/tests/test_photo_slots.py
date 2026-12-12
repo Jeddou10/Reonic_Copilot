@@ -391,3 +391,19 @@ def test_a_2_8_0_slot_emptied_by_the_inspector_is_missing_with_no_value_and_no_f
     assert answers and all(not any(a["value"]["slots"].values()) for a in answers)
     assert not any(r.slot.required for r in results)  # example checklist: the 2.8.0 photo is optional
     assert S.flags_and_followups(results) == ([], [])
+
+
+def test_a_declined_item_with_an_optional_unsorted_part_stays_not_applicable():
+    """Review of the every-item change: all mapped parts not_applicable (customer declined) and one optional part
+    with no map entry: the item stays not_applicable, no "please pick the photo"."""
+    item = {"id": "hp", "type": "Image", "title": "Heat pump photos", "path": "0.0.0",
+            "parts": [{"id": "pA", "title": "Heat pump outdoor unit", "required": True},
+                      {"id": "pB", "title": "Optional odd wording", "required": False}]}
+    slot = S.Slot(part_id="pA", item_id="hp", path="", item_title="Heat pump photos", item_description="",
+                  part_title="Heat pump outdoor unit", part_description="", categories=("x",), required=True,
+                  max_attachments=3)
+    r = S.SlotResult(slot=slot, status="not_applicable", notes=["Suggested not applicable: declined."])
+    (a,) = S.image_answers([r], [item])
+    assert a["status"] == "not_applicable" and "pick the photo" not in (a["note"] or "")
+    item["parts"][1]["required"] = True  # a required part nobody sorted: a person decides
+    assert S.image_answers([r], [item])[0]["status"] == "needs_human"

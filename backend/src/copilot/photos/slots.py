@@ -454,8 +454,8 @@ def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> lis
                         or "No photo slot is known for this item; please pick the photo.", "history": []})
             continue
         required_missing = [r for r in rs if r.slot.required and r.status == "missing"]
-        if all(r.status == "not_applicable" for r in rs):
-            status: str = "needs_human" if unsorted else "not_applicable"
+        if all(r.status == "not_applicable" for r in rs):  # e.g. a declined product: an optional unsorted part follows
+            status: str = "needs_human" if any(p.get("required") for p in unsorted) else "not_applicable"
         elif required_missing or all(r.status in ("missing", "not_applicable") for r in rs):
             status = "missing"
         elif any(r.status == "needs_human" for r in rs):
@@ -475,7 +475,8 @@ def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> lis
             notes += [f"{r.slot.part_title}: {n}" for n in r.notes]
             if r.slot.note and r.placements:
                 notes.append(r.slot.note)
-        notes += [UNSORTED_NOTE.format(part=p.get("title") or "") for p in unsorted]
+        if status != "not_applicable":
+            notes += [UNSORTED_NOTE.format(part=p.get("title") or "") for p in unsorted]
         placed = [p for r in rs for p in r.placements]
         confidence = None if status in ("missing", "not_applicable") or not placed else round(
             0.85 if all(p.usable == "good" for p in placed) else 0.6, 2)
