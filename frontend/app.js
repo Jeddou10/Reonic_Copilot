@@ -7,8 +7,12 @@ import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
 import { componentSummary } from './component-summaries.js';
 import { simulateExtraction } from './fake-extract.js';
 import { changedKeys, fieldsFromRun, flagsView, installerEdits, updatesFromRun } from './run-adapter.js';
-import { downscale } from './upload-files.js';
-import { apiVisitRecord, createClient, editBody, freshApiId, photoSrcFor, refineSummaryText, slotFilesBody, slotTarget } from './api-client.js';
+import { audioExtension, captureName, clock as timerText, downscale, isAudioFile, pickAudioMime } from './upload-files.js';
+import {
+  ApiError, addedText, apiVisitRecord, checkJsonFile, createClient, editBody, freshApiId, hasFiles, hasInputs, inputsOf, mergeInputs,
+  nothingToAnalyse, photoSrcFor, problemList, refineSummaryText, slotFilesBody, slotTarget,
+  cameraToast, checkUnavailable, includeByDefault, photoCheckState, sendPhotosLabel,
+} from './api-client.js';
 
 const icons = {
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -39,6 +43,10 @@ const icons = {
   pause: '<path d="M8 5v14M16 5v14"/>',
   upload: '<path d="M12 20V9m-5 5 5-5 5 5M5 4h14"/>',
   voice: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.7"/><path d="m20.5 15.5-4.5-4.5-9.5 8.5"/>',
+  transcript: '<path d="M6 2.5h8.5L19 7v14.5H6zM14 2.5V7h5"/><path d="M9 11.5h7M9 15h4.5"/><path d="M9 18.5h2"/>',
+  'switch-camera': '<path d="M4 8h3.2l1.8-2.6h6l1.8 2.6H20v11H4z"/><path d="M9.2 12.6a3 3 0 0 1 5.3-1.2M14.8 14.4a3 3 0 0 1-5.3 1.2"/><path d="M14.8 9.6v1.9h-1.9M9.2 17.4v-1.9h1.9"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/>',
 };
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -119,7 +127,11 @@ const client = createClient();
 // up: /api/health answered on load. id: the API visit behind this page (a fresh one per run).
 // filled, costSafety: its latest result, the truth the page swaps in after every edit.
 // ?live follows the pipeline's own updates, so it never edits a stored API visit from this tab.
-const api = { up: false, id: new URLSearchParams(location.search).has('live') ? null : visit?.apiId ?? null, filled: null, costSafety: null, busy: false };
+const api = { up: false, id: new URLSearchParams(location.search).has('live') ? null : visit?.apiId ?? null, filled: null, costSafety: null, busy: false, inputs: null, spendAllowed: undefined };
+// /api/health spendAllowedUsd: 0 means this server never spends (cached model answers only, $0);
+// null (open) or a cap above 0 means new files are analysed by the models. The page never sends maxUsd.
+const cacheOnly = () => api.spendAllowed === 0;
+const cacheNote = (text) => (cacheOnly() ? text : '');
 // Not kept on reload: the page re-reads the API result, which has no per-photo "not needed".
 // Page-only changes the API cannot take (one photo of several marked not needed), by row key.
 const localOnly = new Map();
@@ -174,9 +186,9 @@ function showVisit() {
   const notes = [];
   if (api.id) {
     if (api.filled) {
-      notes.push('Copilot answers, made from cached model answers only ($0).');
+      if (cacheOnly()) notes.push('Copilot answers, made from cached model answers only ($0).');
       if (visit.warnings?.length) notes.push(`Upload notes: ${visit.warnings.join('; ')}.`);
-      if (api.costSafety && !api.costSafety.complete) notes.push(api.costSafety.message);
+      if (api.costSafety && !api.costSafety.complete && api.costSafety.message) notes.push(`Note: ${api.costSafety.message}`);
     } else if (!api.up) {
       notes.push('Not connected to the copilot API: these are the answers saved in this tab, and edits are not saved to the copilot.');
     }
@@ -1633,7 +1645,7 @@ function renderReplay() {
     replayMessage.textContent = 'Play a hand-recorded run to see how the page fills step by step. These answers are not copilot output.';
   } else if (state === 'idle') {
     replaySource.textContent = 'Copilot · not run yet';
-    replayMessage.textContent = 'Run the copilot on this visit’s photos and conversation (test case from Reonic’s data, cached model answers only, $0).';
+    replayMessage.textContent = `Run the copilot on this visit’s photos and conversation (test case from Reonic’s data${cacheNote(', cached model answers only, $0')}).`;
   } else if (state === 'upload') {
     replaySource.textContent = 'Simulated extraction · not copilot output';
   } else if (!['live', 'api'].includes(state)) {
@@ -1754,6 +1766,7 @@ const seconds = (since) => `${Math.max(1, Math.round((Date.now() - since) / 1000
 async function runCopilot() {
   if (api.busy || !visit.testcase) return;
   api.busy = true;
+  renderAddInputs();
   stopTimer();
   closeDetail();
   replay.hidden = false;
@@ -1770,7 +1783,7 @@ async function runCopilot() {
     api.filled = null;
     localOnly.clear();
     saveApi(visit.id, { apiId: api.id });
-    replayMessage.textContent = 'Reading the photos and the conversation, with cached model answers only ($0). The page fills when the run is done.';
+    replayMessage.textContent = `Reading the photos and the conversation${cacheNote(', with cached model answers only ($0)')}. The page fills when the run is done.`;
     const result = await client.waitForResult(api.id, { onStatus: (state) => status(`${state} · ${seconds(started)}`) });
     status(`loading the result · ${seconds(started)}`);
     await useApiSources(api.id);
@@ -1789,6 +1802,7 @@ async function runCopilot() {
   } finally {
     api.busy = false;
     renderReplay();
+    if (api.id) refreshInputs();
   }
 }
 
@@ -1825,7 +1839,7 @@ async function loadApiVisit({ retry = visit.source === 'upload' } = {}) {
     const result = await client.waitForResult(api.id, {
       onStatus: (state) => {
         replaySource.textContent = `Copilot · ${state}`;
-        replayMessage.textContent = 'Waiting for the copilot to read the photos and the conversation (cached model answers only, $0; after an API restart it rebuilds the visit the same way).';
+        replayMessage.textContent = `Waiting for the copilot to read the photos and the conversation${cacheNote(' (cached model answers only, $0; after an API restart it rebuilds the visit the same way)')}.`;
       },
     });
     showResult(result);
@@ -1836,10 +1850,15 @@ async function loadApiVisit({ retry = visit.source === 'upload' } = {}) {
   } catch (error) {
     if (retry && error.status === 409 && ['created', 'failed'].includes(error.body?.detail?.status)) {
       try {
-        replayMessage.textContent = 'The copilot run did not finish: starting it again (cached model answers only, $0).';
+        replayMessage.textContent = `The copilot run did not finish: starting it again${cacheNote(' (cached model answers only, $0)')}.`;
         await client.run(api.id);
         return loadApiVisit({ retry: false });
       } catch (runError) {
+        // A visit created without files: nothing to run yet, so the page asks for files instead.
+        if (nothingToAnalyse(runError)) {
+          showEmptyState(true);
+          return undefined;
+        }
         error = runError;
       }
     }
@@ -2128,6 +2147,621 @@ uploadForm.addEventListener('submit', async (event) => {
   }
 });
 
+/* ---------- add to this visit (copilot visits): camera, photos, voice note, transcript ---------- */
+
+// A copilot visit takes new files at any time: POST /api/visits/{id}/inputs stores them and starts
+// a new cache-only run, which the replay bar follows like "Run the copilot". Photos go as the
+// original (or captured full-size) files; the thumbnails are downscaled copies only.
+const addGroup = document.querySelector('.add-inputs');
+const addButtons = [...document.querySelectorAll('[data-add]')];
+const inputsSummary = document.querySelector('.inputs-summary');
+const inputsEmpty = document.querySelector('.inputs-empty');
+const inputsDialog = document.querySelector('#inputs-dialog');
+const inputsFormNode = inputsDialog.querySelector('form');
+const inputsStaged = inputsDialog.querySelector('.inputs-staged');
+const inputsError = inputsDialog.querySelector('.form-error');
+const inputsSend = inputsDialog.querySelector('.inputs-send');
+const cameraView = inputsDialog.querySelector('.camera-view');
+const cameraVideo = inputsDialog.querySelector('.camera-video');
+const cameraText = inputsDialog.querySelector('.camera-message-text');
+const cameraFallbackOpen = inputsDialog.querySelector('.camera-fallback-open');
+const cameraShutter = inputsDialog.querySelector('.camera-shutter');
+const cameraSwitch = inputsDialog.querySelector('.camera-switch');
+const recorderBox = inputsDialog.querySelector('.recorder');
+const recordButton = inputsDialog.querySelector('.record-button');
+const recordTime = inputsDialog.querySelector('.record-time');
+const recordStatus = inputsDialog.querySelector('.record-status');
+const recordPlayback = inputsDialog.querySelector('.record-playback');
+const recordAgain = inputsDialog.querySelector('.record-again');
+const ADD_MODES = {
+  camera: { title: 'Take photo', icon: 'camera' },
+  photos: { title: 'Upload photos', icon: 'image' },
+  voice: { title: 'Voice note', icon: 'voice' },
+  transcript: { title: 'Add the transcript', icon: 'transcript' },
+};
+// What the open dialog will send, and the camera / microphone it holds.
+const staged = { photos: [], voice: null, transcript: null };
+const media = { stream: null, devices: [], deviceIndex: 0, token: 0, recorder: null, mic: null, timer: 0, started: 0, playbackUrl: '' };
+let inputsSending = false;
+let summaryStatus = null;
+// The staged shot the next camera photo replaces ("Retake").
+let retakeTarget = null;
+const cameraToastNode = inputsDialog.querySelector('.camera-toast');
+const cameraRetakeNode = inputsDialog.querySelector('.camera-retake');
+let cameraToastTimer = 0;
+
+const inputsMode = () => inputsDialog.dataset.mode;
+
+// The visit's photos, transcript and voice notes, from its summary (also after every run).
+async function refreshInputs() {
+  try {
+    const summary = await client.summary(api.id);
+    api.inputs = inputsOf(summary);
+    summaryStatus = summary.status;
+  } catch (error) {
+    console.warn('VisitLens could not read what this visit has:', error.message);
+  }
+  renderAddInputs();
+}
+
+function summaryPart(iconName, text) {
+  return element('span', 'inputs-summary-part', icon(iconName), element('span', '', text));
+}
+
+function renderAddInputs() {
+  const copilot = Boolean(api.id && api.up && !liveMode);
+  uploadOpen.hidden = Boolean(api.id);
+  addGroup.hidden = !copilot || !inputsEmpty.hidden;
+  const busy = api.busy || inputsSending;
+  for (const control of addButtons) {
+    control.disabled = busy || !copilot;
+    if (control.dataset.add === 'transcript') control.hidden = Boolean(api.inputs?.transcript);
+  }
+  addGroup.setAttribute('aria-busy', String(busy));
+  const inputs = api.inputs;
+  const parts = [];
+  if (inputs?.photos?.length) parts.push(summaryPart('camera', `${inputs.photos.length} ${inputs.photos.length === 1 ? 'photo' : 'photos'}`));
+  if (inputs?.transcript) parts.push(summaryPart('transcript', 'transcript'));
+  if (inputs?.voiceNotes?.length) parts.push(summaryPart('voice', `${inputs.voiceNotes.length} ${inputs.voiceNotes.length === 1 ? 'voice note' : 'voice notes'}`));
+  inputsSummary.replaceChildren(...parts.flatMap((part, index) => (index ? [element('span', 'inputs-summary-dot', '·'), part] : [part])));
+  if (busy) inputsSummary.append(element('span', 'inputs-summary-busy', parts.length ? ' · copilot running…' : 'Copilot running…'));
+  inputsSummary.hidden = !inputsSummary.childNodes.length;
+}
+
+// A visit created without files: a friendly start instead of an empty result.
+function showEmptyState(on) {
+  inputsEmpty.hidden = !on;
+  if (on) replay.hidden = true;
+  renderAddInputs();
+}
+
+function showInputsError(problems = [], warnings = []) {
+  const list = [].concat(problems).filter(Boolean);
+  inputsError.replaceChildren(
+    ...(list.length > 1 ? [element('ul', '', ...list.map((problem) => element('li', '', problem)))] : list.map((problem) => element('p', '', problem))),
+    ...(warnings.length ? [element('p', 'form-warnings', `Also noted: ${warnings.join(' ')}`)] : []));
+  inputsError.hidden = !list.length && !warnings.length;
+}
+
+function openInputs(mode) {
+  if (api.busy || inputsSending || !ADD_MODES[mode]) return;
+  inputsDialog.dataset.mode = mode;
+  inputsDialog.querySelector('.inputs-title-icon').replaceChildren(icon(ADD_MODES[mode].icon));
+  inputsDialog.querySelector('.inputs-title-text').textContent = ADD_MODES[mode].title;
+  for (const panel of inputsDialog.querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== mode;
+  staged.photos = [];
+  staged.voice = null;
+  staged.transcript = null;
+  setRetake(null);
+  showCameraToast('');
+  resetRecorder();
+  showInputsError();
+  renderStaged();
+  inputsDialog.querySelector('.inputs-hint-text').textContent = cacheOnly()
+    ? 'The copilot reads the visit again with the new files. This server uses cached model answers only ($0): files it has not seen before are saved and listed as not analysed.'
+    : 'The copilot reads the visit again with the new files, and the page fills when it is done.';
+  inputsDialog.showModal();
+  if (mode === 'camera') startCamera();
+}
+
+function closeInputs() {
+  if (inputsDialog.open) inputsDialog.close();
+}
+
+for (const control of addButtons) control.addEventListener('click', () => openInputs(control.dataset.add));
+for (const close of inputsDialog.querySelectorAll('[data-close]')) close.addEventListener('click', closeInputs);
+inputsDialog.addEventListener('click', (event) => {
+  if (event.target === inputsDialog && !inputsSending) closeInputs();
+});
+inputsDialog.addEventListener('cancel', (event) => {
+  if (inputsSending) event.preventDefault();
+});
+// The camera and the microphone are released whenever the dialog closes, however it closes.
+inputsDialog.addEventListener('close', () => {
+  stopCamera();
+  stopRecording({ keep: false });
+  if (media.playbackUrl) URL.revokeObjectURL(media.playbackUrl);
+  media.playbackUrl = '';
+  recordPlayback.removeAttribute('src');
+});
+
+/* staged files */
+
+const sizeText = (bytes) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
+
+async function stageTranscript(file) {
+  if (!file) return;
+  const problem = await checkJsonFile(file, 'transcript');
+  if (problem) {
+    showInputsError([problem]);
+    return;
+  }
+  staged.transcript = file;
+  showInputsError();
+  renderStaged();
+}
+
+function stageVoice(file, { recorded = false, seconds = null } = {}) {
+  if (!isAudioFile(file)) {
+    showInputsError([`${file.name} is not an audio file. Voice notes can be WebM, Ogg, M4A, MP3, WAV or FLAC.`]);
+    return;
+  }
+  staged.voice = file;
+  if (media.playbackUrl) URL.revokeObjectURL(media.playbackUrl);
+  media.playbackUrl = URL.createObjectURL(file);
+  recordPlayback.src = media.playbackUrl;
+  recordPlayback.hidden = false;
+  recordAgain.hidden = false;
+  setRecorder('recorded', recorded ? `Recorded ${seconds !== null ? timerText(seconds) : ''}. Play it back, or record again.`.replace(/\s+\./, '.') : `${file.name} chosen. Play it back, or record instead.`);
+  showInputsError();
+  renderStaged();
+}
+
+// Photos staged in the dialog: { file (the original), src (thumbnail), include, kept, code, full,
+// checking, state }. Each one is checked right away (code check, then the model's view, in parallel
+// across photos); a failed or missing check leaves no badge and never blocks sending.
+async function stagePhotos(files, { replace = null } = {}) {
+  const skipped = [];
+  const added = [];
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) {
+      skipped.push(file.name);
+      continue;
+    }
+    if (staged.photos.some((entry) => entry.file.name === file.name && entry.file.size === file.size)) continue;
+    try {
+      const entry = { file, ...await downscale(file, 320), include: true, kept: false, code: null, full: null, checking: 0, state: null };
+      const at = replace ? staged.photos.indexOf(replace) : -1;
+      if (at >= 0) staged.photos.splice(at, 1, entry);
+      else staged.photos.push(entry);
+      added.push(entry);
+    } catch {
+      skipped.push(file.name);
+    }
+  }
+  showInputsError(skipped.length ? [`Not added: ${skipped.join(', ')}. Only photos (JPEG, PNG, WebP) go here.`] : []);
+  renderStaged();
+  for (const entry of added) checkStagedPhoto(entry);
+  return added;
+}
+
+function checkStagedPhoto(entry) {
+  if (!api.id) return;
+  for (const mode of ['code', 'full']) {
+    entry.checking += 1;
+    client.checkPhotos(api.id, [entry.file], mode).then((answer) => {
+      const check = answer?.photos?.find((photo) => photo.name === entry.file.name) ?? answer?.photos?.[0] ?? null;
+      entry[mode] = check;
+      const before = entry.state;
+      entry.state = photoCheckState(entry.code, entry.full);
+      // Unticked once when it first turns out not usable; the installer's own choice stays after that.
+      if (entry.state?.tone === 'bad' && before?.tone !== 'bad' && !entry.kept) entry.include = includeByDefault(entry.state);
+      if (mode === 'code' && entry.fromCamera && staged.photos.includes(entry)) showCameraToast(cameraToast(check));
+    }, (error) => {
+      if (!checkUnavailable(error)) console.warn(`VisitLens could not check ${entry.file.name}:`, error.message);
+    }).finally(() => {
+      entry.checking -= 1;
+      if (staged.photos.includes(entry)) renderStaged();
+    });
+  }
+}
+
+function removeButton(label, onClick) {
+  const remove = button('thumb-remove', onClick, '×');
+  remove.setAttribute('aria-label', label);
+  return remove;
+}
+
+const toneIcon = { good: 'check', warn: 'alert', bad: 'alert' };
+
+function photoRow(entry, index) {
+  const name = entry.file.name;
+  const tick = element('input');
+  tick.type = 'checkbox';
+  tick.checked = entry.include;
+  tick.setAttribute('aria-label', `Add ${name}`);
+  tick.addEventListener('change', () => {
+    entry.include = tick.checked;
+    if (tick.checked && entry.state?.tone !== 'good') entry.kept = true;
+    renderStaged();
+  });
+  const img = element('img');
+  img.src = entry.src;
+  img.alt = entry.state?.shows ?? name;
+  const thumb = element('label', 'check-thumb', img, tick);
+  const state = entry.state;
+  const badge = entry.checking && !entry.full
+    ? element('span', 'check-badge check-badge-busy', element('span', 'check-spinner', ''), state ? `${state.label} · checking more…` : 'Checking…')
+    : state ? element('span', `check-badge check-badge-${state.tone}`, icon(toneIcon[state.tone]), state.label) : null;
+  const head = element('div', 'check-head', element('span', 'check-name', state?.shows ?? name), badge);
+  const sub = element('p', 'check-file', state?.shows ? name : sizeText(entry.file.size));
+  const problem = state && state.tone !== 'good' && !entry.kept;
+  const details = problem ? element('div', 'check-details',
+    state.problems.length ? element('p', 'check-problems', state.problems.join(' ')) : null,
+    state.tips.length ? element('p', 'check-tips', icon('help'), element('span', '', state.tips.join(' '))) : null,
+    element('div', 'check-actions',
+      inputsMode() === 'camera' ? actionButton('Retake', () => retakePhoto(entry), { iconName: 'camera', kind: 'primary', label: `Retake ${name}` }) : null,
+      actionButton('Remove', () => removeStaged(entry), { label: `Remove ${name}` }),
+      actionButton('Keep anyway', () => {
+        entry.kept = true;
+        entry.include = true;
+        renderStaged();
+      }, { label: `Keep ${name} anyway` }))) : null;
+  const row = element('li', `check-row${state ? ` is-${state.tone}` : ''}${entry.include ? '' : ' is-off'}${retakeTarget === entry ? ' is-retake' : ''}`,
+    thumb, element('div', 'check-text', head, sub, details), removeButton(`Remove ${name}`, () => removeStaged(entry)));
+  row.dataset.index = index;
+  return row;
+}
+
+function removeStaged(entry) {
+  const at = staged.photos.indexOf(entry);
+  if (at >= 0) staged.photos.splice(at, 1);
+  if (retakeTarget === entry) setRetake(null);
+  renderStaged();
+}
+
+function renderStaged() {
+  const items = [
+    ...staged.photos.map(photoRow),
+    staged.transcript ? element('li', 'upload-chip', icon('transcript'), element('span', '', staged.transcript.name),
+      element('small', '', sizeText(staged.transcript.size)), removeButton(`Remove ${staged.transcript.name}`, () => {
+        staged.transcript = null;
+        renderStaged();
+      })) : null,
+    staged.voice ? element('li', 'upload-chip', icon('voice'), element('span', '', staged.voice.name),
+      element('small', '', sizeText(staged.voice.size)), removeButton(`Remove ${staged.voice.name}`, () => {
+        staged.voice = null;
+        resetRecorder();
+        renderStaged();
+      })) : null,
+  ].filter(Boolean);
+  inputsStaged.classList.toggle('has-photos', staged.photos.length > 0);
+  inputsStaged.replaceChildren(...items);
+  const photos = staged.photos.filter((entry) => entry.include);
+  const label = staged.transcript ? 'Add the transcript'
+    : staged.voice ? 'Add voice note'
+      : staged.photos.length ? sendPhotosLabel(staged.photos)
+        : { camera: 'Take a photo first', photos: 'Add photos', voice: 'Add voice note', transcript: 'Add the transcript' }[inputsMode()] ?? 'Add';
+  inputsSend.textContent = inputsSending ? 'Sending…' : label;
+  inputsSend.disabled = inputsSending || !hasFiles({ photos, transcript: staged.transcript, voiceNotes: staged.voice ? [staged.voice] : [] });
+}
+
+/* camera */
+
+function setCamera(state, text = '') {
+  cameraView.dataset.state = state;
+  cameraText.textContent = text;
+  cameraFallbackOpen.hidden = state !== 'unavailable';
+  cameraShutter.disabled = state !== 'live';
+}
+
+function stopCamera() {
+  media.token += 1;
+  for (const track of media.stream?.getTracks() ?? []) track.stop();
+  media.stream = null;
+  cameraVideo.srcObject = null;
+}
+
+async function startCamera(deviceId = null) {
+  stopCamera();
+  const token = media.token;
+  setCamera('starting', 'Starting the camera…');
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    setCamera('unavailable', 'The live camera needs a secure page (https or localhost). Use the camera app instead, or upload photos.');
+    return;
+  }
+  try {
+    // As large as the camera gives: the photo goes to the copilot at full resolution.
+    const video = deviceId
+      ? { deviceId: { exact: deviceId }, width: { ideal: 4096 }, height: { ideal: 3072 } }
+      : { facingMode: 'environment', width: { ideal: 4096 }, height: { ideal: 3072 } };
+    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    if (token !== media.token || !inputsDialog.open || inputsMode() !== 'camera') {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    media.stream = stream;
+    cameraVideo.srcObject = stream;
+    await cameraVideo.play().catch(() => {});
+    // The first frames can be a placeholder of a few pixels: wait for the camera's real size.
+    for (let tries = 0; tries < 80 && cameraVideo.videoWidth < 64 && token === media.token; tries += 1) await wait(50);
+    if (token !== media.token) return;
+    setCamera('live');
+    const devices = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === 'videoinput');
+    const current = stream.getVideoTracks()[0]?.getSettings?.().deviceId;
+    media.devices = devices;
+    media.deviceIndex = Math.max(0, devices.findIndex((device) => device.deviceId === current));
+    cameraSwitch.hidden = devices.length < 2;
+  } catch (error) {
+    if (token !== media.token) return;
+    const reason = {
+      NotAllowedError: 'Camera access was not allowed. Allow it in the browser’s site settings, or use the camera app instead.',
+      SecurityError: 'Camera access was not allowed. Allow it in the browser’s site settings, or use the camera app instead.',
+      NotFoundError: 'No camera was found on this device. Use the camera app or upload photos instead.',
+      NotReadableError: 'The camera is in use by another app. Close it and try again, or use the camera app instead.',
+    }[error.name] ?? `The camera could not start (${error.message}). Use the camera app or upload photos instead.`;
+    setCamera('unavailable', reason);
+  }
+}
+
+async function takePhoto() {
+  const width = cameraVideo.videoWidth;
+  const height = cameraVideo.videoHeight;
+  if (width < 64 || height < 64 || cameraShutter.disabled) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d').drawImage(cameraVideo, 0, 0, width, height);
+  cameraView.classList.remove('is-flash');
+  void cameraView.offsetWidth;
+  cameraView.classList.add('is-flash');
+  const blob = await new Promise((resolve) => { canvas.toBlob(resolve, 'image/jpeg', 0.92); });
+  if (!blob) {
+    showInputsError(['The photo could not be taken. Try again, or use the camera app.']);
+    return;
+  }
+  const name = captureName('photo', 'jpg', new Date(), staged.photos.map((entry) => entry.file.name));
+  const replace = retakeTarget;
+  setRetake(null);
+  const [entry] = await stagePhotos([new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() })], { replace });
+  if (entry) entry.fromCamera = true;
+  announce(replace ? 'Photo retaken.' : `Photo ${staged.photos.length} taken.`);
+}
+
+// A quick word on the live view as soon as the code check flags a shot (blurry, too dark, glare).
+function showCameraToast(text) {
+  clearTimeout(cameraToastTimer);
+  cameraToastNode.textContent = text;
+  cameraToastNode.hidden = !text || inputsMode() !== 'camera';
+  if (text) cameraToastTimer = setTimeout(() => { cameraToastNode.hidden = true; }, 3500);
+}
+
+function setRetake(entry) {
+  retakeTarget = entry;
+  cameraRetakeNode.hidden = !entry;
+  cameraRetakeNode.textContent = entry ? `Retaking ${entry.state?.shows ?? entry.file.name}: the next shot replaces it.` : '';
+}
+
+function retakePhoto(entry) {
+  setRetake(entry);
+  renderStaged();
+  if (cameraView.dataset.state !== 'live') startCamera();
+  cameraView.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  cameraShutter.focus({ preventScroll: true });
+}
+
+cameraShutter.addEventListener('click', takePhoto);
+cameraSwitch.addEventListener('click', () => {
+  if (media.devices.length < 2) return;
+  media.deviceIndex = (media.deviceIndex + 1) % media.devices.length;
+  startCamera(media.devices[media.deviceIndex].deviceId);
+});
+
+/* voice note */
+
+function setRecorder(state, text) {
+  recorderBox.dataset.state = state;
+  recordStatus.textContent = text;
+  recordButton.setAttribute('aria-label', state === 'recording' ? 'Stop recording' : 'Start recording');
+  recordButton.hidden = state === 'recorded';
+}
+
+function stopRecording({ keep = true } = {}) {
+  clearInterval(media.timer);
+  media.timer = 0;
+  const recorder = media.recorder;
+  if (recorder) {
+    recorder.keep = keep;
+    if (recorder.state !== 'inactive') recorder.stop();
+  }
+  if (!keep || !recorder) {
+    for (const track of media.mic?.getTracks() ?? []) track.stop();
+    media.mic = null;
+    media.recorder = null;
+  }
+}
+
+function resetRecorder() {
+  stopRecording({ keep: false });
+  staged.voice = null;
+  recordPlayback.hidden = true;
+  recordPlayback.removeAttribute('src');
+  recordAgain.hidden = true;
+  recordTime.textContent = '0:00';
+  setRecorder('idle', 'Tap to record a voice note');
+}
+
+async function startRecording() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    setRecorder('unavailable', 'This browser cannot record here (it needs a secure page). Choose an audio file instead.');
+    return;
+  }
+  setRecorder('starting', 'Starting the microphone…');
+  let mic;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (error) {
+    const denied = ['NotAllowedError', 'SecurityError'].includes(error.name);
+    setRecorder('unavailable', denied ? 'Microphone access was not allowed. Allow it in the browser’s site settings, or choose an audio file.'
+      : error.name === 'NotFoundError' ? 'No microphone was found. Choose an audio file instead.' : `The microphone could not start (${error.message}). Choose an audio file instead.`);
+    return;
+  }
+  if (!inputsDialog.open || inputsMode() !== 'voice') {
+    for (const track of mic.getTracks()) track.stop();
+    return;
+  }
+  const mime = pickAudioMime((type) => MediaRecorder.isTypeSupported(type));
+  const recorder = new MediaRecorder(mic, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  media.mic = mic;
+  media.recorder = recorder;
+  recorder.keep = true;
+  recorder.addEventListener('dataavailable', (event) => {
+    if (event.data.size) chunks.push(event.data);
+  });
+  recorder.addEventListener('stop', () => {
+    for (const track of mic.getTracks()) track.stop();
+    if (media.recorder === recorder) {
+      media.recorder = null;
+      media.mic = null;
+    }
+    const seconds = (Date.now() - media.started) / 1000;
+    if (!recorder.keep || !inputsDialog.open || !chunks.length) return;
+    const type = recorder.mimeType || mime || 'audio/webm';
+    const file = new File(chunks, captureName('voice-note', audioExtension(type)), { type: type.split(';')[0], lastModified: Date.now() });
+    stageVoice(file, { recorded: true, seconds });
+  });
+  recorder.start(250);
+  media.started = Date.now();
+  recordTime.textContent = '0:00';
+  media.timer = setInterval(() => { recordTime.textContent = timerText((Date.now() - media.started) / 1000); }, 250);
+  setRecorder('recording', 'Recording… tap to stop');
+}
+
+recordButton.addEventListener('click', () => {
+  if (media.recorder?.state === 'recording') stopRecording();
+  else if (recorderBox.dataset.state !== 'starting') startRecording();
+});
+recordAgain.addEventListener('click', () => {
+  resetRecorder();
+  renderStaged();
+  startRecording();
+});
+
+/* file pickers and drag & drop */
+
+function pickedFiles(input) {
+  const files = [...input.files];
+  input.value = '';
+  return files;
+}
+
+inputsDialog.querySelector('#camera-fallback').addEventListener('change', (event) => stagePhotos(pickedFiles(event.target)));
+inputsDialog.querySelector('#inputs-photo-input').addEventListener('change', (event) => stagePhotos(pickedFiles(event.target)));
+inputsDialog.querySelector('#inputs-audio-input').addEventListener('change', (event) => {
+  const [file] = pickedFiles(event.target);
+  if (!file) return;
+  stopRecording({ keep: false });
+  stageVoice(file);
+});
+inputsDialog.querySelector('#inputs-transcript-input').addEventListener('change', (event) => stageTranscript(pickedFiles(event.target)[0]));
+
+// Files dropped anywhere on the dialog go where the open mode takes them.
+for (const type of ['dragenter', 'dragover']) {
+  inputsDialog.addEventListener(type, (event) => {
+    event.preventDefault();
+    inputsDialog.classList.add('is-over');
+  });
+}
+inputsDialog.addEventListener('dragleave', (event) => {
+  if (!inputsDialog.contains(event.relatedTarget)) inputsDialog.classList.remove('is-over');
+});
+inputsDialog.addEventListener('drop', (event) => {
+  event.preventDefault();
+  inputsDialog.classList.remove('is-over');
+  const files = [...event.dataTransfer.files];
+  const mode = inputsMode();
+  if (mode === 'transcript') stageTranscript(files.find((file) => /\.json$/i.test(file.name) || file.type === 'application/json') ?? files[0]);
+  else if (mode === 'voice') {
+    const audio = files.find(isAudioFile);
+    if (audio) {
+      stopRecording({ keep: false });
+      stageVoice(audio);
+    } else if (files[0]) stageVoice(files[0]);
+  } else stagePhotos(files);
+});
+
+/* send */
+
+inputsFormNode.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (inputsSending || media.recorder?.state === 'recording') return;
+  const files = { photos: staged.photos.filter((entry) => entry.include).map((entry) => entry.file), transcript: staged.transcript, voiceNotes: staged.voice ? [staged.voice] : [] };
+  if (!hasFiles(files)) return;
+  inputsSending = true;
+  renderStaged();
+  renderAddInputs();
+  showInputsError();
+  let response;
+  try {
+    await apiQueue;
+    response = await client.addInputs(api.id, files);
+  } catch (error) {
+    const { problems, warnings } = error instanceof ApiError ? problemList(error.status, error.body) : { problems: [error.message], warnings: [] };
+    showInputsError(problems, warnings);
+    return;
+  } finally {
+    inputsSending = false;
+    renderStaged();
+    renderAddInputs();
+  }
+  closeInputs();
+  const added = response.added ?? { photos: files.photos.map((file) => file.name), transcript: files.transcript?.name ?? null, voiceNotes: files.voiceNotes.map((file) => file.name) };
+  api.inputs = mergeInputs(api.inputs, added);
+  showEmptyState(false);
+  await followInputsRun(added, response.warnings ?? []);
+});
+
+// After a 202 from /inputs: the visit runs again; the page fills from the new result as after a run,
+// keeping the installer's "Changes".
+async function followInputsRun(added, warnings) {
+  api.busy = true;
+  renderAddInputs();
+  stopTimer();
+  closeDetail();
+  replay.hidden = false;
+  replay.dataset.state = 'api';
+  renderReplay();
+  const started = Date.now();
+  const status = (text) => { replaySource.textContent = `Copilot · ${text}`; };
+  const addedLine = `Added ${addedText(added)}.`;
+  const warningLine = warnings.length ? ` Note: ${warnings.map((warning) => String(typeof warning === 'string' ? warning : warning?.message ?? warning?.reason ?? '').replace(/\.?$/, '.')).join(' ')}` : '';
+  status('running');
+  replayMessage.textContent = `${addedLine}${warningLine} Copilot is reading the new files${cacheNote(' (cached model answers only, $0)')}…`;
+  replay.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  try {
+    const first = !api.filled;
+    const result = await client.waitForResult(api.id, { onStatus: (state) => status(`${state} · ${seconds(started)}`) });
+    status(`loading the result · ${seconds(started)}`);
+    // A new transcript (or the visit's first result) brings the lines the quotes point at.
+    await useApiSources(api.id);
+    showResult(result);
+    if (first) restoreChanges(result.filled);
+    if (detailState && detailPanel.open) renderDetail({ keepScroll: true });
+    status(`done in ${seconds(started)}`);
+    const cost = api.costSafety?.message ? `${api.costSafety.complete ? '' : 'Note: '}${api.costSafety.message}` : '';
+    const issues = model.actionable.length;
+    say(`${addedLine}${warningLine} ${cost ? `${cost} ` : ''}${issues} ${issues === 1 ? 'issue' : 'issues'} to resolve.`.replace(/\s+/g, ' ').trim());
+  } catch (error) {
+    status('not finished');
+    say(`${addedLine} ${error.message}`);
+  } finally {
+    api.busy = false;
+    renderReplay();
+    await refreshInputs();
+  }
+}
+
 /* ---------- start ---------- */
 
 async function loadJSON(path) {
@@ -2202,9 +2836,21 @@ new IntersectionObserver(([entry]) => {
   .observe(document.querySelector('#property-name'));
 
 // Is the copilot API there? Without it the page works as before (recorded sample, ?live).
+// A copilot visit on load: what it has, then its result, or the empty state when it has nothing yet.
+async function startApiVisit() {
+  await refreshInputs();
+  if (summaryStatus === 'created' && api.inputs && !hasInputs(api.inputs)) {
+    showEmptyState(true);
+    return;
+  }
+  loadApiVisit();
+}
+
 async function apiAnswers() {
   try {
-    return Boolean((await client.health())?.ok);
+    const health = await client.health();
+    api.spendAllowed = health?.spendAllowedUsd;
+    return Boolean(health?.ok);
   } catch {
     return false;
   }
@@ -2235,6 +2881,7 @@ try {
   }
   pdfButton.disabled = false;
   uploadOpen.disabled = false;
+  renderAddInputs();
   house.setSelected(activeArea);
   renderPanel(activeArea);
   updateNavigation();
@@ -2243,7 +2890,7 @@ try {
   // The recorded pipeline run exists for Becker only; "Run the copilot" for the visits with a test case.
   replay.hidden = !liveMode && !visit.simulation && !api.id && !(api.up && visit.testcase);
   if (liveMode) connectLive();
-  else if (api.id && api.up) loadApiVisit();
+  else if (api.id && api.up) startApiVisit();
   else if (api.id) {
     // The bar stays, so a refused edit can say why.
     replay.dataset.state = 'api';

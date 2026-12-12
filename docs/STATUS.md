@@ -37,6 +37,7 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Sat 12 Dec — Add to this visit (`feat/D3-add-to-visit`). New visit needs only the name and address; an empty visit shows a start screen. API visits get Take photo, Upload photos, Voice note and Transcript (POST /inputs, then the re-run fills the page) and a photo check with badges and Retake. Tested in headless Chrome against a stub of the `feat/A5-add-inputs` contract, with a fake camera and microphone, $0. Needs the A5 branch merged for real use.
 - Sat 12 Dec — C2 follow-up: v3 stays unchanged. Announcements can name their subject earlier in the same quote, and valid location keys on announced photos resolve to the single visit entity. Regression tests cover both cases.
 - Sat 12 Dec — C2 re-review: kept the v3 extraction request and removed the announcement verb whitelist. Varied explicit commitments still trigger missing-photo follow-ups; clear non-commitments do not. The v4 prompt and search remain deferred to a draft branch pending an approved refill.
 - Sat 12 Dec — D5 screenshots re-captured (`docs/D5-reshoot`, main d542e24, $0): all 12 images after #120/#122, so there are no "triage:" notes, no API id and no sample badge. Numbers re-checked: evidence 837/837, 84 flags raised, the rest unchanged (0/180, 277/333, 3/3, 37/46). Video script: Becker 10 → 9 flags. Deck PDF re-exported. Left: "(roof.tile_type)" in the conflict flag (needs a v-001 keyword change, user decision); record the video.

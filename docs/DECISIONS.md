@@ -2,6 +2,20 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Files can be added to a visit at any time: "Add to this visit" and an empty visit (D3)
+
+- **Decided:**
+  - "New visit" (API mode) needs only the homeowner and the address. Without files, the visit is created but not run, and its page shows an empty state with four big buttons. With files, it is created and run as before.
+  - On API visits the lone "Add site files" button is replaced by an "Add to this visit" group in the heading: Take photo, Upload photos, Voice note and Transcript. On phones the group becomes a bottom bar. Under it, a summary reads "12 photos · transcript · 1 voice note". The transcript button hides once the visit has one, and the group is disabled while a run is queued or running.
+  - All four use one send path, `POST /api/visits/{id}/inputs` (contract of `feat/A5-add-inputs`). It sends the original files, `author`, and never `maxUsd`. Then the replay bar follows the re-run and `showResult` fills the page, keeping "Changes". `waitForResult` now also skips a 200 whose status is still queued or running, because a re-run answers with the previous result until it ends.
+  - Captured files: camera frames become full-resolution JPEGs at quality 0.92 named `photo-<time>.jpg`. Recordings use Opus WebM, else Ogg, named `voice-note-<time>.webm|.ogg`. If there is no camera, permission is denied or the page is not secure, the page falls back to the device camera app (`capture="environment"`) and says so.
+  - Every photo is checked as soon as it is taken or picked: `POST /photos/check`, `mode=code` then `mode=full`, in parallel. It gets a badge (Looks good, Check this photo or Not usable), what the photo shows, problems, tips and Retake, Remove or Keep anyway. "Not usable" photos start unticked. The send button reads e.g. "Add 5 photos (1 needs a retake)". The camera view shows a toast as soon as the code check flags blur, darkness or glare. A failed or missing check shows no badge and never blocks sending.
+  - Cost wording follows `/api/health` `spendAllowedUsd`. The "$0 / cached model answers only" texts show only when it is 0. Otherwise the run's costSafety message is shown as it comes, and as a note only when it is incomplete.
+  - The 3D overview and the checklist cards are unchanged: their screenshots on main and on the branch are pixel-identical for the cards, and differ only in the pin pulse frame for the overview. The simulated "Add site files" (no API) and the simulated New visit stay as they were.
+- **Why:** the user asked that installers need not give everything when creating a visit. They should add photos (camera or device), voice notes and the transcript later, see problem photos at once and retake them.
+- **Rejected:** a separate upload page (the page already has the replay bar to follow a run), and changing the per-item "Add photo" on the cards (they stay as they are).
+- Owner: D3 frontend (add-to-visit session).
+
 ## 2026-12-12 — Split C2 grounding fixes from prompt and search changes
 
 - Keep the extraction prompt and request inputs identical to main in the grounding PR so existing v3 cache entries can be replayed. Keep main's next-turn correction, remeasurement and object rules alongside the inline correction and spelling-cue checks.
