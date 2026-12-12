@@ -1,6 +1,6 @@
 {
   "visitId": "v-001-hoffmann-voice-memo",
-  "description": "c-001's key with the three items the voice memo changes (§ 14a filled from the memo only; passage and control box become conflicts between meeting and memo) and the two flags those conflicts raise. Everything else is as in c-001: the memo must not change it.",
+  "description": "c-001's key with the three items the voice memo changes (§ 14a filled from the memo only; the passage filled with the memo's narrower 68 cm stair; the control box a conflict between meeting and memo) and the two flags they raise. Everything else is as in c-001: the memo must not change it.",
   "items": {
     "4a8e978c-35ba-49ef-b311-dc0b423a03d7": {
       "status": "filled",
@@ -82,8 +82,11 @@
       "why": "More hot water info: three hundred litre tank with two coils (#80)"
     },
     "4de79312-09c1-4786-af04-56ff91d32a12": {
-      "status": "conflict",
-      "why": "Two observers give the narrowest passage: the meeting's measured door, 71 cm (#68), and the memo's cellar stair, 68 cm. The width takes the lowest point across observers (DECISIONS 'Several measurement points of one passage'), and two observers count as a disagreement, so a person confirms (resolve: cross-source disagreement -> item conflict)."
+      "status": "filled",
+      "textContains": [
+        "68"
+      ],
+      "why": "Memo: the narrowest point is the cellar stair, 68 cm between handrail and wall; the meeting measured the door at 71 cm (#68). Several points of one passage: the lowest wins and the other reading is shown, no conflict (DECISIONS 'Several measurement points of one passage: the lowest wins'). 68 < 70 cm raises 'Access too narrow'."
     },
     "a2aa5384-bca5-49f5-8528-3055955fa440": {
       "status": "filled",

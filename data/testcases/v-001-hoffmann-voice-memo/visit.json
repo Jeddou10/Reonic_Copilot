@@ -2,7 +2,7 @@
   "visitId": "v-001-hoffmann-voice-memo",
   "kind": "voice",
   "heldOut": false,
-  "description": "c-001 (Hoffmann heat pump, transcript 3, same 12 photos) plus a 38 s consultant voice memo recorded after the visit, run through speech-to-text. The memo gives one fact only it has (the customer confirmed § 14a Module 1 on a call-back; the meeting only declines a second meter), names a narrower passage than the meeting (cellar stair 68 cm vs the 71 cm door) and corrects the meeting on the control box (relay contact, not EEBUS): both disagreements must surface as conflicts with flags. Checks that audio reaches the Fact Store, that voice-note evidence is verified and timed, and that a memo cannot invent anything.",
+  "description": "c-001 (Hoffmann heat pump, transcript 3, same 12 photos) plus a 38 s consultant voice memo recorded after the visit, run through speech-to-text. The memo gives one fact only it has (the customer confirmed § 14a Module 1 on a call-back; the meeting only declines a second meter), names a narrower passage than the meeting (cellar stair 68 cm vs the 71 cm door) and corrects the meeting on the control box (relay contact, not EEBUS): the narrower stair must win with an 'Access too narrow' flag and the control box must become a conflict with a flag. Checks that audio reaches the Fact Store, that voice-note evidence is verified and timed, and that a memo cannot invent anything.",
   "checklist": "data/raw/checklist/checklist.example.en.json",
   "transcript": "data/raw/transcripts/transcript-3.json",
   "photos": [
