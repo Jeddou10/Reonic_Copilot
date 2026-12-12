@@ -232,9 +232,16 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         spend_check(max_usd, spend)
         return max_usd
 
+    def note_allowance() -> float:
+        """Most one voice note may spend: 0 offline; with a server cap, min(cap, NOTE_MAX_USD); open (user decision
+        12 Dec) = what the laptop's budget guards still allow, so the note is not cut by a fixed per-note cap."""
+        if mode == "offline":
+            return 0.0
+        return notes.headroom_usd() if spend is None else min(spend, notes.NOTE_MAX_USD)
+
     def check_note_spend(max_usd: float) -> None:
         spend_check(max_usd, spend)
-        if max_usd > notes.NOTE_MAX_USD:
+        if spend is not None and max_usd > notes.NOTE_MAX_USD:  # open: only the budget guards limit (note_llm)
             raise HTTPException(422, f"A voice note can spend at most ${notes.NOTE_MAX_USD:.2f}.")
 
     # ---------------------------------------------------------------------------------------------- health
@@ -247,8 +254,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
                 "cacheDir": settings.copilot_cache_dir.is_dir(), "spendAllowedUsd": spend,
                 "voiceNotes": {"maxSeconds": settings.copilot_voice_note_max_seconds,
                                "maxBytes": min(file_cap, notes.NOTE_MAX_BYTES),
-                               "maxUsd": 0.0 if mode == "offline" else notes.NOTE_MAX_USD if spend is None
-                               else min(spend, notes.NOTE_MAX_USD)}}
+                               "maxUsd": note_allowance()}}
 
     # ---------------------------------------------------------------------------------------------- create
 
