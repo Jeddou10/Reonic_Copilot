@@ -613,3 +613,44 @@ def test_a_comma_number_in_mwh_reads_as_a_decimal():
         assert fact.value == 48213 and 48213000 in (fact.candidates or []), value
     fact = store.fact(ok(store, said("meter.reading_1_8_0", "48,213 kWh", "stated", 0, "48,213")))
     assert fact.value == 48213  # kWh unchanged: the thousands separator stays the first reading
+
+
+def test_fillers_brackets_and_point_between_a_unit_and_its_second_number_are_refused():
+    """PR #33 open items: "a metre, uh, twenty", "a metre (twenty)", "metre/twenty" were stored as 20 m and "a metre point
+    two" as 2 m, also with `unit: m`. They are one value (1.20 m, 1.2 m) and are refused like "a metre twenty"."""
+    m = "hp_outdoor.distance_to_neighbour_m"
+    for value, unit in [("a metre, uh, twenty", None), ("a metre (twenty)", None), ("metre/twenty", None),
+                        ("a metre point two", None), ("a metre point two", "m"), ("a metre, um, twenty", "m"),
+                        ("one metre point two", None)]:
+        store = store_with([("Speaker 1", value + ".")], {"Speaker 1": "consultant"})
+        res = store.record_fact(said(m, value, "measured", 0, value + ".", **({"unit": unit} if unit else {})))
+        assert not res.ok and "one value" in " ".join(res.reasons), (value, unit)
+    store = store_with([("Speaker 1", "One point two metres."), ("Speaker 1", "Three metres, er, from here.")],
+                       {"Speaker 1": "consultant"})
+    assert store.fact(ok(store, said(m, "one point two metres", "measured", 0, "One point two metres."))).value == 1.2
+    assert store.fact(ok(store, said(m, "three metres", "measured", 1, "Three metres, er, from here."))).value == 3
+
+
+def test_the_noun_meter_does_not_hide_the_declared_unit():
+    """#29 check, major 3: "Seventy from the meter box" with `unit: cm` was refused, because the noun "meter" counted as
+    a unit the quote names, which dropped the cm conversion. "seven meters" still names metres."""
+    store = store_with([("Speaker 1", "Seventy from the meter box."), ("Speaker 1", "Seven meters wide.")],
+                       {"Speaker 1": "consultant"})
+    fid = ok(store, said("hp_outdoor.distance_to_neighbour_m", "Seventy", "measured", 0, "Seventy from the meter box.",
+                         unit="cm"))
+    assert store.fact(fid).value == 0.7
+    res = store.record_fact(said("hp_indoor.passage_width_cm", 0.7, "measured", 1, "Seven meters wide."))
+    assert not res.ok and "cannot be derived" in " ".join(res.reasons)
+
+
+def test_a_kwp_wish_in_watts_and_a_unit_label_before_digits_are_read():
+    """#29 check, minors 4 and 5: "Eight thousand watts" for a kWp wish and "kWh 48213" / "kWh 48312.7" (a label in
+    front of the reading) were refused. A label at another scale ("MWh 48.2" on a kWh topic) is still refused."""
+    store = store_with([("Speaker 2", "Eight thousand watts would be nice."), ("Speaker 2", "kWh 48213."),
+                        ("Speaker 2", "kWh 48312.7"), ("Speaker 2", "MWh 48.2")], {"Speaker 2": "homeowner"})
+    fid = ok(store, said("customer.pv_size_wish", "Eight thousand watts", "wish", 0, "Eight thousand watts would be nice."))
+    assert store.fact(fid).value == 8
+    assert store.fact(ok(store, said("meter.reading_1_8_0", "kWh 48213", "stated", 1, "kWh 48213."))).value == 48213
+    assert store.fact(ok(store, said("meter.reading_1_8_0", "kWh 48312.7", "stated", 2, "kWh 48312.7"))).value == 48312.7
+    res = store.record_fact(said("meter.reading_1_8_0", "MWh 48.2", "stated", 3, "MWh 48.2"))
+    assert not res.ok and "unclear" in " ".join(res.reasons)
