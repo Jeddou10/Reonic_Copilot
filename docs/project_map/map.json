@@ -2189,6 +2189,25 @@
                 "grep": "def _bound_units",
                 "path": "backend/src/copilot/fusion/normalize.py"
               },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/44",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.retracted",
+              "title": "A number the speaker took back verifies in the round-trip",
+              "detail": "A number right after 'not' and the numbers before the last correction cue ('no,' 'sorry', 'I mean', 'correction') that a number follows are no readings: 'Thirty-five degrees. Not forty.' no longer verifies 40, 'end of two thousand, sorry, ... end of 2005' no longer 2000 (transcript 3).",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def _without_retracted",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              },
               "pr": "",
               "updated": "2026-12-12"
             },
