@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Grounding verifier: exact span match, quotes rewritten from the source, status rules in code (A4)
+
+- **Decided:** stage 8 (`copilot.grounding.verify`) checks every answer and flag after they are built. A transcript or voice-note quote is accepted only if it is found as whole words in the cited, contiguous segments (whitespace, case, curly quotes and dashes ignored); the kept quote is then the exact source text and `time` the first segment's time. Photos must be files of the visit, option ids parts of the item (labels rebuilt from the checklist), Image slots parts of the item. Status rules in order: signature -> `needs_human`; filled/conflict without evidence -> `missing`; personal data (title patterns: birth date, bank, power of attorney, ID) without a quote, user edit or document photo -> `needs_human`; broken value or one-sided conflict -> `needs_human`; filled below 0.5 -> `needs_human`. Email evidence is dropped until an email source exists. Every change is reported in `grounding.json`.
+- **Why:** AGENTS.md trust rules and the jury's first check (`docs/CHALLENGE.md`). The eval's own quote check is case-sensitive; rewriting the kept quote from the source makes evidence validity 100% by construction instead of by luck. Research: `docs/research/grounding-verifier.md`.
+- **Rejected:** fuzzy matching (rapidfuzz) and LLM judges (accept paraphrases, the rule says verbatim); searching other segments for a quote (guessing the source); using `quote_in` alone (case-insensitive yes/no, the output would fail the eval's check).
+- Owner: A4 (supervisor session).
+
 ## 2026-12-12 — Meter 2.8.0 photo slot keeps a photo only if the inspector saw the 2.8.0 register (B3)
 
 - **Decided:** after stage 4, `slots.drop_unseen_registers` removes a photo from a slot that asks for the 2.8.0 (feed-in) register when the inspector listed `meter.reading_2_8_0` as not determinable for that photo. The slot gets a note; an emptied slot is `missing` with no value. Photos not inspected, or whose inspection failed, stay for a human. The 1.8.0 slot is not touched. The a-001 key no longer lists 2541a74d, 8725cdfd and 2dd18f63 as must-not-fill (it expects them `needs_human` with photos), and a key test now refuses that contradiction.
