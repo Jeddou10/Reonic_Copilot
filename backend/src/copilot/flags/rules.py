@@ -33,6 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from copilot.answering.render import label, value_text
 from copilot.fusion import FactStore
 from copilot.fusion.items import ItemTopicMap, is_all_selector, on_visited_property
 from copilot.fusion.models import Claim, Fact
@@ -150,12 +151,37 @@ def _number(store: FactStore, claim: Claim | None) -> float | None:
     return min(vals) if vals else None
 
 
+_HOW = {"measured": "measured", "estimated": "estimated", "hedged": "guessed", "observed": "seen"}
+
+
+def _sourced_numbers(store: FactStore, claim: Claim | None, unit: str) -> list[str]:
+    """Each distinct number behind a disputed claim with where it comes from: '8 m estimated on a photo'."""
+    out: list[str] = []
+    nums = [f for f in _facts(store, claim) if isinstance(f.value, int | float) and not isinstance(f.value, bool)]
+    for f in sorted(nums, key=lambda f: f.value):  # the smallest first: it is why the flag fires
+        v = f.value
+        if not isinstance(v, int | float) or isinstance(v, bool):
+            continue
+        if f.source == "photo":
+            how, where = _HOW.get(f.kind, "seen"), "on a photo"
+        elif f.source == "talk":
+            how = _HOW.get(f.kind, "said")
+            where = "" if how == "said" else "in the conversation"
+        else:  # a planner's entry or a document
+            how, where = "given", "by the planner" if f.source == "user" else "in a document"
+        part = " ".join(x for x in (f"{v:g} {unit}", how, where) if x)
+        if not any(p.startswith(f"{v:g} {unit} ") or p == f"{v:g} {unit}" for p in out):
+            out.append(part)
+    return out
+
+
 def _unsure(claim: Claim | None) -> str:
     return " (not confirmed)" if _disputed(claim) else ""
 
 
 def _label(topic: str) -> str:
-    return topic.split(".", 1)[-1].replace("_", " ")
+    """Planner wording of a topic, the same as the answers use: 'hot_water.tank_volume_l' -> 'tank volume'."""
+    return label(topic)
 
 
 # ------------------------------------------------------------------------------------------------ rules
@@ -260,8 +286,14 @@ def neighbour(c: Ctx) -> Hit | None:
     d = _number(c.store, claim)
     if not c.asked("hp_outdoor.distance_to_neighbour_m") or d is None or d >= NEIGHBOUR_CLOSE_M:
         return None
-    return Hit("medium", "overlooked", f"Outdoor unit close to neighbours: about {d:g} m{_unsure(claim)}. Noise "
-               "limits may apply.", "Check the noise limits and the distance to the neighbour's windows.", (claim,),
+    sides = _sourced_numbers(c.store, claim, "m") if _disputed(claim) else []
+    if len(sides) > 1 and sides[0].startswith(f"{d:g} m "):  # the listed smallest value is why it fires
+        # the flag must not show one number next to a quote that says another (c-002: 8 m guessed on a photo,
+        # "About fourteen metres" said): every value with its source, the smallest is why it fires
+        text = f"Outdoor unit may be close to neighbours: {' vs '.join(sides)} (not confirmed). Under {NEIGHBOUR_CLOSE_M} m noise limits may apply."
+    else:
+        text = f"Outdoor unit close to neighbours: about {d:g} m{_unsure(claim)}. Noise limits may apply."
+    return Hit("medium", "overlooked", text, "Check the noise limits and the distance to the neighbour's windows.", (claim,),
                "How far is the planned outdoor unit spot from the neighbour's house and windows?")
 
 
@@ -488,7 +520,8 @@ def run(store: FactStore, item_map: ItemTopicMap,
                 continue
             evidence = _both_sides(store, claim)
             item_ids = list(dict.fromkeys([*linked, *items_for((), evidence)]))
-        sides = " vs ".join(str(v) for v in _said(store, claim)) or "different values"
+        topic_def = store.catalog.get(claim.topic)  # values in words: "frankfurt pan", "6.2 m", "yes"
+        sides = " vs ".join(dict.fromkeys(value_text(topic_def, v) for v in _said(store, claim))) or "different values"
         flags.append({"id": f"rule-conflict-{claim.topic}", "level": "medium", "category": "conflict",
                       "text": f"Sources disagree on the {_label(claim.topic)} ({claim.topic}): {sides}.",
                       "itemIds": item_ids, "evidence": evidence,
