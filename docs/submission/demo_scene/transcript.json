@@ -1,0 +1,205 @@
+{
+  "meetingName": "First appointment - PV, battery and heat pump, detached house (demo scene, fictional)",
+  "segments": [
+    {
+      "timeSeconds": 2.0,
+      "speaker": "Speaker 1",
+      "text": "Hello, you must be from Sonnenwerk. Come in, please."
+    },
+    {
+      "timeSeconds": 6.36,
+      "speaker": "Speaker 2",
+      "text": "Good afternoon, Mrs. Kraus. I'm Jonas, your energy consultant. Thank you for having me."
+    },
+    {
+      "timeSeconds": 12.65,
+      "speaker": "Speaker 1",
+      "text": "This is my husband Max. We want solar panels and a heat pump. The gas bill is just too high."
+    },
+    {
+      "timeSeconds": 21.24,
+      "speaker": "Speaker 2",
+      "text": "Understood. Is this a single-family house, and do you own it?"
+    },
+    {
+      "timeSeconds": 26.37,
+      "speaker": "Speaker 1",
+      "text": "Yes, it's our own house. A detached single-family house, built in 1968."
+    },
+    {
+      "timeSeconds": 31.88,
+      "speaker": "Speaker 2",
+      "text": "Is the building listed?"
+    },
+    {
+      "timeSeconds": 34.32,
+      "speaker": "Speaker 1",
+      "text": "No, it's not a listed building."
+    },
+    {
+      "timeSeconds": 37.53,
+      "speaker": "Speaker 2",
+      "text": "Do you already have solar panels or solar thermal on the roof?"
+    },
+    {
+      "timeSeconds": 43.05,
+      "speaker": "Speaker 1",
+      "text": "No, nothing yet."
+    },
+    {
+      "timeSeconds": 45.1,
+      "speaker": "Speaker 1",
+      "text": "And we would like a battery, about ten kilowatt hours."
+    },
+    {
+      "timeSeconds": 49.85,
+      "speaker": "Speaker 2",
+      "text": "When should the system be installed?"
+    },
+    {
+      "timeSeconds": 53.05,
+      "speaker": "Speaker 1",
+      "text": "Before next winter. So in about four to five months."
+    },
+    {
+      "timeSeconds": 57.8,
+      "speaker": "Speaker 2",
+      "text": "Do you already have an offer from another company?"
+    },
+    {
+      "timeSeconds": 62.16,
+      "speaker": "Speaker 1",
+      "text": "No, you're the first company we asked."
+    },
+    {
+      "timeSeconds": 65.75,
+      "speaker": "Speaker 2",
+      "text": "Would you like smart energy management, so the heat pump runs on your own solar power?"
+    },
+    {
+      "timeSeconds": 72.81,
+      "speaker": "Speaker 1",
+      "text": "Yes, we would like that."
+    },
+    {
+      "timeSeconds": 87.63,
+      "speaker": "Speaker 3",
+      "text": "Here is the heating. It's a gas boiler from 2004."
+    },
+    {
+      "timeSeconds": 92.38,
+      "speaker": "Speaker 3",
+      "text": "The hot water comes from the tank next to it."
+    },
+    {
+      "timeSeconds": 97.12,
+      "speaker": "Speaker 2",
+      "text": "Let me take a photo of the boiler and the tank."
+    },
+    {
+      "timeSeconds": 102.25,
+      "speaker": "Speaker 2",
+      "text": "The nameplate says twenty-four kilowatts. I'll take a photo of the nameplate too."
+    },
+    {
+      "timeSeconds": 108.15,
+      "speaker": "Speaker 2",
+      "text": "The indoor unit of the heat pump can go right here, next to the boiler. I'll take a photo of the place for the indoor unit."
+    },
+    {
+      "timeSeconds": 119.05,
+      "speaker": "Speaker 2",
+      "text": "The core hole goes through this wall, where I drew the pencil cross. I'll take a photo of the pencil cross."
+    },
+    {
+      "timeSeconds": 140.03,
+      "speaker": "Speaker 1",
+      "text": "The meter cabinet is here in the basement, behind this door."
+    },
+    {
+      "timeSeconds": 145.16,
+      "speaker": "Speaker 2",
+      "text": "Oh. Screw fuses, an old Ferraris meter, everything on a wooden board. Honestly, this cabinet has to be replaced."
+    },
+    {
+      "timeSeconds": 153.37,
+      "speaker": "Speaker 2",
+      "text": "I'll photograph the open meter cabinet."
+    },
+    {
+      "timeSeconds": 156.58,
+      "speaker": "Speaker 2",
+      "text": "And the house connection box is sealed, and it's too dark down here. I can't see the main fuse rating. I'll take a picture of the closed connection box."
+    },
+    {
+      "timeSeconds": 180.63,
+      "speaker": "Speaker 2",
+      "text": "Where would you like the outdoor unit?"
+    },
+    {
+      "timeSeconds": 184.22,
+      "speaker": "Speaker 3",
+      "text": "Here on the lawn, by the fence. I put stakes where it could go."
+    },
+    {
+      "timeSeconds": 190.51,
+      "speaker": "Speaker 2",
+      "text": "I measured it with the laser: six metres to the neighbours' house. I'll take a photo of the spot for the outdoor unit."
+    },
+    {
+      "timeSeconds": 200.25,
+      "speaker": "Speaker 2",
+      "text": "The core hole comes out here, at the chalk cross. I'll take a photo of the chalk cross."
+    },
+    {
+      "timeSeconds": 220.08,
+      "speaker": "Speaker 2",
+      "text": "What kind of roof tiles do you have?"
+    },
+    {
+      "timeSeconds": 224.05,
+      "speaker": "Speaker 1",
+      "text": "Frankfurt pan tiles, I think. The roofer said so years ago."
+    },
+    {
+      "timeSeconds": 229.18,
+      "speaker": "Speaker 2",
+      "text": "I'll take a close-up of the roof tiles from the attic window."
+    },
+    {
+      "timeSeconds": 234.7,
+      "speaker": "Speaker 3",
+      "text": "The garage is from 1975. Could panels go there too?"
+    },
+    {
+      "timeSeconds": 239.45,
+      "speaker": "Speaker 2",
+      "text": "Let's plan the main roof first. I'll take a picture of the garage roof as well."
+    },
+    {
+      "timeSeconds": 246.5,
+      "speaker": "Speaker 2",
+      "text": "Can the scaffolding go up here on the driveway side?"
+    },
+    {
+      "timeSeconds": 251.25,
+      "speaker": "Speaker 1",
+      "text": "Yes, the driveway is free, the scaffold can go there."
+    },
+    {
+      "timeSeconds": 255.99,
+      "speaker": "Speaker 2",
+      "text": "I'll take a photo of the driveway side for the scaffolding."
+    },
+    {
+      "timeSeconds": 261.12,
+      "speaker": "Speaker 2",
+      "text": "That's everything for today. I'll send you the offer and the power of attorney form by email."
+    },
+    {
+      "timeSeconds": 268.56,
+      "speaker": "Speaker 1",
+      "text": "Thank you, see you soon."
+    }
+  ]
+}

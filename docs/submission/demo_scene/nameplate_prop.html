@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prop: boiler nameplate (fictional)</title>
+<style>
+  @page { size: A4; margin: 20mm; }
+  body { font-family: Arial, Helvetica, sans-serif; display: flex; justify-content: center; padding-top: 30mm; }
+  .plate { width: 150mm; padding: 9mm 11mm; background: linear-gradient(135deg, #d9dcdf, #b9bec3 55%, #d3d6d9);
+           border: 1.6mm solid #6b7075; border-radius: 3mm; position: relative; color: #111;
+           -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rivet { position: absolute; width: 4mm; height: 4mm; border-radius: 50%; background: #7d8287; box-shadow: inset 0 0 1mm #333; }
+  .tl { top: 3mm; left: 3mm; } .tr { top: 3mm; right: 3mm; } .bl { bottom: 3mm; left: 3mm; } .br { bottom: 3mm; right: 3mm; }
+  h1 { margin: 0 0 1mm; font-size: 9mm; letter-spacing: 1mm; }
+  h2 { margin: 0 0 5mm; font-size: 4.2mm; font-weight: normal; }
+  table { width: 100%; border-collapse: collapse; font-size: 4.4mm; }
+  td { border-top: 0.4mm solid #6b7075; padding: 1.6mm 1mm; }
+  td:first-child { width: 55%; }
+  .foot { margin-top: 4mm; font-size: 3.4mm; display: flex; justify-content: space-between; }
+  .ce { font-size: 8mm; font-weight: bold; }
+</style>
+</head>
+<body>
+  <!-- Fictional brand and serial number. The values match the demo scene: gas, 24 kW, 2004. Print in colour, glue to cardboard. -->
+  <div class="plate">
+    <span class="rivet tl"></span><span class="rivet tr"></span><span class="rivet bl"></span><span class="rivet br"></span>
+    <h1>THERMOVA</h1>
+    <h2>Gas-Wandheizkessel / wall-hung gas boiler &nbsp; GW 24-E</h2>
+    <table>
+      <tr><td>Nennwärmeleistung / rated heat output</td><td><strong>24 kW</strong></td></tr>
+      <tr><td>Baujahr / year of manufacture</td><td><strong>2004</strong></td></tr>
+      <tr><td>Gasart / gas type</td><td>Erdgas E (G20), 20 mbar</td></tr>
+      <tr><td>Max. Vorlauftemperatur / max. flow temp.</td><td>85 °C</td></tr>
+      <tr><td>Elektr. Anschluss / electrical</td><td>230 V ~ 50 Hz, 110 W</td></tr>
+      <tr><td>Serien-Nr. / serial no.</td><td>TV-0000-DEMO</td></tr>
+    </table>
+    <div class="foot"><span>Made for a demo. Not a real product.</span><span class="ce">CE</span></div>
+  </div>
+</body>
+</html>
