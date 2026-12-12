@@ -174,7 +174,7 @@ function showVisit() {
   const notes = [];
   if (api.id) {
     if (api.filled) {
-      notes.push(`Copilot output from the API (visit ${api.id}), made from cached model answers only ($0).`);
+      notes.push('Copilot answers, made from cached model answers only ($0).');
       if (visit.warnings?.length) notes.push(`Upload notes: ${visit.warnings.join('; ')}.`);
       if (api.costSafety && !api.costSafety.complete) notes.push(api.costSafety.message);
     } else if (!api.up) {
@@ -1831,7 +1831,7 @@ async function loadApiVisit({ retry = visit.source === 'upload' } = {}) {
     showResult(result);
     restoreChanges(result.filled);
     if (detailState && detailPanel.open) renderDetail({ keepScroll: true });
-    replaySource.textContent = `Copilot · visit ${api.id}`;
+    replaySource.textContent = 'Copilot · done';
     replayMessage.textContent = `${result.costSafety?.message ?? ''} ${model.actionable.length} issues to resolve.`.trim();
   } catch (error) {
     if (retry && error.status === 409 && ['created', 'failed'].includes(error.body?.detail?.status)) {
