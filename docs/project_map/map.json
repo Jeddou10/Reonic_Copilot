@@ -2480,6 +2480,25 @@
               "detail": "missing with a note on who could answer, only when every source of the item's topics was analysed; otherwise the item is left out (cache-only runs without transcript facts)."
             },
             {
+              "id": "ans.slotrecheck",
+              "title": "Required photo slot for a system someone said is absent becomes not_applicable",
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/answering/slots_recheck.py",
+                "contracts/photo_categories.json"
+              ],
+              "tests": [
+                "backend/tests/test_slot_recheck.py"
+              ],
+              "detect": {
+                "grep": "def recheck_slots",
+                "path": "backend/src/copilot/answering/*.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "Category presenceTopic (solar thermal, existing PV; not wallbox) -> slot not_applicable only when the planner or a clear statement says False and every claim of the topic is an undisputed False with nothing opposing and no speaker waiting. Photos that saw nothing keep the slot missing with a confirm note. On a copy, before the planner's photos (planner wins)."
+            },
+            {
               "id": "ans.segment",
               "title": "Model call only to map reworded items to a title hint (cut for now)",
               "status": "todo",
