@@ -2,6 +2,20 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Stronger vision step: sol at xhigh effort as the inspector's fallback (B4)
+
+- **Searched for a stronger OpenAI vision model** (user request; about $5.30 spent). Above `gpt-5.6-sol` only the pro models exist (`gpt-5.5-pro`, $30/$180 per 1M tokens). On the hard cases pro was never better than sol at `xhigh` reasoning effort: same meter reading `48312.7` on `r6syot` ($1.23 and 145 s vs $0.046 and 14 s), and the PV roof `1q04fs` stays ambiguous for both. **Rejected: gpt-5.5-pro** (no gain, 25-30x the cost, 10x slower).
+- **Full inspector run with sol at xhigh** on the 46 catalog photos: 26 agree, 0 wrong, 1 overconfident, meter readings 3/3 (low effort: 2 right + 1 caught by the second read), but more abstentions on roofs (tile type 4 vs 7), $3.53 instead of $1.21, 23 s per call on average, and one answer truncated at 6000 output tokens. So xhigh is not better everywhere.
+- **Decided with the user: xhigh as the stronger step, not as the default** (`copilot.photos.inspect.rungs_for`, cascade pattern of `copilot.llm.cascade`):
+  - photos with printed digits (meter, main fuse label, cabinet number): xhigh first, low only if xhigh fails;
+  - photos in a **required** checklist slot that triage marked degraded (blur, dark, glare): the same;
+  - other photos in a required slot: low first, xhigh when the low call failed, any asked answer is below high certainty, or the model saw blur, darkness, glare, overexposure or a finger on the subject;
+  - photos in no required slot: low only.
+  After an escalation **xhigh wins on every topic it answered and the low answer is kept on topics xhigh left open** (xhigh abstains more often). xhigh gets 16000 output tokens. If the budget refuses the xhigh call, the low answer is used.
+- **Rejected triggers:** "partial view", "obstructed" and "could not determine a topic" escalated 28 of 46 photos in the cache-only dry run (roofs are always partly in view; a closed cover cannot be read by thinking harder), and replacing the whole low answer lost three correct tile types.
+- **Measured (the catalog eval treats every photo as required):** 29 agree (low only: 28), 0 wrong, 1 overconfident (the same cabinet photo), meter readings 3/3; xhigh used on 35 of 46 photos (16 directly, 19 escalated); original cost **$3.81 per 46 photos** instead of $1.21. The xhigh answer for `g965f0` cost $0.19 (estimated $0.08; the per-run cap is checked before a call, so one long xhigh call overshot a $0.15 cap); with it, one of its two hints that low answered right is now left to a human (30 -> 29 agree). In a real visit only photos placed in required slots may escalate (`slots.required_files`), so the cost is lower.
+- Owner: workstream B (decided with the user, 2026-12-12).
+
 ## 2026-12-12 — Fact Store rules from the second review (C3)
 
 - **Decided with the user:** fix the eight review findings that give a wrong confident answer or a fake conflict, plus the topic notes. In a second step the user also asked for the four first deferred (unit words, multi-valued replacements, the power-of-ten round-trip, entity merging); the rest stays open work in `docs/FACT_STORE.md` section 12.
