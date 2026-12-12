@@ -157,6 +157,50 @@ def test_consultant_suggestion_is_not_a_statement():
     assert not store.facts and report.refused.get("consultant_suggestion") == 1
 
 
+def _merge_run(text, quote, topic="meters.merge_needed"):
+    intro = "I am the installer."
+    ctx = VisitContext.from_transcript_json(transcript(("A", intro), ("A", text)))
+    store = FactStore(ctx)
+    report = analyst.run(store, FakeText([role("A", "consultant", 0, intro)], [
+        candidate(1, quote, topic, True)]))
+    return store, report
+
+
+def test_consultant_plan_states_a_topic_the_consultant_decides():
+    """meters.merge_needed is `consultantDecides`: "we'd merge those" is the consultant's call (c-002/p-001)."""
+    store, report = _merge_run("Okay, so two active meters. Then we'd merge those into one.",
+                               "Then we'd merge those into one.")
+    assert "consultant_suggestion" not in report.refused, report.dump()
+    assert store.claim("property:main", "meters.merge_needed").value is True
+
+
+@pytest.mark.parametrize("text", [
+    "We could merge those into one.",  # a mere option, not the call
+    "Maybe we'd merge those into one.",  # hedged
+])
+def test_consultant_option_or_hedge_on_a_decided_topic_is_still_not_stated(text):
+    store, report = _merge_run(text, text)
+    assert not store.facts and set(report.refused) & {"consultant_suggestion", "hedge_needs_review"}
+
+
+def test_consultant_suggestion_on_other_topics_is_still_refused():
+    """Only `consultantDecides` topics: a consultant's "we'd" about a grid meter application is still a suggestion."""
+    store, report = _merge_run("Then we'd apply for a second meter.", "Then we'd apply for a second meter.",
+                               topic="grid.apply_for_meter")
+    assert not store.facts and report.refused.get("consultant_suggestion") == 1
+
+
+def test_consultant_decides_is_only_for_stated_talk_topics_and_never_the_customer():
+    from copilot.fusion.topics import Topic, default_catalog
+    assert {t.key for t in default_catalog().topics.values() if t.consultant_decides} == {"meters.merge_needed"}
+    base = {"entity": "customer", "valueType": "bool", "sources": ["talk"], "compare": "none",
+            "eligibleKinds": ["stated", "wish"], "cardinality": "single", "consultantDecides": True}
+    with pytest.raises(ValueError, match="consultantDecides"):
+        Topic.model_validate({"key": "customer.wants_x", **base})
+    with pytest.raises(ValueError, match="consultantDecides"):
+        Topic.model_validate({"key": "x.y", **base, "entity": "property", "sources": ["photo"]})
+
+
 @pytest.mark.parametrize("text", [
     "Beim Nachbarn hat das Dach 35 Grad.",
     "Chez mon voisin le toit fait 35 Grad.",

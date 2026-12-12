@@ -776,7 +776,8 @@
         "inferred"
       ],
       "cardinality": "single",
-      "personalData": false
+      "personalData": false,
+      "consultantDecides": true
     },
     {
       "key": "meter.change_needed",
