@@ -1,0 +1,20 @@
+{
+  "visitId": "s-001-sommer-gas-to-heatpump",
+  "kind": "synthetic",
+  "heldOut": false,
+  "description": "Heat pump visit at the Sommer household: left half of a 1971 semi-detached house (Doppelhaushälfte), wall-hung gas boiler from 2003 with a 150 L cylinder, original 1971 meter cabinet, sealed service connection box, outdoor unit in a 3.40 m side passage. Four speakers in a new order (homeowner is Speaker 1, consultant Speaker 2, wife Speaker 3, the neighbour from the other half over the fence Speaker 4). Traps: tank 'a hundred and twenty, I think' corrected by the label to 150 L; door guessed 'eighty', measured 68 after a self-correction from 70; neighbour distance guessed 'eight metres at least', measured 3.40 m (< 5 m); the neighbour's heat pump, offers and instantaneous heater belong to other properties; the listed villa across the road is not this house; spelled meter id with an explicit I/1 question; §14a module one corrected to module two with a second meter (which is not a merge); the husband gives his date of birth but the contract is in the wife's name; timeline 'as soon as possible' corrected about 17 minutes later to 'four or five months'; ownership only implied; the nameplate photo is announced but not uploaded; a phone call with a bus number in it.",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/testcases/s-001-sommer-gas-to-heatpump/transcript.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_xue694xue694xue6.jpeg",
+    "data/raw/images/Gemini_Generated_Image_3pcwxa3pcwxa3pcw.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg",
+    "data/raw/images/Gemini_Generated_Image_djus69djus69djus.jpeg",
+    "data/raw/images/Gemini_Generated_Image_o3qo1so3qo1so3qo.jpeg",
+    "data/raw/images/Gemini_Generated_Image_1l7ird1l7ird1l7i.jpeg",
+    "data/raw/images/Gemini_Generated_Image_a7y88la7y88la7y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_z587n9z587n9z587.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "Synthetic: fact sheet first (fact_sheet.md), then the transcript written by hand from it (no LLM call, no generated media). Photos are 8 provided catalog photos (data/catalog/photos.json) chosen to fit the fact sheet; where a photo shows something (wall-hung gas boiler with floor-standing cylinder, old wooden-board cabinet with Ferraris meter and screw fuses, reading 27519.4, closed service box, narrow side passage), the fact sheet and transcript agree with it. No deliberate photo contradiction in this visit (that is in s-002)."
+}
