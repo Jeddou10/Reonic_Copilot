@@ -17,12 +17,19 @@ class Category:
     id: str
     title: str
     description: str
+    presence_topic: str | None = None
+    """The presence topic (contracts/topics.json) that says whether the house has what this category shows."""
 
 
 @lru_cache(maxsize=4)
 def load_categories(path: Path = CATEGORIES_PATH) -> tuple[Category, ...]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return tuple(Category(c["id"], c["title"], c["description"]) for c in data["categories"])
+    return tuple(Category(c["id"], c["title"], c["description"], c.get("presenceTopic")) for c in data["categories"])
+
+
+def presence_topics(path: Path = CATEGORIES_PATH) -> dict[str, str]:
+    """Category id -> its presence topic, for the categories that have one (solar thermal, existing PV, wallbox)."""
+    return {c.id: c.presence_topic for c in load_categories(path) if c.presence_topic}
 
 
 def category_ids(path: Path = CATEGORIES_PATH) -> list[str]:

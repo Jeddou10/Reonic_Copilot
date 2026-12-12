@@ -78,6 +78,8 @@ class SlotResult:
     """(file, problems) of matching photos that triage marked unusable: the photo exists but needs a retake."""
     doubts: list[str] = field(default_factory=list)
     """Why a human must confirm the placed photos (e.g. the panel check could not tell PV from solar thermal)."""
+    evidence: list[dict] = field(default_factory=list)
+    """Evidence that is not a placed photo, e.g. the facts behind a suggested `not_applicable` (item answering, C4)."""
 
 
 # ------------------------------------------------------------------------------------------------ loading
@@ -450,6 +452,7 @@ def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> lis
         evidence, notes = [], []
         for r in rs:
             evidence += [{"type": "photo", "file": p.file, "note": f"{r.slot.part_title}: {p.reason}"} for p in r.placements]
+            evidence += [e for e in r.evidence if e not in evidence]
             if r.status == "missing" and r.unusable:
                 notes.append(f"'{r.slot.part_title}': photo exists but is unusable, retake needed.")
             elif r.status == "missing":
