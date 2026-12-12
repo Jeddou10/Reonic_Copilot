@@ -272,22 +272,48 @@ _UNIT_ALONE_AFTER_NUMBER: list[tuple[re.Pattern, str | None]] = [
 ]
 
 
+# Two numbers joined as a range or a pair share the unit said after the second: "fourteen or sixteen centimetres",
+# "a sixteen or a nineteen kilowatt unit", "ten to twelve metres", "seventy maybe eighty centimetres", "70-80 cm",
+# "70/80 cm", "3x4 m", "three by four metres", "between seventy and eighty centimetres". A bare "and" does not: "the
+# roof is about 35 and 10 metres long" names two things.
+_RANGE_SEP = re.compile(r"\s(?:or\s+maybe|or|maybe|to|by|x)\s+(?:an?\s+)?|\s?[-/x]\s?")
+_BETWEEN = re.compile(r"\bbetween\s+(.+?)\s+and\s+(.+)$")
+
+
 def _shares_next_unit(chunk: str) -> bool:
-    """True when the text ends with "<number> or/to <number>", the unit after it then belongs to both: "fourteen or
-    sixteen centimetres", "a sixteen or a nineteen kilowatt unit", "ten to twelve metres". Not "and": "the roof is
-    about 35 and 10 metres long" names two things."""
-    m = re.fullmatch(r"(.*)\s(?:or|to)\s+(?:an?\s+)?(.*)", chunk.strip())
-    return bool(m and _NUMBER_BEFORE.search(m[1]) and re.match(_NUMBER_START, m[2]) and len(find_numbers(m[2])) == 1)
+    """True when the text ends with two numbers joined as a range or a pair (_RANGE_SEP, _BETWEEN): the unit right
+    after the second then belongs to the first too."""
+    tail = chunk.strip()[-120:]  # only the end matters; keeps a long quote linear
+    mentions = find_numbers(tail)
+    if len(mentions) < 2:
+        return False
+
+    def last_number(x: str) -> bool:  # x is exactly the last number of the chunk ("five" is not "twenty-five")
+        found = find_numbers(x)
+        return (len(found) == 1 and found[0].text == mentions[-1].text and bool(re.match(_NUMBER_START, x))
+                and bool(_NUMBER_BEFORE.search(x)))
+
+    between = _BETWEEN.search(tail)
+    if between and last_number(between[2]) and len(find_numbers(between[1])) == 1 and _NUMBER_BEFORE.search(between[1]):
+        return True
+    return any(_NUMBER_BEFORE.search(tail, 0, m.start()) and last_number(tail[m.end():]) for m in _RANGE_SEP.finditer(tail))
 
 
-def _bound_units(t: str) -> list[tuple[int, int, str]]:
-    """(start, end, unit) of every unit word in the normalized text that belongs to the number right before it."""
+def _bound_units(t: str) -> list[tuple[int, int, str, bool]]:
+    """(start, end, unit, weak) of every unit word in the normalized text that belongs to the number right before it.
+    `weak`: a unit alone after a pause ("2019. Metres?") or "meter(s)" (in speech often the device, "the 2019 meter");
+    on a topic without a unit (a year, a count) such a word does not take the number's plain reading away."""
     found = []
+
+    def mask(m: re.Match, unit: str | None, weak: bool) -> str:
+        s, e = m.span("u")
+        u = m.group("u")
+        found.append((s, e, unit or next(iter(units_mentioned(u))), weak or u.startswith("meter")))
+        return m.group(0)[:s - m.start()] + "|" * (e - s)  # 'kilowatt hours' must not also count as 'kilowatt'
+
     for pattern, unit in [*_OTHER_KIND_UNITS, *_UNIT_WORDS, *_UNIT_ALONE_AFTER_NUMBER]:
-        for m in list(pattern.finditer(t)):
-            s, e = m.span("u")
-            found.append((s, e, unit or next(iter(units_mentioned(m.group("u"))))))
-            t = t[:s] + "|" * (e - s) + t[e:]  # 'kilowatt hours' must not also count as 'kilowatt'; positions stay
+        weak = pattern is _UNIT_ALONE_AFTER_NUMBER[0][0]
+        t = pattern.sub(lambda m, unit=unit, weak=weak: mask(m, unit, weak), t)  # one pass per pattern, same length
     return sorted(found)
 
 
@@ -301,10 +327,12 @@ def roundtrip_readings(quote: str, topic_unit: str | None, year: bool = False) -
     fallback = quote_conversion_factors(quote, topic_unit)
     out: list[tuple[set[float], set[float]]] = []
 
-    def add(chunk: str, unit: str | None) -> None:
+    def add(chunk: str, unit: str | None, weak: bool = False) -> None:
         mentions = find_numbers(chunk)
+        if weak and not topic_unit:
+            unit = None  # "Installed 2019. Metres?", "the 2019 meter" on a year topic: 2019 keeps its reading
         tied = {len(mentions) - 1} if unit is not None else set()  # the number right before the unit
-        if tied and _shares_next_unit(chunk):
+        if tied and len(mentions) > 1 and _shares_next_unit(chunk):
             tied.add(len(mentions) - 2)
         for n, m in enumerate(mentions):
             if n in tied:
@@ -317,8 +345,8 @@ def roundtrip_readings(quote: str, topic_unit: str | None, year: bool = False) -
                 out.append((readings, factors))
 
     pos = 0
-    for start, end, unit in _bound_units(t):
-        add(t[pos:start], unit)
+    for start, end, unit, weak in _bound_units(t):
+        add(t[pos:start], unit, weak)
         pos = end
     add(t[pos:], None)
     return out

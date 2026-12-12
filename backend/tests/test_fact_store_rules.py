@@ -840,3 +840,34 @@ def test_aggregate_is_checked_when_the_catalog_loads():
         Topic.model_validate({**base, "aggregate": "max"})
     with pytest.raises(ValueError, match="single-valued number topic"):
         Topic.model_validate({**base, "aggregate": "min", "cardinality": "multi"})
+
+
+def test_a_range_or_pair_shares_the_unit_said_after_it():
+    """Check on PR #44: with the unit bound only to the last number, the first number of a range fell back to factor 1:
+    70 m against "70-80 cm", 10 cm against "10-12 metres", 3 cm against "3x4 m". A bare "and" still does not share
+    ("The roof is about 35 and 10 metres long" is a 35 deg pitch), so "70 and 80 cm" stays a known gap."""
+    m, cm = "hp_outdoor.distance_to_neighbour_m", "hp_indoor.passage_width_cm"
+    cases = [(m, 70, "between seventy and eighty centimetres"), (m, 70, "70-80 cm"), (m, 70, "70 - 80 cm"),
+             (m, 70, "70/80 cm"), (m, 70, "70\u201380 cm"), (m, 70, "seventy maybe eighty centimetres"),
+             (m, 70, "seventy or maybe eighty centimetres"), (cm, 10, "10-12 metres"), (cm, 3, "3x4 m"),
+             (cm, 3, "three by four metres")]
+    store = store_with([("Speaker 1", q) for *_, q in cases], {"Speaker 1": "consultant"})
+    for seg, (topic, value, quote) in enumerate(cases):
+        res = store.record_fact(said(topic, value, "measured", seg, quote))
+        assert not res.ok and "cannot be derived" in " ".join(res.reasons), quote
+    assert store.fact(ok(store, said(m, 0.7, "measured", 1, cases[1][2]))).value == 0.7
+    assert store.fact(ok(store, said(cm, 300, "measured", 8, cases[8][2]))).value == 300
+    store2 = store_with([("Speaker 2", "The roof is about 35 and 10 metres long")], {"Speaker 2": "homeowner"})
+    assert store2.fact(ok(store2, said("roof.pitch_deg", 35, "stated", 0, "The roof is about 35 and 10 metres long")))
+
+
+def test_a_year_keeps_its_reading_next_to_a_stray_unit_word_but_not_with_its_own_unit():
+    """Check on PR #44: "Installed 2019. Metres?" and "the 2019 meter" (the device) lost the year; "nineteen kilowatts"
+    must still not verify 2019."""
+    lines = [("Speaker 2", "Installed 2019. Metres?"), ("Speaker 2", "That is the 2019 meter."),
+             ("Speaker 1", "Your house needs nineteen kilowatts.")]
+    store = store_with(lines, {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    assert store.fact(ok(store, said("heating.install_year", 2019, "stated", 0, lines[0][1]))).value == 2019
+    assert store.fact(ok(store, said("property.build_year", 2019, "stated", 1, lines[1][1]))).value == 2019
+    res = store.record_fact(said("heating.install_year", 2019, "stated", 2, lines[2][1]))
+    assert not res.ok and "cannot be derived" in " ".join(res.reasons)
