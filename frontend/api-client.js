@@ -2,8 +2,9 @@
 // run it with a fake fetch. server.mjs forwards /api/health and /api/visits* to the API, so every
 // URL here is relative and works on the page's own origin.
 //
-// Cost rule: nothing here ever sends maxUsd, so every run, edit and photo uses cached model answers
-// only ($0). The API says what it could not analyse in costSafety.message.
+// Cost rule: the page never sends maxUsd, so the server's COPILOT_API_MAX_USD applies to every run, edit
+// and photo (unset = open, 0 = cached model answers only, else a cap; /api/health spendAllowedUsd says
+// which: null = open). The API says what it could not analyse in costSafety.message.
 
 export const AUTHOR = 'Installer';
 
@@ -35,14 +36,126 @@ export function visitForm({ visitId, meta = {}, photos = [], transcript = null, 
   return form;
 }
 
-// What the board checks before sending (the API checks everything again).
-export function newVisitProblems({ name, address, photos = [], transcript = null, voiceNotes = [] }) {
+// What the board checks before sending (the API checks everything again). Only the name and the
+// address are needed: photos, the transcript and voice notes can be added later on the visit page.
+export function newVisitProblems({ name, address }) {
   const problems = [];
   if (!String(name ?? '').trim()) problems.push('Add the homeowner’s name.');
   if (!String(address ?? '').trim()) problems.push('Add the address.');
-  if (!photos.length && !transcript && !voiceNotes.length) problems.push('Add photos, the transcript JSON or a voice note: the copilot needs something to analyse.');
   return problems;
 }
+
+// True when "New visit" has something for the copilot to analyse (then it runs at once).
+export const hasFiles = ({ photos = [], transcript = null, voiceNotes = [] }) => Boolean(photos.length || transcript || voiceNotes.length);
+
+// "Add to this visit": the multipart body of POST /api/visits/{id}/inputs. The original files as
+// picked or captured (a re-encoded photo misses the model cache); never maxUsd.
+export function inputsForm({ photos = [], transcript = null, voiceNotes = [], author = AUTHOR }) {
+  const form = new FormData();
+  for (const photo of photos) form.append('photos', photo, photo.name);
+  if (transcript) form.append('transcript', transcript, transcript.name);
+  for (const note of voiceNotes) form.append('voiceNotes', note, note.name);
+  if (author) form.append('author', author);
+  return form;
+}
+
+// What a visit already has, from its summary: `inputs` when the API sends it, else the older
+// fields (photos, hasTranscript, voiceNotes).
+export function inputsOf(summary) {
+  const given = summary?.inputs;
+  const names = (list) => (Array.isArray(list) ? list.map((entry) => basename(typeof entry === 'string' ? entry : entry?.name ?? entry?.audio ?? '')).filter(Boolean) : []);
+  if (given && typeof given === 'object') {
+    return { photos: names(given.photos), transcript: given.transcript ? basename(given.transcript) : null, voiceNotes: names(given.voiceNotes) };
+  }
+  return { photos: names(summary?.photos), transcript: summary?.hasTranscript ? 'transcript' : null, voiceNotes: names(summary?.voiceNotes) };
+}
+
+export const hasInputs = (inputs) => Boolean(inputs && (inputs.photos?.length || inputs.transcript || inputs.voiceNotes?.length));
+
+// The inputs after a 202 from /inputs, before the summary is read again.
+export function mergeInputs(inputs, added = {}) {
+  const base = inputs ?? { photos: [], transcript: null, voiceNotes: [] };
+  return {
+    photos: [...new Set([...(base.photos ?? []), ...(added.photos ?? [])])],
+    transcript: added.transcript ?? base.transcript ?? null,
+    voiceNotes: [...new Set([...(base.voiceNotes ?? []), ...(added.voiceNotes ?? [])])],
+  };
+}
+
+const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// "12 photos · transcript · 1 voice note" (empty when there is nothing yet).
+export function inputsSummaryText(inputs) {
+  if (!inputs) return '';
+  return [
+    inputs.photos?.length ? counted(inputs.photos.length, 'photo') : '',
+    inputs.transcript ? 'transcript' : '',
+    inputs.voiceNotes?.length ? counted(inputs.voiceNotes.length, 'voice note') : '',
+  ].filter(Boolean).join(' · ');
+}
+
+// "3 photos and the transcript" from a 202's `added` (or the files about to be sent).
+export function addedText(added = {}) {
+  const parts = [
+    added.photos?.length ? counted(added.photos.length, 'photo') : '',
+    added.transcript ? 'the transcript' : '',
+    added.voiceNotes?.length ? counted(added.voiceNotes.length, 'voice note') : '',
+  ].filter(Boolean);
+  if (parts.length < 2) return parts[0] ?? 'nothing';
+  return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
+}
+
+// ---------- photo check right after a shot or a pick (POST /api/visits/{id}/photos/check) ----------
+
+// The badge a photo gets from its check: the model's view (mode=full) wins over the code check
+// (mode=code: blur, dark, glare). null while nothing has answered (no badge, never blocks sending).
+export function photoCheckState(code = null, full = null) {
+  const check = full ?? code;
+  if (!check) return null;
+  const tone = { good: 'good', degraded: 'warn', unusable: 'bad' }[check.usable];
+  if (!tone) return null;
+  return {
+    tone,
+    label: { good: 'Looks good', warn: 'Check this photo', bad: 'Not usable' }[tone],
+    problems: (check.problems ?? []).map(sentence).filter(Boolean),
+    tips: (check.tips ?? []).map(sentence).filter(Boolean),
+    shows: String(check.shows ?? '').trim() || null,
+    issues: check.issues ?? [],
+    byModel: check.checkedBy === 'model' || Boolean(full),
+  };
+}
+
+// A short line for the live camera view as soon as the code check flags the shot ("" when fine).
+export function cameraToast(check) {
+  if (!check || check.usable === 'good') return '';
+  const ids = (check.issues ?? []).join(' ').toLowerCase();
+  if (/blur/.test(ids)) return 'Blurry — hold still and retake';
+  if (/dark/.test(ids)) return 'Too dark — add light and retake';
+  if (/glare|bright|overexpos/.test(ids)) return 'Glare — change the angle and retake';
+  const first = check.problems?.[0];
+  return first ? `${sentence(first).replace(/\.$/, '')} — retake?` : '';
+}
+
+// Whether the photo starts ticked for sending: "Not usable" ones are unticked by default.
+export const includeByDefault = (state) => state?.tone !== 'bad';
+
+// "Add 5 photos (1 needs a retake)" for the photos that are ticked.
+export function sendPhotosLabel(entries) {
+  const ticked = entries.filter((entry) => entry.include !== false);
+  if (!ticked.length) return entries.length ? 'Tick a photo to add' : 'Add photos';
+  const flagged = ticked.filter((entry) => ['warn', 'bad'].includes(entry.state?.tone) && !entry.kept).length;
+  return `Add ${counted(ticked.length, 'photo')}${flagged ? ` (${flagged} ${flagged === 1 ? 'needs' : 'need'} a retake)` : ''}`;
+}
+
+// A check that cannot run here (no endpoint yet, not implemented, API away): no badge, no error.
+export const checkUnavailable = (error) => [0, 404, 405, 501, 502, 503].includes(error?.status);
+
+// A run refused because the visit has no photo, transcript or voice note yet (422 from /run).
+export function nothingToAnalyse(error) {
+  const detail = error?.body?.detail;
+  return error?.status === 422 && Boolean(detail?.problems?.some((problem) => /nothing to analyse/i.test(reasonOf(problem))));
+}
+
 
 // null when the file is JSON (or there is no file), else one sentence.
 export async function checkJsonFile(file, what) {
@@ -148,7 +261,7 @@ export function problemText(status, body) {
   return `The copilot API answered with an error (${status}).`;
 }
 
-// A 409 from GET /result while the run (or the $0 rebuild after an API restart) is still going.
+// A 409 from GET /result while the run (or the cache-only rebuild after an API restart) is still going.
 export const keepPolling = (status, body) => status === 409 && ['queued', 'running', 'stored'].includes(body?.detail?.status);
 
 // A refused upload as lists to show under the form: every problem, and the warnings.
@@ -205,7 +318,7 @@ export function createClient({ fetchFn = (...args) => fetch(...args), wait = sle
     // 30 s: a cold API start loads the pipeline first; a stopped API answers at once (502 from server.mjs).
     health: () => call('/api/health', { signal: globalThis.AbortSignal?.timeout?.(30000) }),
     fromTestcase: (caseId, apiId) => call(`/api/visits/from-testcase/${enc(caseId)}?visitId=${enc(apiId)}`, { method: 'POST' }),
-    // An empty body: a cache-only run. Never maxUsd.
+    // An empty body: never maxUsd, so the server's COPILOT_API_MAX_USD applies (unset = open, 0 = cache only).
     run: (apiId) => call(`${visitPath(apiId)}/run`, json('POST', {})),
     summary: (apiId) => call(visitPath(apiId)),
     list: () => call('/api/visits'),
@@ -245,12 +358,26 @@ export function createClient({ fetchFn = (...args) => fetch(...args), wait = sle
       form.append('author', AUTHOR);
       return call(`${visitPath(apiId)}/photos`, { method: 'POST', body: form });
     },
+    // Photos, the transcript and voice notes added after the visit was created: the API stores them
+    // and starts a new run itself (202 queued; the server's spending default); waitForResult follows it.
+    addInputs: (apiId, files) => call(`${visitPath(apiId)}/inputs`, { method: 'POST', body: inputsForm(files) }),
+    // Checks photos without storing them or starting a run: mode 'code' (blur, dark, glare; about a
+    // second, $0) or 'full' (adds what the photo shows; its model answers are reused by the run).
+    checkPhotos(apiId, files, mode = 'code') {
+      const form = new FormData();
+      for (const file of files) form.append('photos', file, file.name);
+      return call(`${visitPath(apiId)}/photos/check?mode=${enc(mode)}`, { method: 'POST', body: form });
+    },
     // The result once the run is done: polls GET /result and keeps going through 409 queued/running
     // (also right after an API restart, while the visit is rebuilt from the cache).
+    // A visit re-run after "Add to this visit" still answers with its previous result while the new
+    // run is queued or running (200, status queued/running): that one is skipped too.
     async waitForResult(apiId, { onStatus = () => {} } = {}) {
       for (let poll = 0; poll < maxPolls; poll += 1) {
         try {
-          return await call(`${visitPath(apiId)}/result`);
+          const result = await call(`${visitPath(apiId)}/result`);
+          if (!['queued', 'running'].includes(result?.status)) return result;
+          onStatus(result.status);
         } catch (error) {
           if (!(error instanceof ApiError) || !keepPolling(error.status, error.body)) {
             const detail = error.body?.detail;
