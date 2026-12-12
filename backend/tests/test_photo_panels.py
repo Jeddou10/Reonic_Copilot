@@ -15,7 +15,7 @@ from copilot.photos.models import PhotoAnalysis, PhotoQuality
 
 
 def cues(panels="yes", grid="no", pipes="no", tubes="no") -> P.PanelCuesVLM:
-    return P.PanelCuesVLM(panels_visible=panels, cell_grid=grid, pipes=pipes, glass_tubes=tubes, note="n")
+    return P.PanelCuesVLM(panels_visible=panels, cell_grid=grid, pipes=pipes, glass_tubes=tubes, note="n", panels_box=None)
 
 
 @pytest.mark.parametrize(("c", "kind"), [
@@ -34,7 +34,7 @@ def test_decide_uses_only_decisive_cues(c, kind):
 
 def test_panel_prompt_loads_with_a_version():
     p = load_prompt(Path(P.__file__).parent / "prompts" / "panel_check.md")
-    assert p.version == "1.0" and "cell_grid" in p.text and "pipes" in p.text
+    assert p.version == "1.1" and "cell_grid" in p.text and "panels_box" in p.text and "pipes" in p.text
 
 
 # ---------------------------------------------------------------------------------- slot assigner
@@ -136,3 +136,59 @@ def test_inspector_runs_the_panel_check_only_when_panels_are_claimed(tmp_path):
     assert not any(x.value is True for x in store.facts_for("solar_thermal:main", "solar_thermal.present"))
     pv = next(p for p in rep.photos if p.file == "pv.jpg")
     assert pv.panel_check.startswith("panel check: pv") and any("solar_thermal.present" in r for r in pv.refused)
+
+
+# ---------------------------------------------------------------------------------- zoomed retry when unclear
+
+class PanelLLM:
+    """Answers the panel prompt: the full photo by `full`, any zoomed crop by `zoom`."""
+
+    def __init__(self, full: P.PanelCuesVLM, zoom: P.PanelCuesVLM | None = None):
+        self.full, self.zoom, self.calls = full, zoom, []
+
+    def vision_json(self, *, image_path, effort=None, **kw):
+        from copilot.llm import LLMResult
+        zoomed = "_panels_" in Path(image_path).name
+        self.calls.append((Path(image_path).name, effort))
+        return LLMResult(parsed=self.zoom if zoomed else self.full, cache_hit=True, usd=0.0, model="fake")
+
+
+def photo(tmp_path: Path) -> Path:
+    import numpy as np
+    from PIL import Image
+    p = tmp_path / "roof.jpg"
+    Image.fromarray(np.random.default_rng(0).integers(0, 255, (384, 704, 3), dtype=np.uint8)).save(p)
+    return p
+
+
+BOX = P.PanelBox(x=0.35, y=0.3, w=0.3, h=0.25)
+
+
+def test_unclear_cues_get_one_zoomed_look(tmp_path):
+    llm = PanelLLM(cues().model_copy(update={"panels_box": BOX}), cues(grid="yes"))
+    v = P.panel_checker(llm, crop_dir=tmp_path / "c")(photo(tmp_path))
+    assert v.kind == "pv" and "zoomed crop" in v.why
+    assert [e for _, e in llm.calls] == [None, "medium"] and llm.calls[1][0].endswith(".png")
+
+
+def test_still_unclear_on_the_crop_stays_unclear(tmp_path):
+    llm = PanelLLM(cues().model_copy(update={"panels_box": BOX}), cues())
+    v = P.panel_checker(llm, crop_dir=tmp_path / "c")(photo(tmp_path))
+    assert v.kind == "unclear" and "also on a zoomed crop" in v.why
+
+
+@pytest.mark.parametrize("first", [cues(pipes="yes").model_copy(update={"panels_box": BOX}), cues()])
+def test_no_retry_when_decided_or_without_a_box(tmp_path, first):
+    llm = PanelLLM(first)
+    P.panel_checker(llm, crop_dir=tmp_path / "c")(photo(tmp_path))
+    assert len(llm.calls) == 1
+
+
+def test_zoom_crop_enlarges_the_panels_and_is_reused(tmp_path):
+    from PIL import Image
+    src = photo(tmp_path)
+    a = P.zoom_crop(src, BOX, tmp_path / "c")
+    assert a == P.zoom_crop(src, BOX, tmp_path / "c")
+    with Image.open(a) as im:
+        assert max(im.size) == P.ZOOM_LONG_SIDE  # 0.36 x 704 px enlarged
+    assert P.zoom_crop(src, P.PanelBox(x=0.5, y=0.5, w=0.001, h=0.3), tmp_path / "c") is None
