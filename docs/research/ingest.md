@@ -259,7 +259,7 @@ keyword arguments (tests, refine) is not normalised, and `problems()` still refu
    (NFKD ASCII fold, other characters -> `_`, suffix from the content) and unique with `_2`, `_3`, ... .
 5. A photo whose evidence name equals its basename is used **in place** (no copy: `data/raw` and test cases are not
    duplicated). A renamed photo is copied byte for byte (`shutil.copyfile`, never re-encoded) to
-   `out/visits/<visit_id>/inputs/photos/<evidence name>`; `photo_sources[name] = original`.
+   `out/visits/<visit_id>/inputs/<load time>/photos/<evidence name> (one folder per load, see DECISIONS)`; `photo_sources[name] = original`.
 6. More than `MAX_PHOTOS` (proposal 200) -> problem.
 
 Because the copy keeps the bytes, `triage` gives the same sha256, the LLM cache hits, and `PhotoAnalysis.file` is the
@@ -314,7 +314,7 @@ Nothing else in `pipeline.py`, `refine`, `eval` or the tests needs to change.
   writes each upload under `out/visits/<slug>/inputs/` with the safe unique name (basename only: P20), then runs the
   same checks. The API maps `UploadFile` -> `(file.filename, await file.read())` and returns `problems()` as 422.
 - The UI server (#63) serves photos only from `data/raw/images`; for uploaded or renamed photos it must also look in
-  `out/visits/<id>/inputs/photos/` (coordination note for D1, not part of this work).
+  `out/visits/<id>/inputs/<load time>/photos/` (coordination note for D1, not part of this work).
 
 ### When unsure
 
@@ -395,7 +395,7 @@ stretch (license flag above).
 | Staged copies fill the disk | only renamed photos are copied; `out/` is gitignored |
 | `triage.analyse` still crashes on a photo that ingest did not see (refine's added photos, direct `VisitInput`) | report to the triage owner: wrap `compute_metrics` in its try block -> `unusable` with the reason (one line, matches its own docstring). Not part of ingest |
 | `MAX_PHOTOS` too low for a real large visit | a constant in one place; refuse message says how to proceed; team decision |
-| UI cannot show uploaded/renamed photos | coordination note for #63/A5: also serve `out/visits/<id>/inputs/photos/` |
+| UI cannot show uploaded/renamed photos | coordination note for #63/A5: also serve `out/visits/<id>/inputs/<load time>/photos/` |
 
 **Open questions for the team:** (1) `MAX_PHOTOS` value (proposal 200). (2) HEIC: refuse tonight (proposed) or add
 pillow-heif (GPLv2 x265 bundled in its wheels). (3) Should a byte-identical duplicate be dropped (proposed) or kept

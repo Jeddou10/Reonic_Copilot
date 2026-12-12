@@ -24,7 +24,7 @@ class VisitInput:
     voice_languages: tuple[str, ...] = ()
     # Filled by the loaders (copilot.ingest.load). A VisitInput built directly (tests, refine) keeps the defaults.
     photo_sources: dict[str, str] = field(default_factory=dict)
-    """Evidence name -> original path or upload name, only where they differ (renamed photos; ingest PR 2)."""
+    """Evidence name -> original path or upload name, only where they differ (renamed or copied photos)."""
     warnings: list[str] = field(default_factory=list)
     """Accepted with a change (normalised, slugged, ...): copied into run.json warnings."""
     load_problems: list[str] = field(default_factory=list)
@@ -41,7 +41,8 @@ class VisitInput:
     @classmethod
     def from_paths(cls, visit_id: str, checklist: Path | None, photos: list[Path],
                    transcript: Path | None = None) -> VisitInput:
-        """Photos may be files or folders (every image inside, sorted by name). No checklist = transcript-only run."""
+        """Photos may be files or folders (read recursively, checked by content, see copilot.ingest.photos). No checklist =
+        transcript-only run."""
         from copilot.ingest.load import load_paths
 
         return load_paths(visit_id, checklist, photos, transcript)
@@ -63,6 +64,10 @@ class VisitInput:
         out += [f"voice note not found: {path}" for path in self.raw_voice_notes if not path.is_file()]
         out += [f"voice note {path.name} has an unsupported audio format; use {', '.join(sorted(AUDIO_SUFFIXES))}"
                 for path in self.raw_voice_notes if path.suffix.lower() not in AUDIO_SUFFIXES]
+        if not (self.photos or self.transcript or self.voice_notes or self.raw_voice_notes):
+            skipped = [w for w in self.warnings if w.endswith("; skipped")]
+            out.append("nothing to analyse: give photos, a transcript or a voice note"
+                       + (f" ({'; '.join(skipped[:5])})" if skipped else ""))
         names = [p.name for p in [*self.voice_notes, *self.raw_voice_notes]]
         out += [f"two voice notes share the filename {n}" for n in sorted({n for n in names if names.count(n) > 1})]
         return list(dict.fromkeys(out))  # a loader problem and the same check here are reported once
