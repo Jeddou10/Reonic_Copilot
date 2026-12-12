@@ -209,7 +209,8 @@ export function installerEdits(filled) {
     const user = (answer.evidence ?? []).find((entry) => entry.type === 'user');
     const first = answer.history?.[0];
     if (user && first) {
-      items[id] = { ...answer, status: first.status, value: first.value ?? null, evidence: first.evidence ?? [], note: first.note ?? null, history: [] };
+      // A replaced conflict keeps its other sides in history (copilot.refine), so the draft lists them again.
+      items[id] = { ...answer, status: first.status, value: first.value ?? null, evidence: first.evidence ?? [], note: first.note ?? null, alternatives: first.alternatives ?? [], history: [] };
       edits.push({ itemId: id, at: user.at ?? null });
     } else items[id] = answer;
   }

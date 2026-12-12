@@ -2,6 +2,20 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — A settled conflict keeps its sides in history; "Changes" lists them (D3/stage 10)
+
+- **Decided:**
+  - `copilot.refine.user_answer` adds `alternatives` to the history entry when the replaced answer had them. This is additive: the schema's history items are plain objects, and `docs/OUTPUT_CONTRACT.md` is updated.
+  - The page's `installerEdits` restores them into the rebuilt draft.
+  - A conflict without a chosen value is described by its distinct sides joined with "vs" (`describeField` in `frontend/checklist-model.js`), the same wording as the conflict flags.
+- **Why:**
+  - Before, "Changes" said "AI draft: Conflicting: Photo", and the demo video shows that line.
+  - After a reload the sides were lost, because history kept only status, value, evidence and note.
+- **Rejected:**
+  - Deriving the sides from the history evidence in the browser: the evidence does not say which side each piece supports.
+  - Labelling the draft "Conflicting" alone: it hides what the planner chose between.
+- **Known:** edits saved before this change have no `alternatives` in history. After a reload they show the old wording, with no crash.
+- Owner: D3 frontend wiring and stage 10 Refine.
 ## 2026-12-12 — One verbatim quote check for the Fact Store and grounding (A4)
 
 - **Decided:** the fact-time check (`verify_fact`) and grounding (`check_evidence`) both call `copilot.fusion.quotes.check_quote`. The rule combines the strict parts of both old checks:
