@@ -13,6 +13,7 @@ const publicFiles = new Map([
   ['/visits.js', 'visits.js'],
   ['/visit-store.js', 'visit-store.js'],
   ['/checklist-model.js', 'checklist-model.js'],
+  ['/checklist-overview.js', 'checklist-overview.js'],
   ['/index.html', 'index.html'],
   ['/styles.css', 'styles.css'],
   ['/app.js', 'app.js'],
