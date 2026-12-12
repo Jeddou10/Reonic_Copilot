@@ -151,3 +151,35 @@ def test_the_narrowest_point_on_any_object_raises_the_passage_warning():
     s.set_speaker("Speaker 1", "consultant")
     talk(s, "hp_indoor.passage_width_cm", 60, 0, "The door is sixty wide", "hp_indoor_site:door", kind="measured")
     assert "rule-access_too_narrow" in flag_ids(s)
+
+
+# ------------------------------------------------------------------------------------- quoted wishes read cleanly
+
+def test_quoted_texts_join_cleanly_and_a_bare_number_reply_moves_to_the_note():
+    """Demo finding (c-002): "Other wish: The cooker we'd like to keep., I'd hoped for forty" on screen."""
+    from copilot.answering.render import is_fragment, value_text
+
+    topic = store().catalog.get("customer.other_wish")
+    assert value_text(topic, ["The cooker we'd like to keep.", "No heat pump on the front"]) == \
+        "The cooker we'd like to keep; No heat pump on the front"
+    assert is_fragment("I'd hoped for forty") and is_fragment("Honestly, 40.")
+    assert not is_fragment("Keep the old one.") and not is_fragment("The cooker we'd like to keep.")
+
+    s = FactStore(VisitContext(visit_id="wish", photos=set(), segments=[
+        Segment(0, 0.0, "Speaker 1", "So all in, we're at around sixty-two thousand."),
+        Segment(1, 4.0, "Speaker 2", "Honestly, I'd hoped for forty."),
+        Segment(2, 8.0, "Speaker 1", "And the gas stays for the cooker?"),
+        Segment(3, 12.0, "Speaker 2", "Well, yes. The cooker we'd like to keep.")]))
+    s.set_speaker("Speaker 1", "consultant")
+    s.set_speaker("Speaker 2", "homeowner")
+    for seg, quote, value in ((1, "Honestly, I'd hoped for forty", "I'd hoped for forty"),
+                              (3, "The cooker we'd like to keep", "The cooker we'd like to keep")):
+        res = s.record_fact({"topic": "customer.other_wish", "value": value, "kind": "wish",
+                             "extractedBy": {"stage": "transcript_analyst"},
+                             "evidence": [{"type": "transcript", "segments": [seg], "quote": quote}]})
+        assert res.ok, res.reasons
+    it = item("Other customer wishes")
+    a = next(x for x in answer_items([it], ITEM_MAP, s, {"photo", "talk"}).answers)
+    assert a["status"] == "filled" and "forty" not in a["value"]["text"] and "cooker" in a["value"]["text"]
+    assert "I'd hoped for forty" in a["note"]
+    assert any("forty" in (e.get("quote") or "") for e in a["evidence"])  # still cited
