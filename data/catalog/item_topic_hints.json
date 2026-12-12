@@ -205,11 +205,7 @@
       "title": "Details of the existing system",
       "topics": [
         "pv_existing.detail"
-      ],
-      "onlyIf": {
-        "topic": "pv_existing.present",
-        "equals": true
-      }
+      ]
     },
     {
       "title": "Meter number",

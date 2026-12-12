@@ -283,8 +283,9 @@ def meter_store(merge: bool | None) -> FactStore:
 def test_the_merge_item_is_conditional_in_the_map():
     link = ItemTopicMap.load().get(item(MERGED)["id"])
     assert link.only_if.topic == "meters.merge_needed" and link.only_if.equals is True
+    # details of an existing system imply the system: no condition there (they would wait for pv_existing.present)
     details = ItemTopicMap.load().get(item("Details of the existing system (kWp, inverter type, year installed)")["id"])
-    assert details.only_if.topic == "pv_existing.present"
+    assert details.only_if is None
 
 
 def test_condition_false_suggests_not_applicable_with_its_evidence():

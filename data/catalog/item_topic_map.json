@@ -320,11 +320,7 @@
       ],
       "path": "2.0.5",
       "itemType": "Freetext",
-      "title": "Details of the existing system (kWp, inverter type, year installed)",
-      "onlyIf": {
-        "topic": "pv_existing.present",
-        "equals": true
-      }
+      "title": "Details of the existing system (kWp, inverter type, year installed)"
     },
     {
       "itemId": "02312763-1094-45f4-89a8-7df62a843f2e",
