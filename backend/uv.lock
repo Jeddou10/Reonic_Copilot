@@ -1427,7 +1427,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "av", specifier = ">=16" },
-    { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.167" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "langfuse", specifier = ">=4.7,<5" },
     { name = "numpy", specifier = ">=1.26" },

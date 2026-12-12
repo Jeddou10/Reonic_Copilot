@@ -358,3 +358,29 @@ def test_real_upload_of_c001_matches_the_offline_pipeline(tmp_path):
     want = run_visit(VisitInput.from_visit_json(C001), mode="offline", out_root=None).filled["items"]
     assert {k: (v["status"], v.get("value")) for k, v in got.items()} == \
            {k: (v["status"], v.get("value")) for k, v in want.items()}
+
+
+# ------------------------------------------------------------------ review of PR 1 (minor findings)
+
+
+def test_ids_without_letters_or_digits_get_unique_ids(tmp_path):
+    client = make(tmp_path)
+    a, b = upload(client, "!!!"), upload(client, "???", photos=(3,))
+    assert a.status_code == b.status_code == 201
+    assert a.json()["visitId"] != b.json()["visitId"] and a.json()["visitId"].startswith("visit-")
+
+
+def test_rebuild_uses_the_mode_of_the_original_run(tmp_path):
+    seen: list[str] = []
+
+    def fake_run(visit, *, mode, max_usd, out_root):
+        seen.append(mode)
+        return pipeline.run_visit(visit, mode="offline", max_usd=max_usd, out_root=out_root)
+
+    first = make(tmp_path, mode="cascade", run_fn=fake_run)
+    upload(first, "v1")
+    assert first.post("/api/visits/v1/run?wait=true", json={"maxUsd": 0, "mode": "model"}).json()["status"] == "done"
+    second = make(tmp_path, mode="cascade", run_fn=fake_run)
+    second.get("/api/visits/v1")
+    second.app.state.visits.wait("v1", timeout=20)
+    assert seen == ["model", "model"]

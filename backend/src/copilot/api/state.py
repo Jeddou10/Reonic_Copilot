@@ -85,6 +85,7 @@ class Visits:
     def __init__(self, root: Path, runs_dir: Path, run_fn: RunFn, mode: str):
         self.root, self.runs_dir, self.run_fn, self.mode = Path(root), Path(runs_dir), run_fn, mode
         self._lock = threading.RLock()
+        self.lock = self._lock  # results are swapped under it; readers take one snapshot
         self._visits: dict[str, VisitState] = {}
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="copilot-run")
         self._scan()
@@ -156,7 +157,8 @@ class Visits:
         if latest:
             state.run_dir = latest.get("runDir")
             if rebuild:
-                self._submit(state, 0.0, self.mode, rebuild=True)
+                mode = "offline" if self.mode == "offline" else (latest.get("mode") or self.mode)
+                self._submit(state, 0.0, mode, rebuild=True)  # same mode as the original run: same cache keys
 
     # -------------------------------------------------------------------------------------------- runs
 
