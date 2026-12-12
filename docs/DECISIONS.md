@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Christmas theme: festive decoration, status colours keep their meaning (D1)
+
+- **Decided:** the Christmas theme decorates every part of the app (pine-green top bar and board sidebar, Santa hat on the logo, a string of glowing lights under the header, falling snow and flakes, holly after the page title, a red-and-green ribbon on top of every card, panel and dialog, snow on the main red buttons, snow on the board columns, a tree in the sidebar). The status colours keep their meaning: green = done, gold = open, red = conflict. The accent (busy, processing, info, focus, highlight) becomes winter blue in this theme, so red never means "in progress".
+- **Why:** the user asked for a Christmas mode that is "more convincing and clear in all components"; the first version (red accent, thin dot line, faint snow) was barely visible and turned the "Processing / Waiting for the copilot" dots red, which reads as an error.
+- **Rejected:** red as the accent (busy states look like errors); a pine-green accent (busy and done would share one colour); a dark green page background (lower contrast for the long checklist text); decorations drawn as images (CSS and inline SVG keep it small, no new files, no licence questions).
+- Owner: D1 theme (`feat/D1-christmas-polish`).
+
 ## 2026-12-12 — D9 email intake: read the normal inbox, filter by subject, match the visit by what the email names
 
 - **Decided:** the backend reads one mailbox over IMAP (Gmail app password, read-only, emails stay unread), only emails since `EMAIL_SINCE` and only subjects containing `EMAIL_SUBJECT_FILTER` (Gmail filters server-side, so other emails are never downloaded). The visit comes from the email itself: exactly one visit's family name or street by code ($0, "Mühlbach 3" also matches "Am Mühlbach 3"); with `EMAIL_REVIEW_UNMATCHED=true` the text model may name a visit, accepted only with quotes code finds in the email that name that visit; otherwise the email waits under "Unassigned emails" on the board. With review off, non-matching emails are ignored and never sent to a model. Email submissions belong to one mailbox owner and show on every browser session's page for their visit.
