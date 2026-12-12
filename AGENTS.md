@@ -94,7 +94,8 @@ uv run python scripts/build_checklist_map.py         # regenerate docs/data/CHEC
 uv run python scripts/build_item_topic_map.py        # regenerate + validate data/catalog/item_topic_map.json
 python scripts/build_project_map.py --open           # rebuild the project map page, check it against the code, open it
 cd backend && uv run python -m copilot.pipeline ../data/testcases/<id>/visit.json   # run one visit (cached answers only; --max-usd to allow spend)
-# eval and app commands are added to this list as soon as they exist
+cd backend && uv run python ../eval/run_eval.py     # score all test visits from the LLM cache ($0) -> eval/results/<time>-eval/report.md
+# app commands are added to this list as soon as they exist
 ```
 
 ## 7. How we work together

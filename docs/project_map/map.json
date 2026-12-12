@@ -3172,7 +3172,7 @@
           "tasks": [
             "A6"
           ],
-          "description": "Runs every test visit and reports the metrics.",
+          "description": "Runs every test visit from the LLM cache (zero new spend) and scores it against expected.json: eval/run_eval.py.",
           "paths": [
             "eval"
           ],
@@ -3180,50 +3180,154 @@
             {
               "id": "ev.runner",
               "title": "Runner over data/testcases",
-              "status": "todo",
+              "status": "done",
+              "detail": "run_one(): VisitInput.from_visit_json + run_visit with a zero new-spend LLM for every visit folder (template skipped); a failing visit is reported, not hidden. First run: 6 visits, 290 calls all from cache, $0.",
               "task": "A6",
+              "files": [
+                "eval/run_eval.py"
+              ],
+              "tests": [
+                "backend/tests/test_eval_runner.py"
+              ],
               "detect": {
-                "grep": "data/testcases|testcases",
-                "path": "eval/**/*.py"
+                "grep": "def run_one",
+                "path": "eval/run_eval.py"
               },
-              "detail": "Not started. The per-stage evals eval/triage_eval.py, eval/slots_eval.py and eval/inspect_eval.py exist (points under triage, slots and photo facts); this point is the A6 runner over data/testcases/.",
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.invention",
               "title": "Invention rate (must be 0)",
-              "status": "todo",
-              "task": "A6"
+              "status": "done",
+              "detail": "Filled although expected missing/needs_human/not_applicable, or a mustNotFill item filled or with any value. Rate over answered at-risk items: 0 of 7 answered (75 at risk not answered), measured before the cache loss.",
+              "task": "A6",
+              "files": [
+                "eval/run_eval.py"
+              ],
+              "tests": [
+                "backend/tests/test_eval_runner.py"
+              ],
+              "detect": {
+                "grep": "def score_items",
+                "path": "eval/run_eval.py"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.evidence",
               "title": "Evidence validity (must be 100%)",
-              "status": "todo",
-              "task": "A6"
+              "status": "done",
+              "detail": "Every evidence entry of every output item and flag: photo file in the visit; transcript/voice-note quote verbatim (whitespace, curly quotes, dashes normalized; case must match) in contiguous cited segments. First run: 177/177 (photo evidence only, no transcript evidence exists yet).",
+              "task": "A6",
+              "files": [
+                "eval/run_eval.py"
+              ],
+              "tests": [
+                "backend/tests/test_eval_runner.py"
+              ],
+              "detect": {
+                "grep": "def check_evidence",
+                "path": "eval/run_eval.py"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.accuracy",
               "title": "Accuracy per item type",
-              "status": "todo",
-              "task": "A6"
+              "status": "done",
+              "detail": "Status, choice (partIds), freetext (textContains) and slot precision/recall per item type, test kind, and dev vs held-out. Items not output are 'not answered', never right. First run: 40/40 answered right, 147 of 187 scored items not answered (C2/C4 not built).",
+              "task": "A6",
+              "files": [
+                "eval/run_eval.py"
+              ],
+              "tests": [
+                "backend/tests/test_eval_runner.py"
+              ],
+              "detect": {
+                "grep": "def aggregate",
+                "path": "eval/run_eval.py"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.flags",
               "title": "Flag recall and precision",
-              "status": "todo",
-              "task": "A6"
+              "status": "partial",
+              "detail": "Recall done: all keywords in a raised flag's text, and an item overlap when the key names items; keyword-only hits are listed. Precision is not computed (answer keys list only the flags that must appear). First run: 9/25.",
+              "task": "A6",
+              "files": [
+                "eval/run_eval.py"
+              ],
+              "tests": [
+                "backend/tests/test_eval_runner.py"
+              ],
+              "detect": {
+                "grep": "def flag_matches",
+                "path": "eval/run_eval.py"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.report",
               "title": "Markdown report in eval/results",
-              "status": "todo",
-              "task": "A6"
+              "status": "done",
+              "detail": "eval/results/<timestamp>-eval[-label]/report.md + metrics.json; headline table dev / held-out / all, per type, per kind, per visit, inventions, errors, missed flags, not answered, invalid evidence.",
+              "task": "A6",
+              "files": [
+                "eval/run_eval.py"
+              ],
+              "tests": [
+                "backend/tests/test_eval_runner.py"
+              ],
+              "detect": {
+                "grep": "def write_report",
+                "path": "eval/run_eval.py"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.cost",
               "title": "Cost and time per visit",
-              "status": "todo",
-              "task": "A6"
+              "status": "done",
+              "detail": "From run.json: calls, cache hits, new spend, stage durations; plus calls refused by the zero budget, slots not fully double-checked and photos not inspected. Durations are cached-run times, not live latency.",
+              "task": "A6",
+              "files": [
+                "eval/run_eval.py"
+              ],
+              "tests": [
+                "backend/tests/test_eval_runner.py"
+              ],
+              "detect": {
+                "grep": "refusedCalls",
+                "path": "eval/run_eval.py"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
+            },
+            {
+              "id": "ev.integrity",
+              "title": "Test-case integrity test",
+              "status": "done",
+              "task": "A6",
+              "detail": "Every expected.json validates; items, partIds, slot parts and files belong to the checklist and visit; all signatures in mustNotFill; perturbed visits have their own transcript and changes; at least 3 held out. Checklist checks skip without data/raw/.",
+              "files": [
+                "backend/tests/test_testcases.py"
+              ],
+              "tests": [
+                "backend/tests/test_testcases.py"
+              ],
+              "detect": {
+                "tests": "backend/tests/test_testcases.py",
+                "min": 5
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             }
           ]
         }
