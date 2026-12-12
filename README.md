@@ -62,6 +62,22 @@ require a positive `--max-usd` allowance; the default is cache-only.
 For recording tests, use the [German scripts and answer keys](docs/TESTAUFNAHMEN_DE.md). The first is a single-person
 voice note; the second is a two-person conversation for comparing the recording with a speaker-labelled transcript.
 
+## Run the API
+
+The frontend talks to a FastAPI server (`copilot.api`, endpoint table in its docstring). From `backend/`:
+
+```bash
+uv run uvicorn copilot.api:app --host 127.0.0.1 --port 8000      # one process; never add --workers
+curl -X POST "http://127.0.0.1:8000/api/visits/from-testcase/c-001-hoffmann-heatpump"
+curl -X POST "http://127.0.0.1:8000/api/visits/c-001-hoffmann-heatpump/run?wait=true"
+curl "http://127.0.0.1:8000/api/visits/c-001-hoffmann-heatpump/result"
+```
+
+Runs use cached model answers only (`maxUsd` 0). A request with `{"maxUsd": 1}` gets 403 until the person running
+the server sets `COPILOT_API_MAX_USD` in `.env` (ask the team first). Every result has a `costSafety` block saying
+what was spent and what was not analysed. Visits are kept under `out/visits/<id>/`; after a restart a visit is rebuilt
+from the cache at $0 when it is first requested.
+
 ## Where to read
 
 | You want | Read |

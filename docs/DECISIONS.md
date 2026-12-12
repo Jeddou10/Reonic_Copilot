@@ -9,6 +9,27 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Rejected / deferred:** an LLM-as-a-judge evaluator in Langfuse (e.g. "fact supported by quote"): code already checks quotes verbatim, it would cost OpenAI credit on every visit and must be calibrated first. An outcome signal (offer accepted) has no data yet.
 - Owner: A1 (LLM wrapper and tracing).
 
+## 2026-12-12 — The customer's corrected timeline: change of mind, revision chain, earlier wish not recorded (C2)
+
+- **Decided:** three rules in `copilot/transcript/analyst.py`, all for customer topics only (wishes, timeline, budget: one customer, only the homeowner speaks). Object facts keep the stricter rules.
+  1. **Change of mind.** "Let's be realistic", "realistically", "on second thought", "to be honest", "realistisch" and "eigentlich" link a later wish to the earlier one, as a correction word does. They do not count when a hedge is in the turn ("Eigentlich egal, vielleicht auch später").
+  2. **Revision chain.** A revised wish whose question is 4–8 turns back is in reach through the answer it revises, when every step is within 3 turns and from the same speaker. p-003: "When would you want it done?" → "As soon as possible." → "Let's be realistic. Two, three months from now." It is kept only when that earlier answer is a recorded fact and the correction link verifies.
+  3. **Earlier wish not recorded.** When the model links a correction to an earlier, same-speaker wish that is not a recorded fact in that window, the later wish stands as said, without `supersedes`. Before, this held back every fact on the topic (s-002). A link to a later turn or another speaker still holds the topic.
+- **Why:** the corrected timeline was missing or stale in five visits. Cache-only eval on main 48a9669 ($0): p-003 and s-002 now right; status right 228 → 229 of 287, fully right 203 → 205, choice right 60 → 62 of 94, 0 inventions, evidence 656/656.
+- **Review:** an independent review rejected a first version that let a far question (4–8 turns) count for customer topics whenever the consultant asked nothing in between. It recorded wrong timelines after:
+  - a homeowner's own question ("How long until the subsidy is paid out?" → "Six to twelve months");
+  - a question without "?";
+  - another person asking;
+  - a consultant statement changing the subject;
+  - a sister's plan.
+
+  Those cases are now tests and stay refused.
+- **Left open:**
+  - c-002 and p-001 still show the stale "as soon as possible". The revision ("four, five, six months") comes 7 turns after the question, with a homeowner question in between, and the model did not link it to the earlier answer. No rule tells that dialogue from a change of subject.
+  - c-003 stays missing: its earlier answer is not a recorded fact.
+  - Fixing these needs the model to link the correction: a prompt change, which changes the transcript cache keys and needs a paid re-fill (ask first).
+- **Rejected:** far questions for customer topics without the chain (see the review above); revision words for object corrections ("Let's be realistic, 30 degrees" is no measured correction).
+- Owner: C2 grounding.
 ## 2026-12-12 — Langfuse: one trace per visit with a span per stage; text and voice calls traced too (A1)
 
 - **Decided:** `run_visit` wraps every visit in one `site-visit` trace (session = visit id, user from `LANGFUSE_USER_ID`, environment from `LANGFUSE_ENVIRONMENT`, default `development`). The input is a visit summary (counts and file names, no transcript text) and the output is the checklist outcome (statuses, flags, grounding, contract errors, cost). Each stage is a span, and every model call is a generation inside its stage: `vision_json` as before, now also `text_json` (instructions and window as system/user messages) and `transcribe_audio` (audio type and length only, never the recording or its file name). Thread pools in triage and the inspector use `copilot.llm.context_map`, so calls made in worker threads stay inside the trace.
@@ -55,6 +76,13 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - The `id` cue rule also applies to `scb.main_fuse_rating`, outside this change.
   - The date of birth has no topic, because personal-data topics are excluded. That is a team decision.
 - Owner: C2 grounding fixes, reported by C4 (Cross-Check).
+
+## 2026-12-12 — A5 API: one process, one run thread, cache-only by default, results in memory with a manifest on disk
+
+- **Decided:** FastAPI in `copilot.api`, every endpoint under `/api`, built by a factory `create_app(run_fn=..., mode=..., out_root=...)` plus a module-level `app = create_app()` for `uvicorn copilot.api:app` (tests inject a fake run function or `mode="offline"` and never call OpenAI). **Single process** (no `--workers`) with **one worker thread** for all runs (`ThreadPoolExecutor(max_workers=1)`): runs queue and never overlap. Per visit, the latest `PipelineResult` lives in memory (refine needs it, PR 2) and the inputs manifest lives on disk at `out/visits/<id>/visit.json` (the `load_visit_json` format with absolute paths, plus `meta`, ingest warnings and `latestRun`). After a restart a visit is listed as `stored`; the first request that touches it loads it again and, when it had a result, reruns it cache only ($0; live c-001: 2.2-2.5 s, 61/61 items identical). Status: `created`, `queued`, `running`, `done`, `failed` (a failed run carries the error and is never left `running`), `stored`. **Cost safety:** runs default to `maxUsd = 0` (cache only). New setting `COPILOT_API_MAX_USD` (default 0, `.env.example`): a request asking to spend while it is 0 gets **403**, above it **422**; the LLM wrapper's budget guards still apply underneath. Every result carries `costSafety` (newSpendUsd, calls, cacheHits, refused photos / photo facts / transcript / voice notes, `complete`, a human message, machine budget). **Errors:** ingest problems 422 with the whole list, unknown visit or photo 404, run in progress 409, too large 413 (`COPILOT_API_MAX_FILE_MB` 25 per file, `COPILOT_API_MAX_UPLOAD_MB` 300 per request). A missing checklist upload means the example checklist, with a warning (422 if it is not installed). Photos are served only for names that belong to the visit. **CORS:** origins from `COPILOT_API_CORS_ORIGINS` (default `http://localhost:3000,http://127.0.0.1:3000`), no credentials. `httpx` is a dev dependency (TestClient).
+- **Why:** refine needs the in-memory `PipelineResult`; BackgroundTasks has no status or one-at-a-time control; one worker keeps parallel paid runs from adding up; a click in the browser must never spend unless the person running the server opted in (team rule: ask before paid LLM calls). Research and spike: `docs/research/api.md`.
+- **Rejected:** synchronous runs only (a paid run takes 100-230 s; kept as `?wait=true` for tests and scripts), Celery/Redis, restoring a `PipelineResult` from run-folder files (no loaders for several parts), several uvicorn workers.
+- Owner: A5 (API). PR 2 (`feat/A5-api-refine`): PATCH item, POST photos, edit log replay.
 
 ## 2026-12-12 — Text model for the transcript analyst (stage 5) is sol; a declined product keeps hiding items with own facts
 
