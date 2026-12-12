@@ -10,7 +10,7 @@ the organizer data. See `docs/DECISIONS.md` (2026-12-12) for why this is not Vit
 ```bash
 python scripts/setup_data.py --src <folder with the organizer zips>   # once, from the repo root: fills data/raw/
 cd frontend
-npm test        # 4 + 5 + 7 + 11 checks, no network
+npm test        # 4 + 5 + 7 + 11 + 13 checks, no network
 npm start       # http://localhost:3000  (another port: VISITLENS_PORT=3100 node server.mjs)
 ```
 
@@ -22,7 +22,8 @@ for updates).
 
 | File | What it does |
 |---|---|
-| `server.mjs` | Static server; maps `/data/*` and `/photos/<file name>` to `data/raw/` (any image name, no folders); `POST /api/updates` + SSE `/api/stream` for live updates |
+| `server.mjs` | Static server; maps `/data/*` and `/photos/<file name>` to `data/raw/` (any image name, no folders); `POST /api/updates` + SSE `/api/stream` for live updates; forwards `/api/health` and `/api/visits*` to the copilot API (`VISITLENS_API`, default `http://127.0.0.1:8000`), 502 with one sentence when it is down |
+| `api-client.js` | The copilot API as the page uses it (no DOM): create from a test case, run, wait for the result (polls through queued/running), PATCH an item, POST photos (original files); edit bodies (part texts → option ids, author Installer) and one readable sentence per error |
 | `board.html`, `board.css`, `board.js` | Visits board: stage columns, KPIs, search, "New visit" dialog |
 | `board-data.js` | Computes stage, counts and KPIs from each visit's checklist state |
 | `visits.js` | The three demo visits (Becker, Fischer, Hoffmann) and their list details |
@@ -36,17 +37,32 @@ for updates).
 | `visit-updates.js` | Validates and applies one live update to the page state |
 | `simulation.js`, `simulate.mjs` | Recorded pipeline run, and a script that posts it to a running server |
 | `pdf-summary.js`, `vendor/jspdf*` | PDF summary (jsPDF, MIT) |
-| `run-adapter.js` | FilledChecklist (pipeline output) → live updates: statuses, values, quotes, photos, conflict options, flags and follow-ups in item notes; signatures never sent |
+| `run-adapter.js` | FilledChecklist (pipeline output) → live updates: statuses, values, quotes, photos, conflict options, flags and follow-ups in item notes, installer edits marked; signatures never sent. `fieldsFromRun` + `changedKeys` swap an API result in without a reset; `flagsView` for the flags panel |
 | `fake-extract.js` | **Test stand-in.** "Add site files" makes a FilledChecklist from photos and text notes using option words, title keywords and photo filenames. Voice notes show a receipt pending transcription. Simulated answers keep their label in the PDF, and conflicting notes leave installer and photo-backed answers in place. Uses `run-adapter.js` in merge mode |
 | `upload-files.js` | Photo downscaling for both upload dialogs |
 | `load-run.mjs` | `npm run load-run -- <run folder>`: posts a pipeline run to the running server, prints which visit page to open |
 | `fixtures/filled_checklist.sample.json` | Hand-written FilledChecklist (valid against the schema, verbatim quotes) for the adapter test; not pipeline output |
-| `test-simulation.mjs`, `test-visits.mjs`, `test-run-adapter.mjs`, `test-fake-extract.mjs` | `npm test` |
+| `test-simulation.mjs`, `test-visits.mjs`, `test-run-adapter.mjs`, `test-fake-extract.mjs`, `test-api-client.mjs` | `npm test` |
 | `UPDATES.md` | Format of the live updates |
 
 ## Backend connection
 
-Show a pipeline run on the page (no API needed yet):
+With the copilot API (A5), the demo path:
+
+```bash
+cd backend && uv run uvicorn copilot.api:app --host 127.0.0.1 --port 8000   # terminal 1, cache only ($0)
+cd frontend && npm start                                                     # terminal 2
+```
+
+On `/visits/hoffmann` (also Becker, Fischer) **Run the copilot** creates a new API visit from the cached test case
+with the same transcript (`testcase` in `visits.js`), runs it, and fills the page through `run-adapter.js`; photos come
+from `/api/visits/<id>/photos/<name>`. The flags panel lists the run's flags and follow-up questions. Edits and
+"Add photo" go to the API (PATCH / POST with the original file) and the page swaps in the result, keeping "Changes".
+On API visits "Add site files" takes photos only: notes and voice notes cannot be analysed after the run. The button
+shows only when `/api/health` answers; without the API everything below works as before. The API visit id is kept in
+sessionStorage, so a reload loads its result again. Still open: the board's "New visit" upload to `POST /api/visits`.
+
+Show a pipeline run on the page without the API:
 
 ```bash
 cd backend && uv run python -m copilot.pipeline ../data/testcases/c-002-becker-hp-pv/visit.json --max-usd 0
@@ -55,10 +71,9 @@ npm run load-run -- ../out/runs/c-002-becker-hp-pv               # newest run; p
 ```
 
 `run-adapter.js` maps the contract to the page (UPDATES.md). The page opened is the visit whose transcript the run
-used, so the quotes match. Still open: a flags panel (flags only appear in item notes), the board does not list test
-visits by id, and the component grouping fits the example checklist only (`x-001` items fall under "Other
-fields"). Once the API (A5) exists the app talks to the backend only through it; the live-update endpoints in
-`server.mjs` and the `TODO(pipeline)` comments in `board.js` and `app.js` ("Add site files") are the places to connect: send the files to the pipeline instead of `fake-extract.js` and show its FilledChecklist the same way.
+used, so the quotes match. Still open: the board does not list test visits by id, and the component grouping fits the example checklist only (`x-001` items fall under "Other
+fields"). The app talks to the backend only through the API (`api-client.js`); the `TODO(pipeline)` in `board.js`
+("New visit") is the place left to connect: send the files to `POST /api/visits` and open the visit page.
 
 ## What the UI must do (judged as "user fit")
 

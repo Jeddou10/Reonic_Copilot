@@ -1,13 +1,14 @@
 import { visitAreas as beckerAreas } from './visit-data.js';
-import { findVisit, saveFields, savePipeline, saveUploads } from './visit-store.js';
+import { findVisit, saveApi, saveFields, savePipeline, saveUploads } from './visit-store.js';
 import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf } from './checklist-model.js';
 import { checklistLayout } from './checklist-layout.js';
 import { mountHouse } from './house-model.js';
 import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
 import { componentSummary } from './component-summaries.js';
 import { simulateExtraction } from './fake-extract.js';
-import { updatesFromRun } from './run-adapter.js';
+import { changedKeys, fieldsFromRun, flagsView, updatesFromRun } from './run-adapter.js';
 import { downscale } from './upload-files.js';
+import { createClient, editBody, freshApiId, photoSrcFor, refineSummaryText, slotFilesBody, slotTarget } from './api-client.js';
 
 const icons = {
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -100,6 +101,19 @@ const visitAreas = beckerAreas.map((area, index) => {
   return { ...area, photo: own?.photo ?? visit.photos?.[index] ?? null, finding: own?.finding ?? 'Photo received' };
 });
 
+/* ---------- the copilot API (through server.mjs, see api-client.js) ---------- */
+
+const client = createClient();
+// up: /api/health answered on load. id: the API visit behind this page (a fresh one per run).
+// filled, costSafety: its latest result, the truth the page swaps in after every edit.
+// ?live follows the pipeline's own updates, so it never edits a stored API visit from this tab.
+const api = { up: false, id: new URLSearchParams(location.search).has('live') ? null : visit?.apiId ?? null, filled: null, costSafety: null, busy: false };
+// Not kept on reload: the page re-reads the API result, which has no per-photo "not needed".
+// Page-only changes the API cannot take (one photo of several marked not needed), by row key.
+const localOnly = new Map();
+const apiPhotoSrc = () => photoSrcFor(api.id);
+const API_STEP = 450;
+
 const pins = [];
 const options = [];
 let house;
@@ -146,9 +160,21 @@ function showVisit() {
   document.querySelector('.visit-installer').textContent = visit.installer;
   const note = document.querySelector('.visit-note');
   const notes = [];
-  if (visit.recorded && !liveMode) notes.push('Recorded sample: these answers were written by hand from the transcript to show the interface. They are not copilot output.');
-  if (visit.source === 'reonic' && visit.pipeline !== 'done') notes.push('The copilot has not run on this visit yet. Reonic’s transcript is loaded, and answers appear once the pipeline runs.');
-  const uploaded = visit.uploads?.files?.length ?? 0;
+  if (api.id) {
+    if (api.filled) {
+      notes.push(`Copilot output from the API (visit ${api.id}), made from cached model answers only ($0).`);
+      if (api.costSafety && !api.costSafety.complete) notes.push(api.costSafety.message);
+    } else if (!api.up) {
+      notes.push('Not connected to the copilot API: these are the answers saved in this tab, and edits are not saved to the copilot.');
+    }
+  } else {
+    if (visit.recorded && !liveMode) notes.push('Recorded sample: these answers were written by hand from the transcript to show the interface. They are not copilot output.');
+    if (visit.source === 'reonic' && visit.pipeline !== 'done') {
+      notes.push('The copilot has not run on this visit yet. Reonic’s transcript is loaded, and answers appear once the pipeline runs.');
+      if (visit.testcase) notes.push(api.up ? 'Press “Run the copilot” to run it on this visit’s photos and conversation.' : 'The copilot API is not running, so it cannot be run from this page.');
+    }
+  }
+  const uploaded = api.id ? 0 : visit.uploads?.files?.length ?? 0;
   if (uploaded) notes.push(`Includes ${uploaded} added ${uploaded === 1 ? 'file' : 'files'} read by a stand-in for testing: answers marked “Simulated” are not copilot output.`);
   if (visit.source === 'upload' && !liveMode) notes.push('Processing. Open the live view to follow the copilot’s draft.');
   note.textContent = notes.join(' ');
@@ -556,10 +582,12 @@ photoInput.addEventListener('change', () => {
   if (!file || !photoTarget || !file.type.startsWith('image/')) return;
   const entry = photoTarget;
   photoTarget = undefined;
+  // The thumbnail shows at once; on an API visit the original file (never a re-encoded copy,
+  // which would miss the model cache) goes to the copilot for this slot.
   commitEdit(entry, {
     photo: { src: URL.createObjectURL(file), alt: `${entry.label}, photo added by the installer` },
     value: 'Added by the installer',
-  });
+  }, { file });
 });
 
 function pickPhoto(entry) {
@@ -766,6 +794,78 @@ function renderOverview() {
   checklistContent.replaceChildren(...(hero || cards.length
     ? [hero, cards.length ? element('div', 'component-grid', ...cards) : null].filter(Boolean)
     : [element('p', 'section-empty', icon('check'), element('span', '', 'Nothing on this checklist needs attention.'))]));
+}
+
+/* ---------- flags and follow-up questions (from the copilot's result) ---------- */
+
+const flagsSection = document.querySelector('#flags');
+const flagsContent = document.querySelector('#flags-content');
+const flagsNav = navigation.querySelector('a[href="#flags"]');
+const LEVEL_NAMES = { high: 'High', medium: 'Medium', low: 'Low' };
+const CATEGORY_NAMES = { missing: 'Missing', conflict: 'Conflict', overlooked: 'Overlooked', quality: 'Photo quality', safety: 'Safety' };
+
+// The checklist rows a flag or question names: a link that opens the row in the detail panel.
+function itemLinks(items) {
+  return items.map((target) => {
+    const entry = [...model.answers, ...model.signatures].find((candidate) => candidate.id8 === target.id8);
+    const text = target.title ?? entry?.label ?? `Item ${target.id8}`;
+    if (!entry) return element('span', 'flag-item is-plain', text);
+    return detailLink({ slug: entry.component }, 'flag-item', text, entry.key);
+  });
+}
+
+function flagEvidence(flag) {
+  const photos = flag.photos.slice(0, 4).map((file) => {
+    const source = { src: apiPhotoSrc()(file), alt: `Photo for the flag: ${flag.text}` };
+    const open = button('flag-photo', () => openEvidence(CATEGORY_NAMES[flag.category] ?? 'Flag', { image: source }), image(source, 'lazy'));
+    open.setAttribute('aria-label', `Enlarge photo ${file}`);
+    return open;
+  });
+  const quotes = flag.segments.filter((index) => transcript.segments[index]).slice(0, 2).map((index) => {
+    const segment = transcript.segments[index];
+    const quote = button('quote-link', () => openTranscript(index),
+      icon('quote'), element('span', 'quote-text', segment.text), element('span', 'quote-meta', spokenAt(segment)));
+    quote.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
+    return quote;
+  });
+  return photos.length || quotes.length ? element('div', 'flag-evidence', ...photos, ...quotes) : null;
+}
+
+function flagRow(flag) {
+  const links = itemLinks(flag.items);
+  return element('li', `flag flag-${flag.level}`,
+    element('p', 'flag-head',
+      element('span', `flag-level flag-level-${flag.level}`, LEVEL_NAMES[flag.level]),
+      element('span', 'flag-category', CATEGORY_NAMES[flag.category] ?? flag.category ?? '')),
+    element('p', 'flag-text', flag.text),
+    flag.action ? element('p', 'flag-action', element('strong', '', 'Next: '), flag.action) : null,
+    links.length ? element('p', 'flag-items', element('span', 'flag-items-label', 'Checklist:'), ...links) : null,
+    flagEvidence(flag));
+}
+
+// Drawn from the copilot's latest result; hidden on pages without one (recorded sample, ?live).
+function renderFlags() {
+  const view = api.filled ? flagsView(api.filled, template) : null;
+  flagsSection.hidden = !view;
+  flagsNav.hidden = !view;
+  if (!view) return;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const byLevel = view.levels.map((group) => `${group.flags.length} ${LEVEL_NAMES[group.level].toLowerCase()}`).join(', ');
+  flagsSection.querySelector('.flags-summary').textContent = `${plural(view.count, 'flag')}${byLevel ? ` (${byLevel})` : ''} · ${plural(view.followUpCount, 'follow-up question')}`;
+  const levels = view.levels.map((group) => element('section', 'flag-group',
+    element('h3', 'flag-group-title', `${LEVEL_NAMES[group.level]} (${group.flags.length})`),
+    element('ul', 'flag-list', ...group.flags.map(flagRow))));
+  const questions = view.followUps.length ? element('section', 'flag-group follow-ups',
+    element('h3', 'flag-group-title', `Follow-up questions (${view.followUpCount})`),
+    ...view.followUps.map((group) => element('div', 'follow-up-group',
+      element('h4', 'follow-up-audience', `Ask the ${group.audience}`),
+      element('ul', 'follow-up-list', ...group.questions.map((question) => {
+        const links = itemLinks(question.items);
+        return element('li', 'follow-up', element('p', '', question.question), links.length ? element('p', 'flag-items', ...links) : null);
+      }))))) : null;
+  flagsContent.replaceChildren(...(levels.length || questions
+    ? [...levels, questions].filter(Boolean)
+    : [element('p', 'section-empty', icon('check'), element('span', '', 'The copilot raised no flags and no follow-up questions.'))]));
 }
 
 /* ---------- detail panel: everything about one component ---------- */
@@ -1128,31 +1228,134 @@ function receive(update, { by = 'pipeline' } = {}) {
   return changed;
 }
 
-function commitEdit(entry, patch) {
-  const targets = [entry, ...(entry.twins ?? [])];
+// An installer edit: shown at once (with its line in "Changes"); on an API visit it then goes to
+// the copilot, and the page swaps in the copilot's whole result (see sendEdit).
+function commitEdit(entry, patch, { file } = {}) {
   const name = entry.short ?? entry.label;
-  for (const target of targets) {
-    changeLog.push({
-      time: new Date(),
-      key: target.key,
-      label: name,
-      draft: aiDrafts.get(target.key)?.text ?? describe(target.field),
-      after: describe(fieldState(patch)),
-    });
+  if (api.busy) {
+    say(`${name}: the copilot is still running. Edit when it is done.`);
+    return;
   }
+  const targets = [entry, ...(entry.twins ?? [])];
+  const snapshot = JSON.parse(JSON.stringify(fields));
+  const logged = targets.map((target) => ({
+    time: new Date(),
+    key: target.key,
+    label: name,
+    draft: aiDrafts.get(target.key)?.text ?? describe(target.field),
+    after: describe(fieldState(patch)),
+  }));
+  changeLog.push(...logged);
   if (detailState) detailState.editing = null;
-  const changed = receive({
-    type: 'update',
-    stage: 'Installer',
-    fields: targets.map((target) => ({ item: target.id8, ...(target.slot === undefined ? {} : { slot: target.slot }), ...patch, by: 'installer' })),
-  }, { by: 'installer' });
+  const patches = targets.map((target) => ({ item: target.id8, ...(target.slot === undefined ? {} : { slot: target.slot }), ...patch, by: 'installer' }));
+  const changed = receive({ type: 'update', stage: 'Installer', fields: patches }, { by: 'installer' });
   if (!changed) return;
-  announce(`${name} updated. ${model.actionable.length} issues left to resolve.`);
+  if (api.id) sendEdit({ entry, targets, patch, patches, file, snapshot, logged });
+  else announce(`${name} updated. ${model.actionable.length} issues left to resolve.`);
   if (detailPanel.open) {
     detailPanel.querySelector(`#detail-${CSS.escape(entry.key)}`)?.focus({ preventScroll: true });
   } else {
     document.querySelector(`#card-${CSS.escape(entry.component)}`)?.focus({ preventScroll: true });
   }
+}
+
+// One line in the replay bar and for screen readers.
+function say(text) {
+  if (!replay.hidden) replayMessage.textContent = text;
+  announce(text);
+}
+
+// Quotes can only point at lines this visit's transcript has.
+function knownExcerpts(state) {
+  if (!state) return;
+  if (state.excerpts) {
+    state.excerpts = state.excerpts.filter((index) => transcript.segments[index]);
+    if (!state.excerpts.length) delete state.excerpts;
+  }
+  for (const option of state.options ?? []) if (option.excerpts) option.excerpts = option.excerpts.filter((index) => transcript.segments[index]);
+}
+
+// Swap in an API result ({filled, costSafety}) without a reset, so the installer's history
+// ("Changes" and the AI drafts) stays. Returns the row keys that changed.
+function showResult(result) {
+  api.filled = result.filled;
+  api.costSafety = result.costSafety ?? result.run?.costSafety ?? null;
+  const next = fieldsFromRun(result.filled, template, { photoSrc: apiPhotoSrc() });
+  if (localOnly.size) applyUpdate(next, { type: 'update', fields: [...localOnly.values()] }, itemSlots);
+  for (const state of Object.values(next)) for (const one of state.slots ?? [state]) knownExcerpts(one);
+  const changed = changedKeys(fields, next);
+  for (const key of Object.keys(fields)) delete fields[key];
+  Object.assign(fields, next);
+  finalized = true;
+  visit.pipeline = 'done';
+  visit.draftedAt ??= new Date().toISOString();
+  rebuild(changed);
+  savePipeline(visit.id, JSON.parse(JSON.stringify(fields)), 'done', visit.draftedAt);
+  renderFlags();
+  showVisit();
+  return changed;
+}
+
+// Back to what the copilot last said (or, without a result, to the page before the edit).
+function undoEdit({ snapshot, logged }) {
+  for (const line of logged) {
+    const index = changeLog.indexOf(line);
+    if (index >= 0) changeLog.splice(index, 1);
+  }
+  if (api.filled) {
+    showResult({ filled: api.filled, costSafety: api.costSafety });
+    return;
+  }
+  for (const key of Object.keys(fields)) delete fields[key];
+  Object.assign(fields, snapshot);
+  rebuild();
+  keepFields();
+}
+
+// Edits go to the API one after another, in the order they were made.
+let apiQueue = Promise.resolve();
+
+function sendEdit(edit) {
+  const { entry, targets, patch, patches, file } = edit;
+  const name = entry.short ?? entry.label;
+  const plan = file ? [] : targets.map((target) => ({ target, ...editBody(target.item, patch) }));
+  const local = plan.find((step) => step.local);
+  if (local) {
+    for (const p of patches) localOnly.set(p.slot === undefined ? p.item : `${p.item}-${p.slot}`, p);
+    say(`${name}: ${local.reason}`);
+    return;
+  }
+  const refused = plan.find((step) => !step.body);
+  if (refused) {
+    undoEdit(edit);
+    say(`${name}: not saved. ${refused.reason}`);
+    return;
+  }
+  say(`${name}: saving to the copilot…`);
+  apiQueue = apiQueue.then(async () => {
+    let response = null;
+    let files = [];
+    try {
+      if (file) {
+        response = await client.addPhotos(api.id, [file], slotTarget(entry.item, entry.slot));
+        files = response.files ?? [];
+        // The twin slot (same question in the other form) gets the same stored photo.
+        for (const twin of targets.slice(1)) response = await client.patchItem(api.id, twin.item.id, slotFilesBody(twin.item, twin.slot, files, response.filled));
+      } else {
+        for (const { target, body } of plan) response = await client.patchItem(api.id, target.item.id, body);
+      }
+      for (const p of patches) localOnly.delete(p.slot === undefined ? p.item : `${p.item}-${p.slot}`);
+      showResult(response);
+      const cost = api.costSafety && !api.costSafety.complete ? ` ${api.costSafety.message}` : '';
+      const stored = files.length ? ` The copilot stored the photo as ${files.join(', ')}.` : '';
+      say(`${name}: saved by the copilot. ${refineSummaryText(response.refine)}${stored}${cost} ${model.actionable.length} issues left to resolve.`.replace(/\s+/g, ' ').trim());
+    } catch (error) {
+      // A twin may already be saved: then the API's latest answer is the truth.
+      if (response) showResult(response);
+      else undoEdit(edit);
+      say(`${name}: not saved. ${error.message}`);
+    }
+  });
 }
 
 // Redraw everything that depends on the field states.
@@ -1350,8 +1553,10 @@ function setFilter(filter) {
 function updateNavigation() {
   const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
   const inChecklist = checklist.getBoundingClientRect().top <= topbar.offsetHeight + 120 || (atBottom && window.scrollY > 0);
+  const inFlags = !flagsSection.hidden && flagsSection.getBoundingClientRect().top <= topbar.offsetHeight + 120;
+  const here = inChecklist ? '#checklist' : inFlags ? '#flags' : '#overview';
   for (const link of navigation.children) {
-    if (link.hash === (inChecklist ? '#checklist' : '#overview')) link.setAttribute('aria-current', 'location');
+    if (link.hash === here) link.setAttribute('aria-current', 'location');
     else link.removeAttribute('aria-current');
   }
 }
@@ -1377,6 +1582,7 @@ const replayMessage = replay.querySelector('.replay-message');
 const replayPlay = replay.querySelector('.replay-play');
 const replayStep = replay.querySelector('.replay-step');
 const replayReset = replay.querySelector('.replay-reset');
+const replayRun = replay.querySelector('.replay-run');
 const replaySteps = replay.querySelector('.replay-steps');
 const STEP_DELAY = 2800;
 const sim = { steps: null, next: 0, timer: 0, playing: false };
@@ -1408,20 +1614,27 @@ function arrive(update, { by = 'pipeline' } = {}) {
 function renderReplay() {
   const total = sim.steps?.length ?? 0;
   const state = replay.dataset.state;
-  if (state === 'idle') {
+  if (state === 'idle' && visit.simulation) {
     replaySource.textContent = 'Recorded sample';
     replayMessage.textContent = 'Play a hand-recorded run to see how the page fills step by step. These answers are not copilot output.';
+  } else if (state === 'idle') {
+    replaySource.textContent = 'Copilot · not run yet';
+    replayMessage.textContent = 'Run the copilot on this visit’s photos and conversation (test case from Reonic’s data, cached model answers only, $0).';
   } else if (state === 'upload') {
     replaySource.textContent = 'Simulated extraction · not copilot output';
-  } else if (state !== 'live') {
+  } else if (!['live', 'api'].includes(state)) {
     replaySource.textContent = state === 'done' ? 'Simulation finished' : `Simulating · step ${sim.next} of ${total}`;
   }
-  replayPlay.hidden = ['live', 'upload'].includes(state);
+  // "Run the copilot" when the API answered and the visit has a cached test case; each run is a new API visit.
+  replayRun.hidden = !api.up || !visit.testcase || liveMode || ['playing', 'paused', 'upload'].includes(state);
+  replayRun.disabled = api.busy;
+  replayRun.replaceChildren(icon('play'), element('span', '', api.busy ? 'Copilot running…' : api.id ? 'Run the copilot again' : 'Run the copilot'));
+  replayPlay.hidden = ['live', 'upload', 'api'].includes(state) || !visit.simulation;
   replayPlay.replaceChildren(icon(state === 'playing' ? 'pause' : 'play'),
     element('span', '', { idle: 'Simulate visit', playing: 'Pause', paused: 'Resume', done: 'Play again' }[state] ?? ''));
   replayStep.hidden = !['playing', 'paused'].includes(state);
-  replayReset.hidden = ['idle', 'live', 'upload'].includes(state);
-  replaySteps.hidden = !sim.steps || ['idle', 'live', 'upload'].includes(state);
+  replayReset.hidden = ['idle', 'live', 'upload', 'api'].includes(state);
+  replaySteps.hidden = !sim.steps || ['idle', 'live', 'upload', 'api'].includes(state);
   if (sim.steps) {
     replaySteps.replaceChildren(...sim.steps.map((step, index) => {
       const item = element('li', index < sim.next - 1 ? 'is-done' : index === sim.next - 1 ? 'is-current' : '',
@@ -1504,6 +1717,96 @@ function showSample() {
   renderPanel(activeArea);
 }
 
+/* ---------- the copilot through the API: run, load a result ---------- */
+
+// The checklist and transcript the API visit uses (the same files as /data for the test cases).
+async function useApiSources(apiId) {
+  try {
+    const [checklistJson, transcriptJson] = await Promise.all([client.checklist(apiId), client.transcript(apiId)]);
+    template = checklistJson;
+    transcript = transcriptJson;
+    itemSlots.clear();
+    for (const [key, slots] of slotsOf(template)) itemSlots.set(key, slots);
+  } catch (error) {
+    console.warn('VisitLens keeps the page checklist and transcript:', error.message);
+  }
+}
+
+const seconds = (since) => `${Math.max(1, Math.round((Date.now() - since) / 1000))} s`;
+
+// Create an API visit from the cached test case (a fresh id, so no rehearsal edits come back),
+// run it at $0, wait for the result and fill the page block by block.
+async function runCopilot() {
+  if (api.busy || !visit.testcase) return;
+  api.busy = true;
+  stopTimer();
+  closeDetail();
+  replay.hidden = false;
+  replay.dataset.state = 'api';
+  renderReplay();
+  const started = Date.now();
+  const status = (text) => { replaySource.textContent = `Copilot · ${text}`; };
+  try {
+    status('creating the visit');
+    replayMessage.textContent = `Creating a new copilot visit from test case ${visit.testcase}.`;
+    const created = await client.fromTestcase(visit.testcase, freshApiId(visit.id));
+    await client.run(created.visitId);
+    api.id = created.visitId;
+    api.filled = null;
+    localOnly.clear();
+    saveApi(visit.id, { apiId: api.id });
+    replayMessage.textContent = 'Reading the photos and the conversation, with cached model answers only ($0). The page fills when the run is done.';
+    const result = await client.waitForResult(api.id, { onStatus: (state) => status(`${state} · ${seconds(started)}`) });
+    status(`loading the result · ${seconds(started)}`);
+    await useApiSources(api.id);
+    const { updates, warnings } = updatesFromRun(result.filled, template, { photoSrc: apiPhotoSrc(), stage: 'Copilot run' });
+    if (warnings.length) console.warn('VisitLens left out parts of the run:', warnings);
+    for (const [index, update] of updates.entries()) {
+      if (index) await wait(reducedMotion.matches ? 0 : API_STEP);
+      arrive(update);
+    }
+    showResult(result);
+    status(`done in ${seconds(started)}`);
+    say(`${result.costSafety?.message ?? ''} ${model.actionable.length} issues to resolve.`.trim());
+  } catch (error) {
+    status('not run');
+    say(error.message);
+  } finally {
+    api.busy = false;
+    renderReplay();
+  }
+}
+
+// A page reload: the API visit's latest result, waiting through a $0 rebuild after an API restart.
+async function loadApiVisit() {
+  replay.dataset.state = 'api';
+  replaySource.textContent = 'Copilot · loading the result';
+  replayMessage.textContent = '';
+  renderReplay();
+  try {
+    const result = await client.waitForResult(api.id, {
+      onStatus: (state) => {
+        replaySource.textContent = `Copilot · ${state}`;
+        replayMessage.textContent = 'Waiting for the copilot: after a restart it rebuilds the visit from cached answers ($0).';
+      },
+    });
+    showResult(result);
+    // As loaded, every answer counts as the copilot's draft.
+    const loaded = new Date();
+    aiDrafts.clear();
+    for (const entry of model.entries) if (entry.kind !== 'signature') aiDrafts.set(entry.key, { time: loaded, text: describe(entry.field) });
+    replaySource.textContent = `Copilot · visit ${api.id}`;
+    replayMessage.textContent = `${result.costSafety?.message ?? ''} ${model.actionable.length} issues to resolve.`.trim();
+  } catch (error) {
+    replaySource.textContent = 'Copilot · result not loaded';
+    replayMessage.textContent = `${error.message}${visit.testcase ? ' Press “Run the copilot again” for a new run.' : ''}`;
+  } finally {
+    renderReplay();
+  }
+}
+
+replayRun.addEventListener('click', runCopilot);
+
 function connectLive() {
   replay.dataset.state = 'live';
   replaySource.textContent = 'Live · connecting to the pipeline';
@@ -1528,11 +1831,11 @@ function connectLive() {
   });
 }
 
-/* ---------- add site files (simulated extraction, for testing the page) ---------- */
+/* ---------- add site files ---------- */
 
-// Files added here are read by fake-extract.js, a stand-in that only pretends to understand
-// them, and arrive through run-adapter.js like a pipeline run would. TODO(pipeline): send the
-// files to the pipeline instead, and show its FilledChecklist the same way.
+// On a copilot (API) visit the photos go to the API as original files (sendSitePhotos). On other
+// visits the files are read by fake-extract.js, a stand-in that only pretends to understand them,
+// and arrive through run-adapter.js like a pipeline run would, labelled "Simulated".
 const uploadDialog = document.querySelector('#upload-dialog');
 const uploadForm = uploadDialog.querySelector('form');
 const uploadInput = uploadDialog.querySelector('#upload-input');
@@ -1573,7 +1876,8 @@ async function addPending(files, batch) {
   const skipped = [];
   for (const file of files) {
     const kind = uploadKind(file);
-    if (!kind) {
+    // After a copilot run only photos can be analysed: notes and voice notes are not offered.
+    if (!kind || (api.id && kind !== 'photo')) {
       skipped.push(file.name);
       continue;
     }
@@ -1584,7 +1888,7 @@ async function addPending(files, batch) {
     }
   }
   if (batch !== pending) return;
-  if (skipped.length) showUploadError(`Not added: ${skipped.join(', ')}. Add photos, .txt notes or audio files.`);
+  if (skipped.length) showUploadError(`Not added: ${skipped.join(', ')}. ${api.id ? 'Add photos (the copilot cannot read notes or voice notes after its run).' : 'Add photos, .txt notes or audio files.'}`);
   renderPending();
 }
 
@@ -1665,7 +1969,43 @@ async function runUploads({ photos, texts, voices }) {
   }
 }
 
+// Photos added after a copilot run: the original files go to the API, which places them in their
+// slots and checks the flags again. The thumbnails in the dialog are the downscaled copies only.
+async function sendSitePhotos(entries) {
+  uploadOpen.disabled = true;
+  closeDetail();
+  replay.hidden = false;
+  const names = entries.map((entry) => entry.file.name).join(', ');
+  say(`Sending ${names} to the copilot…`);
+  await apiQueue;
+  try {
+    const response = await client.addPhotos(api.id, entries.map((entry) => entry.file));
+    showResult(response);
+    const cost = api.costSafety && !api.costSafety.complete ? ` ${api.costSafety.message}` : '';
+    say(`Photos saved by the copilot as ${response.files?.join(', ') ?? names}. ${refineSummaryText(response.refine)}${cost}`.trim());
+  } catch (error) {
+    say(`Photos not saved. ${error.message}`);
+  } finally {
+    uploadOpen.disabled = false;
+  }
+}
+
+// On a copilot visit the dialog takes photos only (labelled so); otherwise the simulated stand-in.
+function setUploadMode() {
+  const copilot = Boolean(api.id);
+  uploadForm.querySelector('.upload-notes').hidden = copilot;
+  uploadInput.accept = copilot ? 'image/*' : 'image/*,audio/*,.txt,text/plain';
+  uploadDialog.querySelector('.upload-intro').textContent = copilot
+    ? 'Photos for this visit go to the copilot: it puts them in their slots and checks the flags again. Notes and voice notes cannot be analysed after the run, so they are not offered here.'
+    : 'Photos, notes and voice notes for this visit. For testing the page only: a simple stand-in reads them instead of the copilot and puts what it finds into the checklist. Every answer it adds is marked “Simulated”.';
+  uploadDialog.querySelector('.dropzone-hint').textContent = copilot
+    ? 'Photos (JPEG, PNG, WebP), sent as they are. To fill one slot, use “Add photo” on that checklist row.'
+    : 'Photos (JPEG, PNG), notes (.txt) and voice notes (audio). A photo named after a checklist slot, such as “meter cabinet.jpg”, goes to that slot.';
+  uploadForm.querySelector('[type="submit"]').textContent = copilot ? 'Send to the copilot' : 'Process files';
+}
+
 uploadOpen.addEventListener('click', () => {
+  setUploadMode();
   uploadForm.reset();
   pending = [];
   renderPending();
@@ -1705,6 +2045,16 @@ uploadForm.addEventListener('submit', async (event) => {
   try {
     await adding;
     if (!uploadDialog.open || batch !== pending) return;
+    if (api.id) {
+      const photos = batch.filter((entry) => entry.kind === 'photo');
+      if (!photos.length) {
+        showUploadError('Add a photo.');
+        return;
+      }
+      uploadDialog.close();
+      await sendSitePhotos(photos);
+      return;
+    }
     const typed = uploadForm.elements.notes.value.trim();
     if (!batch.length && !typed) {
       showUploadError('Add a photo, a note or a voice note.');
@@ -1805,13 +2155,25 @@ new IntersectionObserver(([entry]) => {
 }, { rootMargin: `-${parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar'))}px 0px 0px 0px` })
   .observe(document.querySelector('#property-name'));
 
+// Is the copilot API there? Without it the page works as before (recorded sample, ?live).
+async function apiAnswers() {
+  try {
+    return Boolean((await client.health())?.ok);
+  } catch {
+    return false;
+  }
+}
+
 try {
   if (!visit) throw Object.assign(new Error(`Unknown visit: ${visitId}`), { notFound: true });
+  api.up = liveMode ? false : await apiAnswers();
   showVisit();
   [template, transcript] = await Promise.all([
     loadJSON('/data/checklist.json'),
     visit.transcript ? loadJSON(`/data/${visit.transcript}.json`) : Promise.resolve(typedTranscript(visit.transcriptText)),
   ]);
+  // TODO(PR 2): a visit uploaded on the board has only an API id; its checklist and transcript come from the API.
+  if (api.id && api.up) await useApiSources(api.id);
   for (const [key, slots] of slotsOf(template)) itemSlots.set(key, slots);
   transcript.segments.push(...(visit.uploads?.segments ?? []));
   if (liveMode) finalized = false;
@@ -1832,10 +2194,17 @@ try {
   updateNavigation();
   if (location.hash) goToSection(location.hash, { smooth: false });
   syncDetailFromUrl();
-  // The recorded pipeline run exists for Becker only.
-  replay.hidden = !liveMode && !visit.simulation;
+  // The recorded pipeline run exists for Becker only; "Run the copilot" for the visits with a test case.
+  replay.hidden = !liveMode && !visit.simulation && !api.id && !(api.up && visit.testcase);
   if (liveMode) connectLive();
-  else renderReplay();
+  else if (api.id && api.up) loadApiVisit();
+  else if (api.id) {
+    // The bar stays, so a refused edit can say why.
+    replay.dataset.state = 'api';
+    replaySource.textContent = 'Copilot · not connected';
+    replayMessage.textContent = 'The copilot API is not running: these are the answers saved in this tab. Start the API and reload to save edits.';
+    renderReplay();
+  } else renderReplay();
 } catch (error) {
   console.error(error);
   checklistContent.replaceChildren(element('p', 'load-error', error.notFound

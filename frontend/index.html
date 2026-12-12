@@ -25,6 +25,7 @@
         </div>
         <nav class="navigation" aria-label="Page">
           <a href="#overview" aria-current="location">House</a>
+          <a href="#flags" hidden>Flags</a>
           <a href="#checklist">Checklist</a>
         </nav>
       </div>
@@ -55,6 +56,7 @@
           <p class="replay-source"><span class="replay-dot" aria-hidden="true"></span><span class="replay-source-text">Recorded sample</span></p>
           <p class="replay-message" aria-live="polite"></p>
           <div class="replay-controls">
+            <button type="button" class="action action-primary replay-run" hidden></button>
             <button type="button" class="action action-primary replay-play"></button>
             <button type="button" class="action replay-step">Next step</button>
             <button type="button" class="action replay-reset">Show full visit</button>
@@ -89,6 +91,15 @@
           <div class="area-list" id="area-list" role="group" aria-label="Visit areas"></div>
           <aside class="area-panel" id="area-detail" aria-live="polite" aria-label="Selected area"></aside>
         </div>
+      </section>
+      <section id="flags" aria-labelledby="flags-title" tabindex="-1" hidden>
+        <header class="checklist-header">
+          <div class="checklist-intro">
+            <h2 id="flags-title">Flags and follow-ups</h2>
+            <p class="flags-summary"></p>
+          </div>
+        </header>
+        <div id="flags-content"></div>
       </section>
       <section id="checklist" aria-labelledby="checklist-title" tabindex="-1">
         <header class="checklist-header">
@@ -132,7 +143,7 @@
             <p class="dropzone-hint">Photos (JPEG, PNG), notes (.txt) and voice notes (audio). A photo named after a checklist slot, such as “meter cabinet.jpg”, goes to that slot.</p>
             <ul class="upload-list" aria-label="Files added"></ul>
           </div>
-          <label class="field"><span>Notes</span><textarea name="notes" rows="4" placeholder="e.g. The roof pitch is about 35 degrees. They want 10-15 kWp and a hot water storage tank."></textarea></label>
+          <label class="field upload-notes"><span>Notes</span><textarea name="notes" rows="4" placeholder="e.g. The roof pitch is about 35 degrees. They want 10-15 kWp and a hot water storage tank."></textarea></label>
           <p class="form-error" role="alert" hidden></p>
         </div>
         <footer class="upload-actions">

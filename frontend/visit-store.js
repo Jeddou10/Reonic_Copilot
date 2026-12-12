@@ -45,6 +45,7 @@ export function allVisits() {
       ...('sentAt' in changes ? { sentAt: changes.sentAt } : {}),
       ...(changes.pipeline ? { pipeline: changes.pipeline, draftedAt: changes.draftedAt } : {}),
       ...(changes.uploads ? { uploads: changes.uploads } : {}),
+      ...(changes.apiId ? { apiId: changes.apiId } : {}),
     };
   });
 }
@@ -64,6 +65,15 @@ export function savePipeline(id, fields, pipeline, draftedAt) {
   return update((state) => {
     state.visits ??= {};
     state.visits[id] = { ...state.visits[id], fields, pipeline, ...(draftedAt ? { draftedAt } : {}) };
+  });
+}
+
+// The copilot API visit behind this page (a fresh id per "Run the copilot"), so a reload shows
+// the API's result again. The result itself stays in the API, not here.
+export function saveApi(id, { apiId }) {
+  return update((state) => {
+    state.visits ??= {};
+    state.visits[id] = { ...state.visits[id], apiId };
   });
 }
 

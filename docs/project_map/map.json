@@ -3410,12 +3410,12 @@
             {
               "id": "ui.types",
               "title": "Contract adapter: FilledChecklist -> VisitLens field states",
-              "status": "partial",
+              "status": "done",
               "task": "D2",
-              "detail": "frontend/run-adapter.js maps a FilledChecklist to live updates: full item ids, contract statuses, values, transcript excerpts, photos, alternatives -> conflict options, flags and follow-ups into item notes; signatures never sent. load-run.mjs posts a run to the server. Tested on a schema-valid hand-written sample (no cached pipeline run on this machine). Open: edits back into contract shape (needs A5), a flags panel.",
-              "files": ["frontend/run-adapter.js", "frontend/load-run.mjs"],
-              "detect": {"grep": "export function updatesFromRun", "path": "frontend/run-adapter.js"},
-              "tests": ["frontend/test-run-adapter.mjs"],
+              "detail": "frontend/run-adapter.js maps a FilledChecklist to live updates: full item ids, contract statuses, values, transcript excerpts, photos, alternatives -> conflict options, flags and follow-ups into item notes, evidence type user -> 'Entered by the installer'; signatures never sent. fieldsFromRun + changedKeys swap an API result in without a reset; flagsView feeds the flags panel. Back into contract shape: api-client.js editBody (part texts -> option ids, full item id, author Installer), slotTarget / slotFilesBody for photo slots. Checked live on c-001 through the A5 API ($0).",
+              "files": ["frontend/run-adapter.js", "frontend/api-client.js", "frontend/load-run.mjs"],
+              "detect": {"grep": "export function editBody", "path": "frontend/api-client.js"},
+              "tests": ["frontend/test-run-adapter.mjs", "frontend/test-api-client.mjs"],
               "updated": "2026-12-12"
             },
             {
@@ -3463,7 +3463,7 @@
               "title": "Items fill in step by step while the pipeline runs (POST /api/updates + SSE)",
               "status": "partial",
               "task": "D2",
-              "detail": "Works with the recorded run (simulate.mjs) and with pipeline output: npm run load-run -- ../out/runs/<visit> posts filled_checklist.json as updates; open the printed /visits/<id>?live. The pipeline does not post by itself yet; replace with A5 endpoints.",
+              "detail": "Works with the recorded run (simulate.mjs), with pipeline output (npm run load-run -- ../out/runs/<visit>, open /visits/<id>?live) and with the A5 API: 'Run the copilot' polls the run status (queued / running, also through the $0 rebuild after an API restart) and fills the page block by block from the result. Missing: a per-stage stream from the pipeline (the API has none), so the page fills only when the run is done.",
               "files": [
                 "frontend/server.mjs",
                 "frontend/visit-updates.js",
@@ -3486,9 +3486,10 @@
               "title": "Evidence pane: photo per item",
               "status": "partial",
               "task": "D2",
-              "detail": "Shows the photo; no highlighted region.",
+              "detail": "Shows the photo, for API visits from /api/visits/<id>/photos/<name> through the server.mjs proxy (also in the flags panel). Missing: the evidence region box (evidence.region) is not drawn.",
               "files": [
-                "frontend/app.js"
+                "frontend/app.js",
+                "frontend/api-client.js"
               ],
               "detect": {
                 "grep": "field\\.image",
@@ -3530,25 +3531,30 @@
             {
               "id": "ui.flags",
               "title": "Flags panel linked to evidence",
-              "status": "todo",
+              "status": "done",
               "task": "D2",
-              "detail": "Issues per component are shown, but the pipeline's flags[] and followUps[] are not.",
+              "detail": "Visit page section 'Flags and follow-ups' (nav link 'Flags') for API visits: every filled.flags[] by level high -> low with category, text and suggested action, links to its checklist rows (open the detail panel), photo thumbnails (evidence dialog) and quotes (transcript); flags without itemIds are shown too. followUps[] grouped by audience. Redrawn after every edit or added photo. c-001: 6 flags, 3 follow-ups.",
+              "files": ["frontend/app.js", "frontend/run-adapter.js", "frontend/index.html", "frontend/styles.css"],
+              "detect": {"grep": "function renderFlags", "path": "frontend/app.js"},
+              "tests": ["frontend/test-api-client.mjs"],
               "updated": "2026-12-12"
             },
             {
               "id": "ui.refine",
               "title": "Edit a field, drop in a photo, see history",
-              "status": "partial",
+              "status": "done",
               "task": "D3",
-              "detail": "Inline edits and adding photos work; state kept in sessionStorage per tab, no history list, nothing sent to the backend.",
+              "detail": "On API visits an edit (choice, free text, confirm, conflict pick, not needed) goes to PATCH /api/visits/{id}/items/{full item id} (twins too) and 'Add photo' posts the ORIGINAL file to /photos with itemId + partId; the page swaps in the returned FilledChecklist without a reset, so 'Changes' (AI draft -> installer value) stays, and shows 'Entered by the installer'. 422 reasons, 409 and the proxy's 502 are shown as one sentence and the edit is reverted. 'Not needed' on one photo of several stays page-only (API status is item level). Non-API visits keep local edits in sessionStorage.",
               "files": [
                 "frontend/app.js",
+                "frontend/api-client.js",
                 "frontend/visit-store.js"
               ],
               "detect": {
-                "grep": "function commitEdit",
+                "grep": "function sendEdit",
                 "path": "frontend/app.js"
               },
+              "tests": ["frontend/test-api-client.mjs"],
               "updated": "2026-12-12",
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             },
