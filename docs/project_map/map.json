@@ -2077,7 +2077,7 @@
             {
               "id": "fs.roundtrip",
               "title": "Number round-trip without arbitrary power-of-ten rescales",
-              "detail": "Rescale only by a real unit conversion into the topic's unit; a pitch of 4 no longer passes for 'forty degrees'.",
+              "detail": "Rescale only by a real unit conversion into the topic's unit, and only by units the quote names (no unit word: all of the topic's factors); a pitch of 4 no longer passes for 'forty degrees'.",
               "status": "done",
               "task": "C3",
               "updated": "2026-12-12",
@@ -2089,9 +2089,63 @@
                 "backend/tests/test_fact_store_rules.py"
               ],
               "detect": {
-                "grep": "def conversion_factors",
+                "grep": "def quote_conversion_factors",
                 "path": "backend/src/copilot/fusion/normalize.py"
-              }
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/29"
+            },
+            {
+              "id": "fs.compoundunit",
+              "title": "Unit then number is one value ('a metre twenty' = 1.20 m): refused",
+              "detail": "On m/cm/kW/kWp topics, a spelled-out unit followed by a number under 100 is refused also with `unit` set, and the round-trip strips it; meter readings, years and labels like 'Boiler kW 24' are still stored.",
+              "status": "done",
+              "task": "C3",
+              "updated": "2026-12-12",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py",
+                "backend/src/copilot/fusion/gate.py",
+                "backend/src/copilot/fusion/verify.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def compound_unit_value",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/33"
+            },
+            {
+              "id": "fs.unitfillers",
+              "title": "Fillers and decimals inside a unit-then-number ('a metre, uh, twenty', 'a metre point two')",
+              "detail": "Not caught by the compound rule; the gate stores the trailing number (same as before #33).",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.declaredunit",
+              "title": "A declared `unit` that disagrees with the unit the quote names",
+              "detail": "The declared unit wins silently when the quote names another unit; should be refused or flagged.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.wattskwp",
+              "title": "Watts on a kWp topic ('9,800 watts' -> 9.8 kWp)",
+              "detail": "No W -> kWp factor yet; such values are refused.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.unitlabel",
+              "title": "A unit label before an energy value ('kWh 48213')",
+              "detail": "Abbreviation before a number is read as a label on m/cm/kW topics; kWh readings with a leading label are not handled yet.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
             },
             {
               "id": "fs.ranges",
