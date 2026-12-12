@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from copilot.answering.evidence import fact_evidence
-from copilot.answering.render import label, value_text
+from copilot.answering.render import label, plain, sentence, value_text
 from copilot.fusion import Claim, FactStore
 from copilot.fusion.items import ItemDraft, ItemTopicMap, is_disputed, sides_for, value_key
 from copilot.fusion.models import ItemTopicLink
@@ -71,7 +71,7 @@ def answer_items(items: list[dict], item_map: ItemTopicMap, store: FactStore,
         if draft.status == "missing" and link is not None and not _sources_looked(link, store, looked):
             report.left_out.append({"itemId": item["id"], "reason": "its sources were not analysed in this run"})
             continue
-        answer, asks = answer_one(item, link, draft, store)
+        answer, asks = answer_one(item, link, draft, store, looked)
         report.statuses[answer["status"]] += 1
         answers.append(answer)
         followups += asks
@@ -86,13 +86,14 @@ def _sources_looked(link: ItemTopicLink, store: FactStore, looked: set[str]) -> 
 
 # ------------------------------------------------------------------------------------------------ one item
 
-def answer_one(item: dict, link: ItemTopicLink | None, draft: ItemDraft, store: FactStore) -> tuple[dict, list[dict]]:
-    """(ItemAnswer, follow-ups) for one item from its draft."""
+def answer_one(item: dict, link: ItemTopicLink | None, draft: ItemDraft, store: FactStore,
+               looked: set[str] | None = None) -> tuple[dict, list[dict]]:
+    """(ItemAnswer, follow-ups) for one item from its draft. `looked`: the sources analysed in this run (None: all)."""
     answer: dict[str, Any] = {"itemId": item["id"], "type": item["type"], "status": draft.status, "value": None,
                               "confidence": None, "evidence": [], "note": draft.note, "history": []}
     asks: list[dict] = []
     if draft.status == "filled":
-        _filled(answer, item, link, draft, store, asks)
+        _filled(answer, item, link, draft, store, asks, looked)
     elif draft.status == "conflict":
         _conflict(answer, item, link, draft, store)
     elif draft.status == "needs_human":
@@ -128,16 +129,29 @@ def only_not_seen(store: FactStore, claims: list[Claim]) -> list[str]:
     return files
 
 
+def _not_seen_note(files: list[str]) -> str:
+    return f"Not seen on {len(files)} photo{'s' if len(files) > 1 else ''}; a photo shows only part of the house."
+
+
 def _filled(answer: dict, item: dict, link: ItemTopicLink | None, draft: ItemDraft, store: FactStore,
-            asks: list[dict]) -> None:
+            asks: list[dict], looked: set[str] | None = None) -> None:
     unseen = only_not_seen(store, draft.claims)
     if unseen:
         answer.update(status="needs_human", value=None, evidence=fact_evidence(store, draft.fact_ids),
-                      note=f"Not seen on {len(unseen)} photo{'s' if len(unseen) > 1 else ''}; a photo shows only part "
-                           "of the house. Please confirm.")
+                      note=_not_seen_note(unseen) + " Please confirm.")
+        return
+    if (item["type"] == "Checkbox" and looked is not None and link is not None
+            and not _sources_looked(link, store, looked)):
+        # ticks from photos alone look complete: an unticked option reads as "no" although nobody was asked
+        seen = ", ".join(_labels(item, draft.part_ids)) or "nothing"
+        answer.update(status="needs_human", value=None, evidence=fact_evidence(store, draft.fact_ids),
+                      note=f"Seen on photos: {seen}; not yet confirmed in the conversation. Please confirm the other "
+                           "options.")
         return
     unsure_ids = [fid for u in draft.unsure for fid in u.get("factIds", [])]
-    answer["evidence"] = fact_evidence(store, [*draft.fact_ids, *unsure_ids])
+    evidence = fact_evidence(store, draft.fact_ids)
+    # unsure parts are always cited, whatever the cap on the rest
+    answer["evidence"] = evidence + [e for e in fact_evidence(store, unsure_ids, limit=None) if e not in evidence]
     answer["confidence"] = _confidence(draft.claims)
     if item["type"] == "Freetext":
         answer["value"] = {"text": freetext(store, draft.claims, draft.unsure)}
@@ -162,18 +176,21 @@ def freetext(store: FactStore, claims: list[Claim], unsure: list[dict] | None = 
     entity name for several objects ('main: 1ESY…; attic: 1EMH…'). Unsure parts end the text as 'not confirmed'."""
     known = [c for c in claims if c.status == "resolved" and c.value not in (None, "", [])]
     many_topics = len({c.topic for c in known}) > 1 or bool(unsure)
-    many_entities = len({c.entity for c in known}) > 1
+    entities: dict[str, set[str]] = {}
+    for c in known:
+        entities.setdefault(c.topic, set()).add(c.entity)
     pieces = []
     for c in known:
-        text = value_text(store.catalog.get(c.topic), c.value)
-        prefix = " ".join(p for p in ((_entity_name(store, c.entity) if many_entities else ""),
+        text = value_text(store.catalog.get(c.topic), c.value).rstrip(".")
+        # the object's name only where one topic has several objects ('main: 1ESY…; attic: 1EMH…')
+        prefix = " ".join(p for p in ((_entity_name(store, c.entity) if len(entities[c.topic]) > 1 else ""),
                                       (label(c.topic) if many_topics else "")) if p)
         pieces.append(f"{prefix}: {text}" if prefix else text)
     text = "; ".join(pieces)
     if unsure:
         extra = "; ".join(f"{label(u['topic'])} {_unsure_value(store, u)}" for u in unsure)
         text = f"{text}. Not confirmed: {extra}." if text else f"Not confirmed: {extra}."
-    return text[:1].upper() + text[1:] if text else text
+    return sentence(text)
 
 
 def _unsure_value(store: FactStore, u: dict) -> str:
@@ -204,12 +221,15 @@ def _side_value(item: dict, link: ItemTopicLink | None, store: FactStore, topic_
 def _conflict(answer: dict, item: dict, link: ItemTopicLink | None, draft: ItemDraft, store: FactStore) -> None:
     """Both sides: the suggested value (when one side is stronger) and every other side as an alternative."""
     disputed = [c for c in draft.claims if c.status == "conflict" or is_disputed(c)]
+    winners = [c for c in draft.claims if c.status == "resolved"]
+    # a side that only did not see the thing never wins: no value is preselected, every side is an alternative
+    unseen = only_not_seen(store, [c for c in disputed if c.status == "resolved"]) if draft.suggested else []
     winner_ids = [fid for c in draft.claims if c not in disputed for fid in c.fact_ids]
     alternatives: list[dict] = []
     for claim in disputed:
         sides = sides_for(store, claim)
         others = [s for s in sides if s["role"] != "suggested"]
-        if not others and is_disputed(claim):  # multi-valued union: every source's values are a side
+        if unseen or (not others and is_disputed(claim)):  # also a multi-valued union: every source's values are a side
             others = sides
         winner_ids += [fid for s in sides if s["role"] == "suggested" and s not in others for fid in s["factIds"]]
         for s in others:
@@ -221,16 +241,17 @@ def _conflict(answer: dict, item: dict, link: ItemTopicLink | None, draft: ItemD
             alternatives.append(alt)
     evidence = fact_evidence(store, winner_ids)  # both sides at the top level (AGENTS rule 3)
     answer["evidence"] = evidence + [e for a in alternatives for e in a["evidence"] if e not in evidence]
-    notes = [c.explanation for c in disputed if c.explanation]
+    notes = [sentence(plain(store.catalog.get(c.topic), c.explanation)) for c in disputed if c.explanation]
+    if unseen:
+        notes.append(_not_seen_note(unseen) + " Please decide.")
     answer["note"] = " ".join(dict.fromkeys(notes)) or draft.note or "Sources disagree; please decide."
-    if len(alternatives) < (1 if draft.suggested else 2):
+    if len(alternatives) < (1 if draft.suggested and not unseen else 2):
         # nothing verifiable on the other side: a person decides, the conflict is not shown as settled
         answer.update(status="needs_human", value=None, note=answer["note"] + " The other side could not be shown.")
         return
     answer["alternatives"] = alternatives
-    if not draft.suggested:
-        return  # a tie: no value, every side is an alternative
-    winners = [c for c in draft.claims if c.status == "resolved"]
+    if not draft.suggested or unseen:
+        return  # a tie, or a winner that only did not see it: no value, every side is an alternative
     answer["confidence"] = _confidence(winners)
     if item["type"] == "Freetext":
         answer["value"] = {"text": freetext(store, winners)} if winners else None

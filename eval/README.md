@@ -21,9 +21,10 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
-**After C4 item answering (2026-12-12, `feat/C4-item-answerer`, cache only, $0):** inventions 0 of 97 answered at-risk
-items; evidence 443/443; scored items answered 128 -> 172 of 307; status right 153/172 of answered (89%); conflict recall
-1/2 (p-001 tile). Radio/Checkbox/Freetext answers come only from photo facts in this eval: the LLM cache holds no
+**After C4 item answering (2026-12-12, `feat/C4-item-answerer` after review, cache only, $0):** inventions 0 of 97 answered at-risk
+items; evidence 443/443; scored items answered 128 -> 172 of 307; status right 148/172 of answered (86%); conflict recall
+1/2 (p-001 tile). The 5 hot water Checkboxes are `needs_human` until transcript facts exist (photos see the tank, not the
+instantaneous heater the key adds at c-001, c-002, p-001, p-002). Radio/Checkbox/Freetext answers come only from photo facts in this eval: the LLM cache holds no
 transcript (text) calls, so talk-only items are left out and the 19 status misses are all `needs_human` where the key
 wants a value said in the conversation (distance, property type, existing PV, hot water volume). The table below is the
 earlier photo-only baseline.

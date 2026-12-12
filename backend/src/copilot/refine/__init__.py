@@ -308,8 +308,7 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
 
     timer.stages.append({"stage": "transcript_facts", "status": "reused"})  # transcript facts stay in the copied store
     analysed = set(getattr(prev, "analysed", set()) or set())
-    if any(st["stage"] == "photo_facts" and st["status"] == "done" for st in timer.stages):
-        analysed.add("photo")
+    analysed |= pl.sources_analysed(timer.stages) & {"photo"}  # photos inspected in this rerun
     checked = pl.answer_and_check(visit, items, item_map, store, analyses, slot_results, timer, user_answers,
                                   analysed=analysed)
     by_file = slotmod.slots_by_file(checked.slots)

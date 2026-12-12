@@ -2420,7 +2420,7 @@
                 "path": "backend/src/copilot/answering/*.py"
               },
               "updated": "2026-12-12",
-              "detail": "copilot.answering.answer_items inside pipeline.answer_and_check (rerun by refine). Several values for a Radio, or a value with no option -> needs_human. An answer resting only on photos that did not see something (absent_observed) -> needs_human."
+              "detail": "copilot.answering.answer_items inside pipeline.answer_and_check (rerun by refine). Several values for a Radio, or a value with no option -> needs_human. An answer resting only on photos that did not see something (absent_observed) -> needs_human, and such a side never wins a conflict. A Checkbox ticked from photos alone while the talk was not analysed -> needs_human."
             },
             {
               "id": "ans.freetext",

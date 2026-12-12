@@ -13,8 +13,9 @@ from copilot.fusion import FactStore
 MAX_EVIDENCE = 8
 
 
-def fact_evidence(store: FactStore, fact_ids: Iterable[str], limit: int = MAX_EVIDENCE) -> list[dict]:
-    """Evidence entries of the given facts, in order, without duplicates. Rejected facts give nothing."""
+def fact_evidence(store: FactStore, fact_ids: Iterable[str], limit: int | None = MAX_EVIDENCE) -> list[dict]:
+    """Evidence entries of the given facts, in order, without duplicates. Rejected facts give nothing.
+    `limit=None`: every entry (unsure parts must always be cited)."""
     out: list[dict] = []
     for fid in dict.fromkeys(fact_ids):
         f = store.fact(fid)
@@ -30,4 +31,4 @@ def fact_evidence(store: FactStore, fact_ids: Iterable[str], limit: int = MAX_EV
                 e["note"] = f"{label(f.topic)}: {seen}"
             if e not in out:
                 out.append(e)
-    return out[:limit]
+    return out if limit is None else out[:limit]

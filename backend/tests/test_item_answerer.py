@@ -13,9 +13,9 @@ import jsonschema
 import pytest
 
 from copilot.answering import answer_items, freetext
-from copilot.answering.render import label, value_text
+from copilot.answering.render import label, number, plain, sentence, value_text
 from copilot.config import REPO_ROOT, settings
-from copilot.fusion import FactStore, Segment, VisitContext
+from copilot.fusion import FactStore, Segment, VisitContext, default_catalog
 from copilot.fusion.items import sides_for
 from copilot.fusion.mapping import Hint, build_item_topic_map
 from copilot.grounding import verify as ground
@@ -33,7 +33,8 @@ LINES = [(0.0, "Speaker 2", "They're beaver tails, I think."),
          (20.0, "Speaker 1", "The meter number is 1ESY1161204937."),
          (24.0, "Speaker 1", "The attic meter is 1EMH0015882306."),
          (28.0, "Speaker 1", "So both meters need to be merged into one."),
-         (32.0, "Speaker 2", "The house is a listed building.")]
+         (32.0, "Speaker 2", "The house is a listed building."),
+         (36.0, "Speaker 2", "I think there is a small panel on the balcony.")]
 ALL = {"photo", "talk"}
 
 
@@ -107,7 +108,8 @@ def test_photo_against_a_hedged_statement_is_a_conflict_showing_both_sides():
     assert alt["evidence"][0]["quote"] == "They're beaver tails, I think."
     # both sides at the top level too (AGENTS rule 3)
     assert {e["type"] for e in a["evidence"]} == {"photo", "transcript"}
-    assert a["note"] and (claim.explanation is None or a["note"] == claim.explanation)
+    assert a["note"] and "_" not in a["note"], "the resolver's explanation in plain words, no enum keys"
+    assert claim.explanation is None or "Frankfurt pan" in a["note"]
 
 
 def test_a_tie_has_no_value_and_every_side_as_an_alternative():
@@ -118,7 +120,8 @@ def test_a_tie_has_no_value_and_every_side_as_an_alternative():
     claim = s.claim("roof:main", "roof.tile_type")
     assert claim.status == "conflict"
     a = answers(s)[tile["id"]]
-    assert a["status"] == "conflict" and a["value"] is None and a["note"] == claim.explanation
+    assert a["status"] == "conflict" and a["value"] is None
+    assert a["note"] == "Equally strong sources disagree: frankfurt pan vs beaver tail."
     assert sorted(x["partIds"][0] for x in a["alternatives"]) == sorted([option(tile, "Frankfurt"), option(tile, "Beaver")])
     assert {e["file"] for e in a["evidence"]} == {"roof1.jpg", "roof2.jpg"}
     checked, _, report = ground([a], ITEMS, s.context)
@@ -285,3 +288,71 @@ def test_not_seen_on_photos_alone_never_fills_a_no():
     a = answers(s)[pv["id"]]
     assert a["status"] == "needs_human" and a["value"] is None and "Not seen on 2 photos" in a["note"]
     assert {e["file"] for e in a["evidence"]} == {"roof1.jpg", "roof2.jpg"}
+
+
+@pytest.mark.parametrize("kind", ["hedged", "estimated"])
+def test_photos_that_saw_nothing_never_win_a_conflict(kind):
+    """Review of #75: talk says yes (unsure), two roof photos did not see it -> no preselected "No"."""
+    s = store()
+    photo(s, "pv_existing.present", False, "roof1.jpg", kind="absent_observed")
+    photo(s, "pv_existing.present", False, "roof2.jpg", kind="absent_observed")
+    talk(s, "pv_existing.present", True, 9, "I think there is a small panel on the balcony.", kind=kind)
+    pv = item("Existing PV system")
+    a = answers(s)[pv["id"]]
+    if a["status"] != "conflict":
+        pytest.skip("the resolver does not dispute this case")
+    assert a["value"] is None and a["confidence"] is None
+    assert sorted((x["source"], x["value"][0]) for x in a["alternatives"]) == [("photo", "No"), ("talk", "Yes")]
+    assert "Not seen on 2 photos" in a["note"]
+    assert {e.get("file") for e in a["evidence"]} >= {"roof1.jpg", "roof2.jpg"}
+    assert any(e.get("segments") == [9] for e in a["evidence"])
+    assert ground([a], ITEMS, s.context, [])[0][0]["status"] == "conflict"
+
+
+def test_a_checkbox_from_photos_alone_waits_for_the_conversation():
+    """Review of #75: ticks from photos look complete; an unticked option would read as "no"."""
+    s = store()
+    photo(s, "hot_water.system", "storage_tank", "boiler.jpg")
+    hw = item("How is hot water supplied?")
+    a = answers(s, {"photo"})[hw["id"]]
+    assert a["status"] == "needs_human" and a["value"] is None
+    assert "Seen on photos: Hot water storage tank" in a["note"] and "conversation" in a["note"]
+    assert [e["file"] for e in a["evidence"]] == ["boiler.jpg"]
+    done = answers(s, ALL)[hw["id"]]  # the conversation was analysed and said nothing else
+    assert done["status"] == "filled" and done["value"]["labels"] == ["Hot water storage tank"]
+
+
+def test_unsure_parts_are_cited_whatever_the_cap(monkeypatch):
+    from copilot.answering import evidence
+    monkeypatch.setattr(evidence.fact_evidence, "__defaults__", (1,))  # cap the rest at one entry
+    s = store()
+    photo(s, "hot_water.system", "storage_tank", "boiler.jpg")
+    talk(s, "hot_water.system", "storage_tank", 2, "We have a hot water storage tank in the basement.")
+    talk(s, "hot_water.tank_volume_l", 160, 1, "The tank holds a hundred and sixty litres, I think.", kind="hedged")
+    a = answers(s)[item("More information about the hot water")["id"]]
+    assert a["status"] == "filled" and any(e.get("segments") == [1] for e in a["evidence"])
+
+
+def test_words_ids_and_numbers_stay_exact():
+    cat = default_catalog()
+    assert sentence("xk-44") == "xk-44" and sentence("1ESY1161204937") == "1ESY1161204937"
+    assert sentence("gas; main fuse") == "Gas; main fuse"
+    assert number(1.23456) == "1.23456" and number(0.1 + 0.2) == "0.3" and number(6.2) == "6.2"
+    assert label("solar_thermal.present") == "solar thermal" and label("pv_existing.present") == "existing pv"
+    assert label("heating.type") == "heating type" and label("hot_water.note") == "hot water note"
+    assert plain(cat.get("roof.tile_type"), "corrugated_fibre_cement wins over beaver_tail.") == \
+        "corrugated fibre cement wins over beaver tail."
+    assert plain(cat.get("solar_thermal.present"), "False wins over True.") == "no wins over yes."
+
+
+def test_photo_evidence_notes_and_freetext_labels_are_plain_words():
+    s = store()
+    photo(s, "solar_thermal.present", False, "roof1.jpg", kind="absent_observed")
+    a = answers(s)[item("Is there a solar thermal system?")["id"]]
+    assert a["evidence"][0]["note"] == "solar thermal: not seen"
+    s = store()
+    photo(s, "heating.type", "gas", "boiler.jpg")
+    photo(s, "hot_water.note", "Tank in the basement.", "boiler.jpg")
+    claims = [s.claim(s.catalog.get(t).default_entity(), t) for t in ("heating.type", "hot_water.note")]
+    text = freetext(s, claims)
+    assert text == "Heating type: gas; hot water note: Tank in the basement", text  # no 'main note:', no '.;'

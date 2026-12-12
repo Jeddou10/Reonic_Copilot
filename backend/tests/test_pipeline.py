@@ -145,7 +145,8 @@ def test_photo_flags_for_unusable_and_unclear_photos():
 
 
 def test_sources_analysed_from_the_stage_statuses():
-    done = [{"stage": "photo_facts", "status": "done"}, {"stage": "transcript_facts", "status": "partial"}]
+    done = [{"stage": "photo_facts", "status": "done", "inspected": 3}, {"stage": "transcript_facts", "status": "partial"}]
     assert sources_analysed(done) == {"photo", "talk"}
+    assert sources_analysed([{"stage": "photo_facts", "status": "done", "inspected": 0}]) == set(), "no photo was read"
     assert sources_analysed([{"stage": "photo_facts", "status": "skipped"},
                              {"stage": "transcript_facts", "status": "skipped"}]) == set()

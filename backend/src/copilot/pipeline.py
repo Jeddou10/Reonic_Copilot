@@ -126,9 +126,9 @@ class PipelineResult:
     """The flattened checklist items (copilot.fusion.mapping.flatten_checklist)."""
     item_map: Any = None
     user_answers: dict[str, dict] = field(default_factory=dict)
+    """Item id -> the planner's answer (stage 10, copilot.refine); it replaces the computed one on every rerun."""
     analysed: set[str] = field(default_factory=set)
     """Sources whose facts this run extracted ('photo', 'talk'): item answering leaves out items only they could answer."""
-    """Item id -> the planner's answer (stage 10, copilot.refine); it replaces the computed one on every rerun."""
 
 
 class _Timer:
@@ -391,9 +391,10 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
 
 
 def sources_analysed(stages: list[dict]) -> set[str]:
-    """'photo' when stage 4 extracted photo facts, 'talk' when stage 5 completed at least one window."""
+    """'photo' when stage 4 inspected at least one photo, 'talk' when stage 5 completed at least one window."""
     status = {s["stage"]: s["status"] for s in stages}
-    out = {"photo"} if status.get("photo_facts") == "done" else set()
+    photos = any(s["stage"] == "photo_facts" and s["status"] == "done" and s.get("inspected", 0) > 0 for s in stages)
+    out = {"photo"} if photos else set()
     return out | ({"talk"} if status.get("transcript_facts") in ("done", "partial") else set())
 
 

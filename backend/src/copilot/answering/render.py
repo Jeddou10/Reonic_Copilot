@@ -11,19 +11,56 @@ UNITS = {"cm": " cm", "m": " m", "deg": "°", "l": " L", "kWh": " kWh", "kWp": "
 _UNIT_SUFFIX = re.compile(r"_(?:cm|m|deg|l|kwh|kwp|kw)$")
 
 
+GENERIC = {"note", "type", "detail", "system", "number", "location", "active", "condition_sign"}
+"""Topic names that say nothing without their family: 'heating.type' -> 'heating type', not 'type'."""
+
+
+def _family(topic_key: str) -> str:
+    """'solar_thermal' -> 'solar thermal'; 'pv_existing' -> 'existing pv'."""
+    fam = topic_key.split(".", 1)[0]
+    if fam.endswith("_existing"):
+        fam = "existing_" + fam[: -len("_existing")]
+    return fam.replace("_", " ")
+
+
 def label(topic_key: str) -> str:
-    """'hp_indoor.passage_width_cm' -> 'passage width'; 'hot_water.tank_volume_l' -> 'tank volume'."""
+    """'hp_indoor.passage_width_cm' -> 'passage width'; 'hot_water.tank_volume_l' -> 'tank volume';
+    'solar_thermal.present' -> 'solar thermal'; 'heating.type' -> 'heating type'."""
     name = topic_key.split(".", 1)[-1]
+    if name == "present":
+        return _family(topic_key)
+    if name in GENERIC:
+        return f"{_family(topic_key)} {name.replace('_', ' ')}"
     return _UNIT_SUFFIX.sub("", name).replace("_", " ")
 
 
 def number(x: float) -> str:
-    """71.0 -> '71', 1.85 -> '1.85' (digits as recorded, no rounding beyond float noise)."""
+    """71.0 -> '71', 1.85 -> '1.85', 1.23456 -> '1.23456': the digits as recorded, never rounded to fewer."""
     if isinstance(x, bool):
         return "yes" if x else "no"
     if float(x).is_integer():
         return str(int(x))
-    return f"{float(x):.4f}".rstrip("0").rstrip(".")
+    text = f"{float(x):.12g}"  # 12 significant digits: every recorded digit, no float noise (0.1 + 0.2 -> 0.3)
+    return f"{float(x):.12f}".rstrip("0").rstrip(".") if "e" in text else text
+
+
+def sentence(text: str) -> str:
+    """Capital first letter, unless the text starts with an id or a number ('xk-44', '1ESY…' stay exact)."""
+    first = re.split(r"[\s:;,]", text, maxsplit=1)[0] if text else ""
+    return text[:1].upper() + text[1:] if first.isalpha() else text
+
+
+def plain(topic: Any, text: str) -> str:
+    """Resolver wording with the topic's enum keys as words: 'corrugated_fibre_cement' -> 'corrugated fibre cement',
+    'False' -> 'no' for a yes/no topic. Ids and numbers are not touched."""
+    if not text or topic is None:
+        return text
+    keys = [*(topic.values or []), *(topic.special or [])]
+    for key in sorted({k for k in keys if "_" in k}, key=len, reverse=True):
+        text = re.sub(rf"\b{re.escape(key)}\b", key.replace("_", " "), text)
+    if topic.value_type == "bool":
+        text = re.sub(r"\bTrue\b", "yes", re.sub(r"\bFalse\b", "no", text))
+    return text
 
 
 def value_text(topic: Any, value: Any) -> str:
