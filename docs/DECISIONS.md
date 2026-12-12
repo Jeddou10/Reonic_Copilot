@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — D3 upload preview uses a labelled browser stand-in
+
+- **Decided:** typed notes, .txt notes and photo filenames drive a simulated FilledChecklist through the run adapter. Voice notes show a receipt pending transcription. The PDF labels simulated answers. A conflicting note leaves any installer or photo-backed answer in place and shows the disagreement in the upload summary.
+- **Why:** the team can exercise the checklist and evidence UI before A5 accepts files and hands notes to C2.
+- **Rejected:** waiting for A5 to test the upload flow, and an evidence-only preview that leaves the answer display and conflict flow untested.
+- Owner: D3 (refine UX).
+
 ## 2026-12-12 — Transcript grounding keeps true facts: customer without key, spelled-out meter ids, far context named again (C2)
 
 - **Decided:** five changes to the checks after the model call in `copilot/transcript/analyst.py` (`_ground`, `_locally_supported`, `_commit`). The prompts are unchanged, so the transcript cache stays valid ($0).

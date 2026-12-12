@@ -9,8 +9,10 @@
 //                text question's keywords appear next to a number
 //   photos       placed in the empty photo slot whose title shares a word with the file name,
 //                otherwise in the next empty slot (required slots first)
-//   voice notes  no speech-to-text runs here, so each voice note gets a made-up line answering
-//                one open choice question, marked for review
+//   voice notes  no speech-to-text runs here, so a voice note only adds a line saying it was
+//                received; it answers nothing (flag, never invent)
+// An answer the installer entered, or one backed by a photo, is never replaced: a note that
+// contradicts it is reported in counts.kept instead.
 // Every answer it makes says it is simulated, in its note and in pipelineVersion.
 
 export const SIMULATED_VERSION = 'simulated: stand-in extractor in the browser, not the copilot';
@@ -18,8 +20,10 @@ export const SIMULATED_VERSION = 'simulated: stand-in extractor in the browser, 
 const STOP_WORDS = new Set(('what when where which should does there this that with from have more information about '
   + 'other customer customers need needed will their your into been were they them than then also some photo photos '
   + 'file files make made existing details detail anything else noticeable please take good follow instructions').split(' '));
-const NEGATION = /\b(no|not|isn't|isnt|aren't|can't|cannot|can not|won't|without|never|none|nein|kein|keine)\b/i;
-const MEASURE = /\d+(?:[.,]\d+)?(?:\s*(?:-|to)\s*\d+(?:[.,]\d+)?)?\s*(?:°|degrees?|kwp|kwh|kw|m²|m2|cm|mm|m|a|amps?|years?|l|litres?|liters?)?(?![a-z])/i;
+const NEGATION = /\b(no|not|isn't|isnt|aren't|can't|cannot|can not|won't|don't|dont|doesn't|doesnt|didn't|without|never|none|nein|kein|keine)\b/i;
+const MEASURE_SOURCE = /\d+(?:[.,]\d+)?(?:\s*(?:-|to)\s*\d+(?:[.,]\d+)?)?\s*(?:°|degrees?|kwp|kwh|kw|m²|m2|cm|mm|m|a|amps?|years?|l|litres?|liters?)?(?![a-z0-9])/gi;
+const ID_QUESTION = /\b(number|nummer|serial|id|code)\b/i;
+const ID_TOKEN = /\b(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{5,}\b/gi;
 const UNSURE = /\b(not sure|unsure|maybe|don't know|unclear)\b/i;
 
 const id8 = (id) => String(id).slice(0, 8);
@@ -68,6 +72,38 @@ function slotTaken(fields, item, index) {
 }
 
 const sameValue = (a, b) => normalize([].concat(a).join('|')) === normalize([].concat(b).join('|'));
+// A claim agrees with the page when it says the same; for Checkbox, order does not matter and a
+// note naming only some of the ticked options agrees too.
+function agrees(item, now, claimed) {
+  if (item.type !== 'Checkbox') return sameValue(now, claimed);
+  const ticked = new Set([].concat(now).map(normalize));
+  return [].concat(claimed).every((label) => ticked.has(normalize(label)));
+}
+// "They don't want a wallbox": a negation shortly before the option's words.
+function negatedBefore(sentence, phrase) {
+  const text = normalize(sentence);
+  const at = text.indexOf(normalize(phrase));
+  return at > 0 && NEGATION.test(text.slice(Math.max(0, at - 30), at));
+}
+// The number in a sentence closest to the question's own words ("Since 2019 the roof pitch is
+// 35 degrees" gives 35 degrees); ID questions keep the whole token ("1EBZ0100507409").
+function pickNumber(item, sentence) {
+  const text = sentence.replace(/[‐-―]/g, '-');
+  const words = keywords(item.title);
+  // Where each question word ends; a number after the words ("pitch is 35") beats one before.
+  const anchors = words.flatMap((word) => {
+    const match = new RegExp(`\\b${escape(word)}[a-z]*`, 'i').exec(text);
+    return match ? [match.index + match[0].length] : [];
+  });
+  if (!anchors.length) return null;
+  const ids = ID_QUESTION.test(item.title) ? [...text.matchAll(ID_TOKEN)] : [];
+  const found = ids.length ? ids : [...text.matchAll(MEASURE_SOURCE)];
+  if (!found.length) return null;
+  const distance = (match) => Math.min(...anchors.map((end) => (match.index >= end ? match.index - end : 3 * (end - match.index))));
+  const best = found.sort((x, y) => distance(x) - distance(y))[0];
+  // Give the token back in the sentence's own spelling.
+  return sentence.slice(best.index, best.index + best[0].length).trim() || null;
+}
 
 // How well a question's title words appear in a sentence: [share of its words, how many], or null.
 function titleMatch(item, sentence) {
@@ -82,7 +118,7 @@ function titleMatch(item, sentence) {
 // title match of a sentence is kept, so "meter cabinet number" does not also answer "meter number").
 function readSentence(item, sentence) {
   if (item.type === 'Radio' || item.type === 'Checkbox') {
-    const hits = (item.parts ?? []).filter(distinctive).filter((part) => contains(sentence, part.text));
+    const hits = (item.parts ?? []).filter(distinctive).filter((part) => contains(sentence, part.text) && !negatedBefore(sentence, part.text));
     if (hits.length) return { value: item.type === 'Checkbox' ? hits : [hits.sort((a, b) => b.text.length - a.text.length)[0]], match: null };
     if (item.type === 'Radio' && isYesNo(item)) {
       const match = titleMatch(item, sentence);
@@ -98,7 +134,8 @@ function readSentence(item, sentence) {
     const match = titleMatch(item, sentence);
     if (!match) return undefined;
     // The measurement itself ("35 degrees"); the whole sentence stays as the quote.
-    return { value: sentence.match(MEASURE)?.[0].trim() ?? sentence, match };
+    const value = pickNumber(item, sentence);
+    return value ? { value, match } : undefined;
   }
   return undefined;
 }
@@ -120,7 +157,9 @@ function answerFor(item, value, evidence, { note, status = 'filled', confidence 
   const answer = { itemId: item.id, type: item.type, status, value: contractValue(item, value), evidence, note, confidence };
   const now = currentValue(fields, item);
   if (!now) return answer;
-  if (sameValue(now.value, pageValue(item, value))) return null;
+  if (agrees(item, now.value, pageValue(item, value))) return null;
+  // Never replace what the installer entered or what a photo backs: report it instead.
+  if (now.by === 'installer' || now.image || now.photo) return { kept: true, itemId: item.id, title: item.title, page: [].concat(now.value).join(', '), claimed: [].concat(pageValue(item, value)).join(', '), evidence };
   const labels = [].concat(now.value);
   const partIds = (item.parts ?? []).filter((part) => labels.some((label) => sameValue(label, part.text))).map((part) => part.id);
   return {
@@ -128,7 +167,7 @@ function answerFor(item, value, evidence, { note, status = 'filled', confidence 
     status: 'conflict',
     note: `${note} The page already said “${labels.join(', ')}”.`,
     alternatives: [{
-      source: 'transcript',
+      source: 'talk',
       value: item.type === 'Freetext' ? { text: labels.join(', ') } : labels,
       ...(partIds.length ? { partIds } : {}),
       evidence: [{ type: 'transcript', segments: now.excerpts ?? [] }],
@@ -151,13 +190,17 @@ export function simulateExtraction({ template, fields = {}, visitId = 'visit', s
   const items = checklistItems(template);
   const answers = new Map();
   const segments = [];
-  const counts = { sentences: 0, fromText: 0, photosPlaced: 0, photosUnplaced: 0, fromVoice: 0, conflicts: 0 };
+  const counts = { sentences: 0, fromText: 0, photosPlaced: 0, photosUnplaced: 0, voices: 0, conflicts: 0, kept: [] };
   const addLine = (speaker, text) => {
     segments.push({ timeSeconds: null, speaker, text });
     return startIndex + segments.length - 1;
   };
   const claim = (answer) => {
     if (!answer || answers.has(answer.itemId)) return false;
+    if (answer.kept) {
+      counts.kept.push({ itemId: answer.itemId, title: answer.title, page: answer.page, claimed: answer.claimed, quote: answer.evidence[0]?.quote });
+      return false;
+    }
     answers.set(answer.itemId, answer);
     if (answer.status === 'conflict') counts.conflicts += 1;
     return true;
@@ -207,17 +250,10 @@ export function simulateExtraction({ template, fields = {}, visitId = 'visit', s
     answers.set(target.item.id, answer);
   }
 
-  // Voice notes: a made-up line for one open choice question each, to be checked.
+  // Voice notes: nothing transcribes audio here, so they answer nothing.
   for (const { name } of voices) {
-    const item = items.find((candidate) => candidate.type === 'Radio' && !answers.has(candidate.id)
-      && !currentValue(fields, candidate) && (candidate.parts ?? []).some(distinctive));
-    if (!item) continue;
-    const part = item.parts.find(distinctive);
-    const line = `${item.title.replace(/\?\s*$/, '')}: ${part.text}.`;
-    const index = addLine(`Voice note (simulated) · ${name}`, line);
-    const evidence = [{ type: 'transcript', file: name, segments: [index], quote: line }];
-    const note = `Simulated: no speech-to-text runs here, so this line from “${name}” was made up to test the page.`;
-    if (claim(answerFor(item, [part], evidence, { note, status: 'needs_human', confidence: 0.4 }, fields))) counts.fromVoice += 1;
+    addLine(`Voice note · ${name}`, 'Voice note received: not transcribed yet.');
+    counts.voices += 1;
   }
 
   const itemsOut = {};

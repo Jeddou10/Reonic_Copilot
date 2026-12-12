@@ -47,7 +47,7 @@ check('the result is labelled simulated, and every update passes the page checks
 });
 
 check('note sentences become transcript lines, and answers quote their own line', () => {
-  assert.equal(segments.length, 5); // 4 sentences + 1 made-up voice line
+  assert.equal(segments.length, 5); // 4 sentences + 1 'voice note received' line
   assert.equal(segments[0].speaker, 'Note · notes.txt');
   assert.equal(fields[key('Desired system size in kWp')].value, '10-15 kWp');
   assert.deepEqual(fields[key('Desired system size in kWp')].excerpts, [startIndex]);
@@ -73,10 +73,11 @@ check('photos go to the slot their name matches, else the next empty required sl
   assert.equal(counts.photosPlaced, 2);
 });
 
-check('a voice note gives one made-up answer marked Needs review; signatures are never touched', () => {
-  const voiced = Object.values(fields).filter((field) => field.status === 'Needs review');
-  assert.equal(voiced.length, 1);
-  assert.match(voiced[0].note, /no speech-to-text/);
+check('a voice note answers nothing, only adds a "received" line; signatures are never touched', () => {
+  assert.equal(Object.values(fields).filter((field) => field.status === 'Needs review').length, 0);
+  assert.equal(segments.at(-1).speaker, 'Voice note · memo.m4a');
+  assert.match(segments.at(-1).text, /not transcribed/);
+  assert.equal(counts.voices, 1);
   for (const item of all.filter((candidate) => candidate.type === 'Signature')) assert.equal(fields[item.id.slice(0, 8)], undefined);
 });
 
@@ -84,6 +85,42 @@ check('a sentence answers only the question whose title it matches best', () => 
   const { filled: one } = simulateExtraction({ template, texts: [{ name: 'n', text: 'The meter cabinet number is 4711.' }] });
   assert.deepEqual(Object.values(one.items).map((answer) => byTitle('Meter cabinet number').id === answer.itemId), [true]);
   assert.deepEqual(Object.values(one.items)[0].value, { text: '4711' });
+});
+
+check('conflict alternatives use a source value the contract allows', () => {
+  const schema = JSON.parse(readFileSync(new URL('../contracts/filled_checklist.schema.json', import.meta.url), 'utf8'));
+  const allowed = schema.$defs.ItemAnswer.properties.alternatives.items.properties.source.enum;
+  for (const answer of Object.values(filled.items)) {
+    for (const alternative of answer.alternatives ?? []) assert.ok(allowed.includes(alternative.source), alternative.source);
+  }
+});
+
+check('an answer the installer entered or a photo backs is kept, and the contradiction is reported', () => {
+  for (const source of [{ by: 'installer' }, { image: { src: '/photos/roof.jpg' } }]) {
+    const page = { [key('Tile type')]: { value: 'Beaver tail', ...source } };
+    const { filled: out, counts: c } = simulateExtraction({ template, fields: page, texts: [{ name: 'n', text: 'The roof has Frankfurt pan tile.' }] });
+    assert.equal(out.items[tile.id], undefined);
+    assert.equal(c.kept.length, 1);
+    assert.equal(c.kept[0].page, 'Beaver tail');
+  }
+});
+
+check('numbers: the one next to the question words, and whole ID tokens', () => {
+  const read = (text) => Object.values(simulateExtraction({ template, texts: [{ name: 'n', text }] }).filled.items).map((answer) => answer.value.text);
+  assert.deepEqual(read('Since 2019 the roof pitch is   35 degrees.'), ['35 degrees']);
+  assert.deepEqual(read('The meter cabinet number is 1EBZ0100507409.'), ['1EBZ0100507409']);
+});
+
+check('checkbox: order and subsets agree, negated options are skipped', () => {
+  const box = all.find((item) => item.type === 'Checkbox' && (item.parts ?? []).filter((part) => part.text?.length >= 4).length >= 2);
+  const [a, b] = box.parts.filter((part) => part.text.length >= 4 && !/^(other|not sure)$/i.test(part.text));
+  const page = { [box.id.slice(0, 8)]: { value: [a.text, b.text], excerpts: [] } };
+  const same = simulateExtraction({ template, fields: page, texts: [{ name: 'n', text: `They have ${b.text} and ${a.text}.` }] });
+  assert.equal(same.filled.items[box.id], undefined);
+  const subset = simulateExtraction({ template, fields: page, texts: [{ name: 'n', text: `They have ${b.text}.` }] });
+  assert.equal(subset.filled.items[box.id], undefined);
+  const negated = simulateExtraction({ template, texts: [{ name: 'n', text: `They don't want ${a.text}.` }] });
+  assert.ok(!(negated.filled.items[box.id]?.value.labels ?? []).includes(a.text));
 });
 
 check('the page model builds from the merged fields', () => {

@@ -10,7 +10,7 @@ the organizer data. See `docs/DECISIONS.md` (2026-12-12) for why this is not Vit
 ```bash
 python scripts/setup_data.py --src <folder with the organizer zips>   # once, from the repo root: fills data/raw/
 cd frontend
-npm test        # 4 + 5 + 7 + 7 checks, no network
+npm test        # 4 + 5 + 7 + 11 checks, no network
 npm start       # http://localhost:3000  (another port: VISITLENS_PORT=3100 node server.mjs)
 ```
 
@@ -37,7 +37,7 @@ for updates).
 | `simulation.js`, `simulate.mjs` | Recorded pipeline run, and a script that posts it to a running server |
 | `pdf-summary.js`, `vendor/jspdf*` | PDF summary (jsPDF, MIT) |
 | `run-adapter.js` | FilledChecklist (pipeline output) → live updates: statuses, values, quotes, photos, conflict options, flags and follow-ups in item notes; signatures never sent |
-| `fake-extract.js` | **Test stand-in, not the copilot.** "Add site files" on a visit page: photos, notes and voice notes → a FilledChecklist by simple rules (option words, title keywords, photo file names; voice notes get a made-up line marked Needs review). Every answer says "Simulated". Goes through `run-adapter.js` with `merge`, like a pipeline run would |
+| `fake-extract.js` | **Test stand-in.** "Add site files" makes a FilledChecklist from photos and text notes using option words, title keywords and photo filenames. Voice notes show a receipt pending transcription. Simulated answers keep their label in the PDF, and conflicting notes leave installer and photo-backed answers in place. Uses `run-adapter.js` in merge mode |
 | `upload-files.js` | Photo downscaling for both upload dialogs |
 | `load-run.mjs` | `npm run load-run -- <run folder>`: posts a pipeline run to the running server, prints which visit page to open |
 | `fixtures/filled_checklist.sample.json` | Hand-written FilledChecklist (valid against the schema, verbatim quotes) for the adapter test; not pipeline output |

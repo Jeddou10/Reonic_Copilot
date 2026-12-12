@@ -3303,7 +3303,7 @@
               "title": "Frontend checks: recorded run replays cleanly; board counts match the visit page",
               "status": "done",
               "task": "D1",
-              "detail": "npm test: 4 + 5 + 7 + 7 checks (recorded run, board counts, run adapter, simulated upload extraction).",
+              "detail": "npm test: 4 + 5 + 7 + 11 checks (recorded run, board counts, run adapter, simulated upload extraction, including voice receipts, preserved evidence, number selection and checkbox matching).",
               "tests": [
                 "frontend/test-simulation.mjs",
                 "frontend/test-visits.mjs",
@@ -3352,21 +3352,23 @@
               "id": "ui.upload",
               "title": "Upload screen: photos, transcript or voice note",
               "status": "partial",
-              "task": "D2",
-              "detail": "'New visit' on the board adds a card; 'Add site files' on a visit page takes photos, notes and voice notes and shows the claims in the checklist. Until A5, a labelled stand-in (fake-extract.js, simple rules, every answer marked Simulated) reads them instead of the pipeline and its FilledChecklist goes through run-adapter.js; nothing is sent to the backend.",
+              "task": "D3",
+              "detail": "'New visit' on the board adds a card. 'Add site files' shows simulated photo and text-note answers with evidence, keeps the label in the PDF, and acknowledges audio pending transcription. The browser saves answers and their quoted lines together. Pipeline upload and transcription depend on A5.",
               "files": [
                 "frontend/board.js",
                 "frontend/app.js",
                 "frontend/fake-extract.js",
-                "frontend/upload-files.js"
+                "frontend/upload-files.js",
+                "frontend/visit-store.js",
+                "frontend/pdf-summary.js"
               ],
               "tests": ["frontend/test-fake-extract.mjs"],
               "detect": {
-                "grep": "TODO\\(pipeline\\)",
-                "path": "frontend/board.js"
+                "grep": "function runUploads",
+                "path": "frontend/app.js"
               },
               "updated": "2026-12-12",
-              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/78"
             },
             {
               "id": "ui.checklist",

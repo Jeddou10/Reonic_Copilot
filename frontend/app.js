@@ -165,6 +165,10 @@ function keepFields() {
   saveFields(visit.id, JSON.parse(JSON.stringify(fields)));
 }
 
+// "Fischer 03:12", or just "Note · notes.txt" for lines that have no time (added notes).
+const spokenAt = (segment) => [speakerName(segment.speaker), timestamp(segment.timeSeconds)].filter(Boolean).join(' ');
+const atTime = (seconds) => (Number.isFinite(seconds) ? ` at ${timestamp(seconds)}` : '');
+
 function timestamp(seconds) {
   if (!Number.isFinite(seconds)) return '';
   const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
@@ -184,7 +188,7 @@ function announce(text) {
 }
 
 function excerptFigure(index, className = 'excerpt') {
-  const { timeSeconds, speaker, text } = transcript.segments[index];
+  const { timeSeconds, speaker, text } = transcript.segments[index] ?? { speaker: '', text: '(line not available)' };
   return element('figure', className,
     element('blockquote', '', text),
     element('figcaption', '', speakerName(speaker), element('span', 'timestamp', timestamp(timeSeconds))));
@@ -247,9 +251,7 @@ function areaPhoto(area) {
   const own = areaEvidence(area).image;
   if (own) return own;
   if (area.photo && model?.entries.some(({ field }) => field.image?.src === area.photo.src)) return area.photo;
-  // Otherwise any photo in the area's component, such as one added with "Add site files".
-  if (!model) return null;
-  return areaComponent(area)?.entries.find(({ field }) => field.image)?.field.image ?? null;
+  return null;
 }
 
 const areaPhotoArrived = (area) => Boolean(areaPhoto(area));
@@ -395,7 +397,7 @@ function sourceText(field) {
   const index = preferredExcerpt(field);
   if (index !== undefined) {
     const segment = transcript.segments[index];
-    parts.push(`${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`);
+    parts.push(spokenAt(segment));
   }
   if (field.by === 'installer') parts.push('Installer');
   return parts.join(' · ').trim();
@@ -687,7 +689,7 @@ function showFactPop(anchor, quotes) {
     const segment = transcript.segments[index];
     return element('div', 'evidence-pop-line',
       element('p', 'evidence-pop-quote', `“${segment.text}”`),
-      element('p', 'evidence-pop-source', icon('quote'), `${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`));
+      element('p', 'evidence-pop-source', icon('quote'), spokenAt(segment)));
   }));
   evidencePop.setAttribute('aria-hidden', 'true');
   document.body.append(evidencePop);
@@ -712,8 +714,8 @@ function factTile({ rule, field, fact, quotes }) {
   const tile = button('fact-tile has-evidence', () => {
     hideEvidencePop();
     openTranscript(homeowner);
-  }, ...children, element('span', 'fact-source', icon('quote'), `${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`));
-  tile.setAttribute('aria-label', `${rule.label}: ${fact.value}${fact.detail ? `, ${fact.detail}` : ''}. Source: ${speakerName(segment.speaker)} at ${timestamp(segment.timeSeconds)}, “${segment.text}”. Open in the transcript.`);
+  }, ...children, element('span', 'fact-source', icon('quote'), spokenAt(segment)));
+  tile.setAttribute('aria-label', `${rule.label}: ${fact.value}${fact.detail ? `, ${fact.detail}` : ''}. Source: ${speakerName(segment.speaker)}${atTime(segment.timeSeconds)}, “${segment.text}”. Open in the transcript.`);
   tile.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') showFactPop(tile, quotes); });
   tile.addEventListener('pointerleave', hideEvidencePop);
   tile.addEventListener('focus', () => showFactPop(tile, quotes));
@@ -797,8 +799,8 @@ function evidenceLine(entry) {
     const quote = button('quote-link', () => openTranscript(index),
       icon('quote'),
       element('span', 'quote-text', segment.text),
-      element('span', 'quote-meta', `${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`));
-    quote.setAttribute('aria-label', `Open the transcript at ${timestamp(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
+      element('span', 'quote-meta', spokenAt(segment)));
+    quote.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
     parts.push(quote);
     if (field.excerpts.length > 1) {
       parts.push(button('more-quotes', () => openEvidence(entry.short ?? entry.label, field), `+${field.excerpts.length - 1} more`));
@@ -945,7 +947,7 @@ function quotes(component) {
     const open = button('quote-row', () => openTranscript(index),
       element('span', 'quote-row-meta', element('span', 'timestamp', timestamp(segment.timeSeconds)), speakerName(segment.speaker)),
       element('span', 'quote-row-text', segment.text));
-    open.setAttribute('aria-label', `Open the transcript at ${timestamp(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
+    open.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
     return element('li', '', open);
   })));
 }
@@ -1110,7 +1112,7 @@ function receive(update, { by = 'pipeline' } = {}) {
   if (update.type === 'complete') finalized = true;
   rebuild(changed);
   if (by === 'installer') keepFields();
-  else if (liveMode && visit.source === 'upload') {
+  else if (by === 'pipeline' && liveMode && visit.source === 'upload') {
     // A visit created on the board: keep the run's progress so its card follows along.
     savePipeline(visit.id, JSON.parse(JSON.stringify(fields)), finalized ? 'done' : 'running', finalized ? new Date().toISOString() : null);
   }
@@ -1380,8 +1382,8 @@ const STEP_DELAY = 2800;
 const sim = { steps: null, next: 0, timer: 0, playing: false };
 
 // Apply an update that arrived from outside, then show where it landed.
-function arrive(update) {
-  const changed = receive(update);
+function arrive(update, { by = 'pipeline' } = {}) {
+  const changed = receive(update, { by });
   if (!changed) return null;
   const areaIndex = update.area ? visitAreas.findIndex((area) => area.icon === update.area) : -1;
   if (areaIndex >= 0) selectArea(areaIndex);
@@ -1521,7 +1523,8 @@ function connectLive() {
     }
     if (update.seq <= lastSeq) return;
     lastSeq = update.seq;
-    arrive(update);
+    if (replay.dataset.state === 'upload') liveUpdatesDuringUpload.push(update);
+    else arrive(update);
   });
 }
 
@@ -1538,7 +1541,16 @@ const uploadList = uploadDialog.querySelector('.upload-list');
 const uploadError = uploadDialog.querySelector('.form-error');
 const uploadOpen = document.querySelector('.upload-open');
 const UPLOAD_STEP = 900;
+const liveUpdatesDuringUpload = [];
 let pending = [];
+// Photos are shrunk before they are listed; "Process files" waits for all of them.
+let adding = Promise.resolve();
+let submitting = false;
+function queuePending(files) {
+  if (submitting) return;
+  const batch = pending;
+  adding = adding.then(() => addPending(files, batch));
+}
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const plural = (count, word) => (count ? `${count} ${word}${count === 1 ? '' : 's'}` : '');
@@ -1555,7 +1567,8 @@ function showUploadError(message) {
   uploadError.hidden = !message;
 }
 
-async function addPending(files) {
+async function addPending(files, batch) {
+  if (batch !== pending) return;
   showUploadError('');
   const skipped = [];
   for (const file of files) {
@@ -1565,11 +1578,12 @@ async function addPending(files) {
       continue;
     }
     try {
-      pending.push({ kind, file, ...(kind === 'photo' ? await downscale(file) : {}) });
+      batch.push({ kind, file, ...(kind === 'photo' ? await downscale(file) : {}) });
     } catch {
       skipped.push(file.name);
     }
   }
+  if (batch !== pending) return;
   if (skipped.length) showUploadError(`Not added: ${skipped.join(', ')}. Add photos, .txt notes or audio files.`);
   renderPending();
 }
@@ -1593,16 +1607,20 @@ function renderPending() {
 
 function uploadSummary(filled, counts) {
   const answers = Object.keys(filled.items).length;
-  if (!answers) return 'Nothing in the files matched a checklist question. Simulated, not copilot output.';
-  const extra = [
-    counts.conflicts ? `${plural(counts.conflicts, 'conflict')} with what the page showed` : '',
-    counts.photosUnplaced ? `${plural(counts.photosUnplaced, 'photo')} without a free slot` : '',
-  ].filter(Boolean).join(', ');
-  return `${plural(answers, 'checklist answer')} from your files${extra ? `; ${extra}` : ''}. Simulated, not copilot output.`;
+  return [
+    answers ? `${plural(answers, 'checklist answer')} from your files.` : 'No checklist answers added.',
+    counts.conflicts ? `${plural(counts.conflicts, 'conflict')} with what the page showed.` : '',
+    counts.photosUnplaced ? `${plural(counts.photosUnplaced, 'photo')} without a free slot.` : '',
+    counts.voices ? `${plural(counts.voices, 'voice note')} received, not transcribed yet.` : '',
+    ...counts.kept.map(({ title, page, quote }) => `“${title}” keeps “${page}” from the installer or photo. Please check the note “${quote}”.`),
+    'Simulated extraction.',
+  ].filter(Boolean).join(' ');
 }
 
 async function runUploads({ photos, texts, voices }) {
   uploadOpen.disabled = true;
+  const previousState = replay.dataset.state === 'playing' ? 'paused' : replay.dataset.state;
+  const previousSource = replaySource.textContent;
   const { filled, segments, counts } = simulateExtraction({
     template, fields, visitId: visit.id, startIndex: transcript.segments.length, photos, texts, voices,
   });
@@ -1622,17 +1640,29 @@ async function runUploads({ photos, texts, voices }) {
   replay.hidden = false;
   replay.dataset.state = 'upload';
   renderReplay();
-  replay.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
-  for (const [index, step] of steps.entries()) {
-    if (index) await wait(reducedMotion.matches ? 0 : UPLOAD_STEP);
-    arrive(step);
+  let summary;
+  try {
+    replay.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    for (const [index, step] of steps.entries()) {
+      if (index) await wait(reducedMotion.matches ? 0 : UPLOAD_STEP);
+      arrive(step, { by: 'simulation' });
+    }
+    const names = [...photos, ...texts, ...voices].map((entry) => entry.name);
+    visit.uploads = { files: [...(visit.uploads?.files ?? []), ...names], segments: [...(visit.uploads?.segments ?? []), ...segments] };
+    const kept = saveUploads(visit.id, { files: names, segments, fields });
+    const warning = kept ? '' : ' This tab could not save the added files and their answers for reload.';
+    summary = uploadSummary(filled, counts) + warning;
+    showVisit();
+  } finally {
+    replay.dataset.state = previousState || 'idle';
+    if (previousState === 'live') replaySource.textContent = previousSource;
+    renderReplay();
+    if (summary) {
+      replayMessage.textContent = summary;
+      announce(summary);
+    }
+    for (const update of liveUpdatesDuringUpload.splice(0)) arrive(update);
   }
-  const names = [...photos, ...texts, ...voices].map((entry) => entry.name);
-  visit.uploads = { files: [...(visit.uploads?.files ?? []), ...names], segments: [...(visit.uploads?.segments ?? []), ...segments] };
-  if (!saveUploads(visit.id, { files: names, segments })) announce('The added files are shown, but this tab could not keep them.');
-  keepFields();
-  showVisit();
-  uploadOpen.disabled = false;
 }
 
 uploadOpen.addEventListener('click', () => {
@@ -1646,9 +1676,10 @@ for (const close of uploadDialog.querySelectorAll('[data-close]')) close.addEven
 uploadDialog.addEventListener('click', (event) => {
   if (event.target === uploadDialog) uploadDialog.close();
 });
-uploadInput.addEventListener('change', async () => {
-  await addPending([...uploadInput.files]);
+uploadInput.addEventListener('change', () => {
+  const files = [...uploadInput.files];
   uploadInput.value = '';
+  queuePending(files);
 });
 for (const type of ['dragenter', 'dragover']) {
   uploadDrop.addEventListener(type, (event) => {
@@ -1662,25 +1693,43 @@ uploadDrop.addEventListener('dragleave', (event) => {
 uploadDrop.addEventListener('drop', (event) => {
   event.preventDefault();
   uploadDrop.classList.remove('is-over');
-  addPending([...event.dataTransfer.files]);
+  queuePending([...event.dataTransfer.files]);
 });
 uploadForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const typed = uploadForm.elements.notes.value.trim();
-  if (!pending.length && !typed) {
-    showUploadError('Add a photo, a note or a voice note.');
-    return;
+  if (submitting) return;
+  submitting = true;
+  const batch = pending;
+  const submitButton = event.submitter;
+  if (submitButton) submitButton.disabled = true;
+  try {
+    await adding;
+    if (!uploadDialog.open || batch !== pending) return;
+    const typed = uploadForm.elements.notes.value.trim();
+    if (!batch.length && !typed) {
+      showUploadError('Add a photo, a note or a voice note.');
+      return;
+    }
+    const uploadId = Date.now().toString(36);
+    const photos = batch.filter((entry) => entry.kind === 'photo')
+      .map((entry, index) => ({ file: `upload-${uploadId}-${index}-${entry.file.name}`, name: entry.file.name, src: entry.src }));
+    const texts = [
+      ...(typed ? [{ name: 'Typed note', text: typed }] : []),
+      ...await Promise.all(batch.filter((entry) => entry.kind === 'text').map(async (entry) => ({ name: entry.file.name, text: await entry.file.text() }))),
+    ];
+    const voices = batch.filter((entry) => entry.kind === 'voice').map((entry) => ({ name: entry.file.name }));
+    if (!uploadDialog.open || batch !== pending) return;
+    uploadDialog.close();
+    await runUploads({ photos, texts, voices });
+  } catch (error) {
+    console.error(error);
+    if (uploadDialog.open) showUploadError('Could not read the selected files.');
+    else announce('Could not finish processing the added files.');
+  } finally {
+    submitting = false;
+    uploadOpen.disabled = false;
+    if (submitButton) submitButton.disabled = false;
   }
-  const batch = Date.now().toString(36);
-  const photos = pending.filter((entry) => entry.kind === 'photo')
-    .map((entry, index) => ({ file: `upload-${batch}-${index}-${entry.file.name}`, name: entry.file.name, src: entry.src }));
-  const texts = [
-    ...(typed ? [{ name: 'Typed note', text: typed }] : []),
-    ...await Promise.all(pending.filter((entry) => entry.kind === 'text').map(async (entry) => ({ name: entry.file.name, text: await entry.file.text() }))),
-  ];
-  const voices = pending.filter((entry) => entry.kind === 'voice').map((entry) => ({ name: entry.file.name }));
-  uploadDialog.close();
-  await runUploads({ photos, texts, voices });
 });
 
 /* ---------- start ---------- */
