@@ -1,5 +1,5 @@
 import { visitAreas as beckerAreas } from './visit-data.js';
-import { addVisit, findVisit, saveApi, saveFields, savePipeline, saveUploads, saveWarnings } from './visit-store.js';
+import { addVisit, findVisit, isDeleted, saveApi, saveFields, savePipeline, saveUploads, saveWarnings } from './visit-store.js';
 import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf, describeField as describe } from './checklist-model.js';
 import { checklistLayout } from './checklist-layout.js';
 import { mountHouse } from './house-model.js';
@@ -16,6 +16,8 @@ import {
 import { mountAssistant } from './site-assistant.js';
 import { checklistOverview } from './checklist-overview.js';
 import { createSiteInputs } from './site-inputs.js';
+import { cleanText } from './text-summary.js';
+import { summaryText } from './summary-disclosure.js';
 
 const icons = {
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -205,7 +207,7 @@ function showVisit() {
   const uploaded = api.id ? 0 : visit.uploads?.files?.length ?? 0;
   if (uploaded) notes.push(`Includes ${uploaded} added ${uploaded === 1 ? 'file' : 'files'} read by a stand-in for testing: answers marked “Simulated” are not copilot output.`);
   if (visit.source === 'upload' && !api.id && !liveMode) notes.push('Processing. Open the live view to follow the copilot’s draft.');
-  note.textContent = notes.join(' ');
+  note.replaceChildren(...(notes.length ? [summaryText(notes, { key: `visit-note:${notes.join(' ')}`, max: 110 })] : []));
   note.hidden = !notes.length;
 }
 
@@ -343,6 +345,11 @@ function statusLabel(field) {
   return element('span', `status status-${status.toLowerCase().replace(/[^a-z]+/g, '-')}`, status);
 }
 
+// The headings already on screen for an entry: stripped from the start of its notes.
+function namesOf(entry, ...more) {
+  return [entry?.label, entry?.short, entry?.item?.title, ...more].filter(Boolean);
+}
+
 function renderAreas() {
   visitAreas.forEach((area, index) => {
     const pin = element('button', 'pin', icon(area.icon), element('span', 'pin-label', area.name));
@@ -414,13 +421,14 @@ function renderPanel(index) {
     photo = element('div', 'panel-photo panel-photo-missing', icon('camera'), element('span', '', 'No photo yet'));
   }
 
+  const targetEntry = areaEntry(area, area.targetSlot ?? area.evidenceSlot);
   const attention = needsAttention(target)
-    ? element('div', 'panel-attention', statusLabel(target), target.note ? element('p', '', target.note) : null)
+    ? element('div', 'panel-attention', statusLabel(target),
+      summaryText(target.note, { names: namesOf(targetEntry, area.name), key: `area:${targetEntry?.key}:${target.note}` }))
     : null;
   const quote = evidence.excerpts?.length ? excerptFigure(evidence.excerpts[0], 'panel-quote')
     : evidence.voiceNotes?.length ? memoFigure(evidence.voiceNotes[0], 'panel-quote') : null;
   const component = areaComponent(area);
-  const targetEntry = areaEntry(area, area.targetSlot ?? area.evidenceSlot);
   const details = component ? detailLink(component, 'button button-quiet', 'See all details', targetEntry?.key) : null;
 
   const body = element('div', 'panel-body',
@@ -787,7 +795,8 @@ function keyPoint(entry) {
     icon(iconName),
     element('div', 'key-point-text',
       element('p', 'key-point-label', entry.short ?? entry.label),
-      element('p', 'key-point-note', field.note ?? (photoNeeded ? 'Photo needed.' : 'No answer recorded yet.'))),
+      summaryText(field.note ?? (photoNeeded ? 'Photo needed.' : 'No answer recorded yet.'),
+        { className: 'key-point-note', names: namesOf(entry), key: `card:${entry.key}:${field.note}` })),
     element('div', 'key-point-actions', ...issueActions(entry, 'card')));
 }
 
@@ -883,9 +892,9 @@ function issueRow(entry) {
   const iconName = field.status === 'Conflicting' ? 'alert' : entry.kind === 'photo' ? 'camera' : field.status === 'Needs review' ? 'help' : 'pencil';
   return element('li', `issue-row issue-row-${field.status.toLowerCase().replace(/[^a-z]+/g, '-')}`,
     icon(iconName),
-    element('p', 'issue-row-text',
-      element('strong', '', entry.short ?? entry.label),
-      element('span', 'issue-row-note', field.note || (entry.kind === 'photo' ? 'Photo needed.' : 'No answer recorded yet.'))),
+    summaryText(field.note || (entry.kind === 'photo' ? 'Photo needed.' : 'No answer recorded yet.'), {
+      className: 'issue-row-text', names: namesOf(entry), key: `hero:${entry.key}:${field.note}`,
+      prefix: [element('strong', '', entry.short ?? entry.label)] }),
     element('div', 'issue-row-actions', ...issueActions(entry, 'card')));
 }
 
@@ -1044,8 +1053,8 @@ function flagRow(flag) {
     flagMeta(flag.level, counts),
   ], [
     element('p', 'flag-kind', CATEGORY_NAMES[flag.category] ?? 'Flag'),
-    sides.length ? element('p', 'flag-sides', ...sides) : flag.detail ? element('p', 'flag-detail', flag.detail) : null,
-    flagNext(flag.action),
+    sides.length ? element('p', 'flag-sides', ...sides) : flag.detail ? element('p', 'flag-detail', cleanText(flag.detail)) : null,
+    flagNext(flag.action && cleanText(flag.action)),
     links.length ? element('div', 'flag-items', element('span', 'flag-items-label', 'Checklist'), ...links) : null,
     flagEvidence(flag),
   ]);
@@ -1063,7 +1072,7 @@ function missingPhotosRow(card) {
       icon('camera'),
       element('span', 'missing-photo-text', name, flag.photo.section ? element('span', 'missing-photo-section', flag.photo.section) : null,
         links.length ? element('span', 'flag-items', ...links) : null,
-        actions.length > 1 && flag.action ? element('span', 'missing-photo-section', flag.action) : null),
+        actions.length > 1 && flag.action ? element('span', 'missing-photo-section', cleanText(flag.action)) : null),
       flagEvidence(flag));
   };
   return disclosureRow(`flag flag-${card.level} flag-missing-photos`, `missing-photos-${card.level}`, flagsState.open, [
@@ -1071,9 +1080,9 @@ function missingPhotosRow(card) {
     flagHeadline(`Missing photos (${card.flags.length})`, card.flags.map((flag) => flag.photo.item).join(' · ')),
     flagMeta(card.level),
   ], [
-    checked ? element('p', 'flag-detail', 'Required photos not found; double-checked with the strong model.') : null,
+    checked ? element('p', 'flag-detail', 'Required photos not found; double-checked.') : null,
     element('ul', 'missing-photo-list', ...card.flags.map(item)),
-    actions.length === 1 ? flagNext(actions[0]) : null,
+    actions.length === 1 ? flagNext(cleanText(actions[0])) : null,
   ]);
 }
 
@@ -1150,7 +1159,7 @@ function followUpGroups(view, status) {
       element('ul', 'follow-up-list', ...group.shown.map((question) => {
         const links = itemLinks(question.items);
         const row = disclosureRow('follow-up', question.question, flagsState.openQuestions,
-          [element('span', 'follow-up-text', question.question)],
+          [element('span', 'follow-up-text', cleanText(question.question))],
           [links.length ? element('div', 'flag-items', ...links) : element('p', 'follow-up-none', 'Not linked to a checklist item.')]);
         const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: flagsState.asked.has(question.question) });
         row.classList.toggle('is-asked', box.checked);
@@ -1212,12 +1221,18 @@ function renderFlags() {
 let detailState = null;
 let highlightTimer;
 
+function photoReason(value, entry) {
+  const clean = cleanText(value, { names: namesOf(entry) });
+  return clean && clean.replace(/\.$/, '') !== value.replace(/\.$/, '') ? clean : value;
+}
+
 function answerBlock(entry) {
   const { field } = entry;
-  const value = formatValue(field.value);
+  // A photo's value is the reason it was picked: the same cleanup as the notes.
+  const value = entry.kind === 'photo' && typeof field.value === 'string' ? photoReason(field.value, entry) : formatValue(field.value);
   const text = element('div', 'field-text');
   if (value) text.append(element('p', 'field-value', value));
-  if (field.note) text.append(element('p', 'field-note', field.note));
+  if (field.note) text.append(summaryText(field.note, { className: 'field-note', names: namesOf(entry), key: `detail:${entry.key}:${field.note}` }));
   if (!value && !field.note) text.append(element('p', 'field-empty', emptyText(entry)));
   let media = null;
   if (entry.kind === 'photo' && field.image) {
@@ -1606,7 +1621,7 @@ function commitEdit(entry, patch, { file } = {}) {
 
 // One line in the replay bar and for screen readers.
 function say(text) {
-  if (!replay.hidden) replayMessage.textContent = text;
+  if (!replay.hidden) replayMessage.replaceChildren(summaryText(text, { key: `replay:${text}` }) ?? '');
   announce(text);
 }
 
@@ -1625,6 +1640,13 @@ function knownExcerpts(state) {
 function showResult(result) {
   if (result.speakers && Object.keys(result.speakers).length) apiSpeakers = result.speakers;
   api.filled = result.filled;
+  if (result.noteTranscripts !== undefined) {
+    api.noteTranscripts = result.noteTranscripts;
+    const panel = document.querySelector('#house-note-observations');
+    panel.hidden = !api.noteTranscripts.length;
+    panel.querySelector('ul').replaceChildren(...api.noteTranscripts.map((note) =>
+      element('li', '', element('q', '', note.text))));
+  }
   api.costSafety = result.costSafety ?? result.run?.costSafety ?? null;
   api.revision = result.resultRevision ?? result.filled.generatedAt ?? api.revision;
   const next = fieldsFromRun(result.filled, template, { photoSrc: apiPhotoSrc() });
@@ -1690,7 +1712,7 @@ function submitAssistantNote(id, { noteId, file, maxUsd }, onStatus) {
 
 const assistant = mountAssistant(document.querySelector('#site-assistant'), {
   client,
-  state: () => ({ id: api.up ? api.id : null, filled: api.filled, limits: api.noteLimits,
+  state: () => ({ id: api.up ? api.id : null, filled: api.filled, limits: api.noteLimits, transcripts: api.noteTranscripts,
     entries: model?.answers ?? [], selected: model && visitAreas[activeArea] ? areaComponent(visitAreas[activeArea])?.slug : null }),
   submit: submitAssistantNote,
   refresh: (id, note) => apiQueue.then(() => refreshAssistantResult(id, note)),
@@ -2227,7 +2249,7 @@ async function loadApiVisit({ retry = visit.source === 'upload' } = {}) {
     restoreChanges(result.filled);
     if (detailState && detailPanel.open) renderDetail({ keepScroll: true });
     replaySource.textContent = 'Copilot · done';
-    replayMessage.textContent = `${result.costSafety?.message ?? ''} ${model.actionable.length} issues to resolve.`.trim();
+    replayMessage.replaceChildren(summaryText(`${result.costSafety?.message ?? ''} ${model.actionable.length} issues to resolve.`.trim(), { key: 'replay-done' }) ?? '');
   } catch (error) {
     if (retry && error.status === 409 && ['created', 'failed'].includes(error.body?.detail?.status)) {
       try {
@@ -2245,7 +2267,7 @@ async function loadApiVisit({ retry = visit.source === 'upload' } = {}) {
     }
     replaySource.textContent = 'Copilot · result not loaded';
     const gone = error.status === 404 ? ' The copilot API no longer has this visit: the answers shown are the ones saved in this tab, and edits cannot be saved.' : '';
-    replayMessage.textContent = `${error.message}${gone}${visit.testcase ? ' Press “Run the copilot again” for a new run.' : ''}`;
+    replayMessage.replaceChildren(summaryText(`${error.message}${gone}${visit.testcase ? ' Press “Run the copilot again” for a new run.' : ''}`, { key: 'replay-error' }) ?? '');
   } finally {
     renderReplay();
   }
@@ -2283,7 +2305,7 @@ function connectLive() {
 // visits the files are read by fake-extract.js, a stand-in that only pretends to understand them,
 // and arrive through run-adapter.js like a pipeline run would, labelled "Simulated".
 // The standalone demo still simulates checklist updates when FastAPI is unavailable.
-const siteInputs = createSiteInputs(visit?.id);
+const siteInputs = createSiteInputs(visit?.id, visit && { name: visit.name ?? '', address: visit.address ?? '' });
 const uploadDialog = document.querySelector('#upload-dialog');
 const uploadForm = uploadDialog.querySelector('form');
 const uploadInput = uploadDialog.querySelector('#upload-input');
@@ -3354,10 +3376,15 @@ try {
   } else renderReplay();
 } catch (error) {
   console.error(error);
-  checklistContent.replaceChildren(element('p', 'load-error', error.notFound
-    ? 'There is no visit at this address. Go back to all visits and open it from there.'
-    : 'The visit data could not be loaded. Refresh the page to try again.'));
-  if (error.notFound) document.querySelector('#property-name').textContent = 'Visit not found';
+  const deleted = error.notFound && isDeleted(visitId);
+  const back = element('a', '', 'Back to all visits');
+  back.href = '/';
+  checklistContent.replaceChildren(deleted
+    ? element('p', 'load-error', 'This visit was deleted. ', back)
+    : element('p', 'load-error', error.notFound
+      ? 'There is no visit at this address. Go back to all visits and open it from there.'
+      : 'The visit data could not be loaded. Refresh the page to try again.'));
+  if (error.notFound) document.querySelector('#property-name').textContent = deleted ? 'Visit deleted' : 'Visit not found';
 } finally {
   checklistContent.setAttribute('aria-busy', 'false');
 }

@@ -78,6 +78,9 @@ def note_llm(max_usd: float) -> LLM:
     baseline = LLM(settings).costs.total_usd()
     updates = {"copilot_machine_budget_usd": min(settings.copilot_machine_budget_usd, baseline + max_usd),
                "copilot_trace_text": False}
+    if max_usd and settings.copilot_voice_note_stt_model:
+        updates.update(copilot_stt_model=settings.copilot_voice_note_stt_model,
+                       copilot_stt_price_per_min=settings.copilot_voice_note_stt_price_per_min)
     if max_usd:
         updates["copilot_text_max_output_tokens"] = min(settings.copilot_text_max_output_tokens, 3000)
     return LLM(settings.model_copy(update=updates), reserve_text=True)

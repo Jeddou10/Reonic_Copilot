@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD limit spend. A number > 0 is the cap (a request above it gets
     422). 0 = off: cached answers only, a request asking to spend gets 403."""
     copilot_voice_note_max_seconds: int = Field(default=120, ge=1, le=600)
+    copilot_voice_note_stt_model: str = ""
+    copilot_voice_note_stt_price_per_min: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     copilot_api_voice_note_max_usd: float | None = Field(default=None, ge=0, le=0.10, allow_inf_nan=False)
     """Optional cap for explicit voice-note requests only. Unset inherits the normal API allowance."""
     copilot_api_cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
@@ -86,6 +88,20 @@ class Settings(BaseSettings):
     whatsapp_verify_token: str = Field(default="", repr=False)
     whatsapp_app_secret: str = Field(default="", repr=False)
     whatsapp_api_version: str = ""
+    # Email intake: the server reads this mailbox over IMAP (for Gmail, an app password) and files each new
+    # email under the visit it names. Empty user or password switches it off.
+    email_imap_host: str = "imap.gmail.com"
+    email_imap_user: str = ""
+    email_imap_password: str = Field(default="", repr=False)
+    email_imap_folder: str = "INBOX"
+    email_poll_seconds: int = Field(default=30, ge=10)
+    # Only emails received on or after this day (YYYY-MM-DD) are read; empty means the day the server starts.
+    email_since: str = ""
+    # Off (default): an email that names no visit is ignored, not stored, never sent to a model, so a normal
+    # inbox can be read. On: such emails go to the text model, then wait under "Unassigned emails".
+    email_review_unmatched: bool = False
+    # Only emails whose subject contains this text (any case) are read, e.g. "Reonic inquiry". Empty = all.
+    email_subject_filter: str = ""
     public_base_url: str = ""
 
     @property

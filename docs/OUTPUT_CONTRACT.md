@@ -126,6 +126,7 @@ The status is `queued`, `transcribing`, `analysing`, `applied`, `not_analysed`, 
 The House assistant also reads `GET .../voice-notes/{noteId}/transcript` for the server STT sidecar (`404` until available; `Cache-Control: private, no-store`). Note status exposes `hasTranscript`, even if fact extraction is still pending or refused. `/api/health.voiceNotes` advertises an effective `maxUsd` and an `analysisUnavailable` explanation when new paid analysis is unavailable. `COPILOT_API_VOICE_NOTE_MAX_USD` can explicitly permit only voice-note spending while keeping the rest of the API at $0. **Stop & send** submits the recording immediately, without displaying an audio player. Closing the panel while recording cancels it; hitting the recording limit keeps an unsent note. Sending a note, selecting a file under **Upload & send audio**, or retrying analysis uses the operator's voice-note cap when enabled. On-device live text is preview-only and is never submitted as evidence.
 
 Voice notes are limited to 10 MB (or the lower server file limit), with a default 120-second duration (`COPILOT_VOICE_NOTE_MAX_SECONDS`). The browser requests at most $0.10 per note, or less if the service allows less. Direct API requests can use the machine's remaining budget when spending is open and no note-specific cap is set. Applied note replay uses saved transcript and Fact Store inputs, not a model call. The original visit's normal cache-only rebuild still needs its original cache.
+`GET /api/visits/{id}/result` includes `noteTranscripts` (`file`, `text`) for the visit's applied voice notes. The House page keeps these available even when no checklist field maps to the information. Transcript text is not a checklist answer. `COPILOT_VOICE_NOTE_STT_MODEL` and `COPILOT_VOICE_NOTE_STT_PRICE_PER_MIN` can override STT for explicitly budgeted post-run notes without changing the initial pipeline's transcription model or the cache-only replay path.
 
 ## Visit submissions
 
@@ -138,3 +139,19 @@ the media URL. WhatsApp sender IDs, message IDs and link tokens are internal.
 accepts multipart with one `text` or `file` and returns `{id, status: "uploaded"}` once the original is saved.
 `POST /api/input/visits/{page_id}/link` issues `{url, expires_at}` for a single-use WhatsApp link.
 Intake analysis is displayed in the feed and does not create checklist answers.
+
+**Email (D9).** The server reads a mailbox over IMAP (read-only) and stores each new email once, by Message-ID,
+as submissions with `channel: "email"`: the subject and body as one `text` submission, then one per photo, audio
+or `.txt` attachment. Email submissions have no browser session: every session sees them on their visit's page.
+An email goes to a visit only when exactly one visit's family name or street appears in it. By default any other
+email is ignored: not stored and never sent to a model, so a normal inbox can be read. With
+`EMAIL_REVIEW_UNMATCHED=true`, the text model may name a visit with quotes that code finds in the email and that
+name that visit; otherwise the email waits for a person. `EMAIL_SUBJECT_FILTER` (for example `Reonic inquiry`)
+limits all of this to emails whose subject contains that text; Gmail filters, so other emails are never downloaded:
+
+- `POST /api/input/visits/{page_id}/profile` with `{name, address}` tells the server a visit exists (the website
+  sends it for every visit it lists) and returns `204`. Matching only knows visits sent this way.
+- `GET /api/input/email/unassigned` returns `{enabled, emails: [{id, sender, subject, received_at, reason, parts:
+  [{type, text, filename}]}]}`, newest first. `reason` says why the email was not matched.
+- `POST /api/input/email/{id}/assign` with `{page}` moves every part of that email to the visit and returns
+  `{moved, page}`; `404` when it is no longer waiting.

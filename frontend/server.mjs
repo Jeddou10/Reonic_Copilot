@@ -31,6 +31,9 @@ const publicFiles = new Map([
   ['/fake-extract.js', 'fake-extract.js'],
   ['/upload-files.js', 'upload-files.js'],
   ['/site-inputs.js', 'site-inputs.js'],
+  ['/email-inbox.js', 'email-inbox.js'],
+  ['/text-summary.js', 'text-summary.js'],
+  ['/summary-disclosure.js', 'summary-disclosure.js'],
   ['/reonic_logo.png', 'reonic_logo.png'],
   ['/reonic_logo_mark.png', 'reonic_logo_mark.png'],
   ['/vendor/jspdf.umd.min.js', 'vendor/jspdf.umd.min.js'],
@@ -226,6 +229,11 @@ function websiteInput(request, response, path) {
   if ((method === 'GET' && visitPath === 'submissions') || (['GET', 'HEAD'].includes(method) && visitPath?.endsWith('/media'))) {
     return proxyInput(request, response, path, ['cookie']);
   }
+  // Email intake: a visit's name and address for matching, and the emails that matched no visit.
+  if (method === 'POST' && (/^\/api\/input\/visits\/[a-z0-9-]+\/profile$/.test(path) || /^\/api\/input\/email\/[0-9a-f]{32}\/assign$/.test(path))) {
+    return proxyInput(request, response, path, ['cookie']);
+  }
+  if (method === 'GET' && path === '/api/input/email/unassigned') return proxyInput(request, response, path, ['cookie']);
   return json(response, 404, { detail: 'Unknown site input endpoint.' });
 }
 

@@ -73,6 +73,11 @@
 [data-theme="dark"] .column.is-target { background: #1e2040; }
 [data-theme="dark"] .card-model { background: radial-gradient(ellipse 70% 60% at 50% 62%, #232838 0%, #161a22 100%); }
 [data-theme="dark"] .brand-mark img { filter: brightness(0) invert(1); opacity: .92; }
+[data-theme="dark"] .card-more { background: #161a22eb; }
+[data-theme="dark"] .card-marked { border-color: #5c4515; }
+[data-theme="dark"] :is(.menu-item.is-danger:hover, .menu-item.is-danger:focus-visible) { background: #3a1719; }
+[data-theme="dark"] .site-assistant { background: #161a22f0; }
+[data-theme="dark"] .voice-note-caption { background: #161a22e0; }
 
 /* ---------- Christmas: warm paper, red accent, green for done, soft snow ---------- */
 :root[data-theme="christmas"] {

@@ -17,7 +17,7 @@
         ],
         "properties": {
           "id": { "type": "string" },
-          "channel": { "enum": ["website", "whatsapp"] },
+          "channel": { "enum": ["website", "whatsapp", "email"] },
           "type": { "enum": ["text", "image", "voice"] },
           "text": { "type": ["string", "null"] },
           "filename": { "type": ["string", "null"] },
