@@ -32,7 +32,7 @@ from typing import Any, Literal
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import FactStore, VisitContext
 from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
-from copilot.grounding import VerificationReport, verify_answers, verify_facts
+from copilot.grounding import LiveVerifier, StreamingFactWriter, VerificationReport, verify_answers, verify_facts
 from copilot.grounding.verifier import SemanticJudge
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
@@ -123,7 +123,8 @@ class _Timer:
 
 def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool = True, inspect: bool = True,
               llm: Any = None, max_usd: float | None = None, out_root: Path | None = OUT_RUNS,
-              workers: int = 4, semantic_judge: SemanticJudge | None = None) -> PipelineResult:
+              workers: int = 4, semantic_judge: SemanticJudge | None = None,
+              on_update: Callable[[dict], None] | None = None) -> PipelineResult:
     """Run every implemented stage on one visit. `llm` is injected in tests; otherwise one is made from .env, with
     the machine budget lowered to what is already spent + `max_usd` when given."""
     problems = visit.problems()
@@ -178,11 +179,18 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         "slots", lambda: slotmod.run(analyses, items, {p.name: p for p in visit.photos}, check, out_of_scope,
                                      panel_check), doubleCheck=check is not None, panelCheck=panel_check is not None)
 
+    # Optional streaming mode sends each fact through the same live verifier.
+    live = LiveVerifier(store, item_map, items, judge=semantic_judge,
+                        photo_descriptions={a.file: a.description for a in analyses}) if on_update else None
+    if live is not None:
+        on_update(live.snapshot())
+    writer = StreamingFactWriter(live, on_update) if live is not None else store
+
     # 4 photo facts: the strong model reads only the topics of each photo's categories; digits get a second read
     paths = {p.name: p for p in visit.photos}
     if inspect and mode != "offline":
         report = timer.stage("photo_facts", lambda: inspector.run(
-            analyses, store, paths, llm, workers=workers, panel_check=panel_check,
+            analyses, writer, paths, llm, workers=workers, panel_check=panel_check,
             required_files=slotmod.required_files(slot_results)))
         timer.stages[-1].update(report.summary())
         slotmod.drop_unseen_registers(slot_results, report)  # a meter photo without a seen 2.8.0 register leaves that slot
@@ -192,8 +200,14 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
                              "note": "offline mode" if mode == "offline" else "inspect=False"})
 
     # Run after every extractor and before C4. Future transcript stage must precede this call.
-    verification = timer.stage("fact_verification", lambda: verify_facts(
-        store, item_map, photo_descriptions={a.file: a.description for a in analyses}, judge=semantic_judge))
+    def finish_verification():
+        if live is not None:
+            on_update(live.refresh())
+            return live.report
+        return verify_facts(store, item_map, photo_descriptions={a.file: a.description for a in analyses},
+                            judge=semantic_judge)
+
+    verification = timer.stage("fact_verification", finish_verification)
     for name, why in NOT_IMPLEMENTED:
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 

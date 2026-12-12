@@ -47,7 +47,7 @@ def source_error(ev: dict, ctx: VisitContext) -> str | None:
     if kind in {"transcript", "voice_note"}:
         text = _talk_text(ev, ctx)
         quote = _space(ev.get("quote") or "")
-        if not text or not quote or quote not in _space(text):
+        if not text or not quote or quote.casefold() not in _space(text).casefold():
             return "Quote is not verbatim in contiguous cited segments."
     elif kind in {"photo", "ocr"}:
         if not ev.get("file") or not ctx.has_photo(ev["file"]):
@@ -241,7 +241,7 @@ def verify_facts(
 def _ev_identity(ev: dict) -> tuple:
     """A matching file alone does not prove a text claim; also bind transcript quotes."""
     region = ev.get("region") or {}
-    return (source_node(ev), _space(ev.get("quote") or ""), ev.get("author") or "",
+    return (source_node(ev), _space(ev.get("quote") or "").casefold(), ev.get("author") or "",
             tuple(region.get(k) for k in ("x", "y", "w", "h")))
 
 
@@ -344,7 +344,7 @@ def verify_answers(answers: list[dict], items: list[dict], store: FactStore,
                 else:
                     answer["evidence"] = support
         elif answer["status"] == "not_applicable":
-            if draft is not None and draft.status != "not_applicable":
+            if draft is None or draft.status != "not_applicable":
                 clear("needs_human", "The verified claims do not establish that this field is out of scope.")
             else:
                 answer["value"] = None

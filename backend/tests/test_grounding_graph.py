@@ -110,7 +110,6 @@ def test_correction_removes_conflict_and_rebuilds_graph():
     {"type": "transcript", "segments": [0, 2], "quote": "We have no solar thermal system."},
     {"type": "transcript", "segments": [0], "quote": "We have a solar thermal system."},
     {"type": "transcript", "segments": [99], "quote": "missing"},
-    {"type": "transcript", "segments": [0], "quote": "we have no solar thermal system."},
     {"type": "photo", "file": "other.jpg"},
     {"type": "photo", "file": "roof.jpg", "region": {"x": .9, "y": .9, "w": .3, "h": .2}},
     {"type": "user"},
@@ -259,3 +258,50 @@ def test_freetext_invention_is_not_auto_accepted():
     assert out["status"] == "needs_human" and out["value"] is None
     answer["value"]["text"] = "solar_thermal.collector_count: 2"
     assert verify_answers([answer], items, store, mapping, report)[0]["status"] == "filled"
+
+
+def test_case_and_whitespace_normalized_quote():
+    store, _, _ = fixture()
+    assert source_error(talk(0, "we   have no solar thermal system."), store.context) is None
+
+
+def test_live_updates_retract_filled_fields_and_recover_after_correction():
+    from copilot.grounding import LiveVerifier
+    store, items, mapping = fixture()
+    live = LiveVerifier(store, mapping, items)
+    first = live.submit_fact({"topic": "solar_thermal.present", "value": False, "kind": "stated",
+                              "evidence": [talk(0, "We have no solar thermal system.")],
+                              "confidence": .95, "extractedBy": {"stage": "test"}})
+    assert first["write"]["ok"] and first["items"]["presence"]["status"] == "filled"
+    second = live.submit_fact({"topic": "solar_thermal.collector_count", "value": 2, "kind": "observed",
+                               "evidence": [{"type": "photo", "file": "solar.jpg"}],
+                               "confidence": .95, "extractedBy": {"stage": "test"}})
+    assert second["revision"] == first["revision"] + 1
+    assert second["items"]["presence"]["status"] == "conflict"
+    assert second["items"]["count"]["status"] == "conflict"
+    assert second["items"]["presence"]["value"] is None
+    assert len(second["flags"]) == 1
+    third = live.submit_correction("solar_thermal.present", True, author="planner")
+    assert third["items"]["presence"]["status"] == "filled"
+    assert third["items"]["count"]["status"] == "filled"
+    assert third["flags"] == []
+    assert live.snapshot()["revision"] == third["revision"]
+    assert live.refresh()["items"] == {}
+
+
+def test_streaming_writer_preserves_extractor_contract_and_caches_judge():
+    from copilot.grounding import LiveVerifier, StreamingFactWriter
+    store, items, mapping = fixture()
+    calls, events = [], []
+    def judge(premise, fact):
+        calls.append(premise)
+        return "supported"
+    live = LiveVerifier(store, mapping, items, judge=judge)
+    writer = StreamingFactWriter(live, events.append)
+    result = writer.record_fact({"topic": "solar_thermal.present", "value": False, "kind": "stated",
+                                 "evidence": [talk(0, "We have no solar thermal system.")],
+                                 "confidence": .95, "extractedBy": {"stage": "test"}})
+    assert result.ok and events[-1]["items"]["presence"]["status"] == "filled"
+    live.refresh()
+    assert len(calls) == 1
+    assert writer.context is store.context
