@@ -833,15 +833,26 @@
             {
               "id": "ingest.module",
               "title": "Ingest module implemented (not a stub)",
-              "status": "todo",
+              "status": "done",
+              "task": "A3",
+              "detail": "copilot.ingest: model (VisitInput), load (load_visit_json, load_paths, slug_visit_id), transcript (validate and normalise form only: BOM, bare list, start or hh:mm:ss times), checklist (blocks, ids, types, duplicate item or part ids, fillable items), store (create_store). Loaders never raise on user input; run_visit refuses all problems at once before any work; accepted changes go to run.json warnings.",
+              "files": ["backend/src/copilot/ingest/__init__.py", "backend/src/copilot/ingest/load.py", "backend/src/copilot/ingest/transcript.py", "backend/src/copilot/ingest/checklist.py"],
               "detect": {
                 "module": "backend/src/copilot/ingest"
-              }
+              },
+              "tests": ["backend/tests/test_ingest.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "ingest.visitinput",
               "title": "VisitInput model: photos, transcript segments, checklist, audio",
-              "status": "todo"
+              "status": "done",
+              "task": "A3",
+              "detail": "Moved from pipeline.py to copilot.ingest.model (pipeline re-exports it for refine, eval and tests). New defaulted fields: warnings, load_problems, photo_sources (for ingest PR 2). problems() lists load problems plus missing files, duplicate names and unsupported raw audio formats. Visit id slugged to [a-z0-9-], so the run folder stays inside out_root.",
+              "files": ["backend/src/copilot/ingest/model.py", "backend/src/copilot/pipeline.py"],
+              "detect": {"grep": "class VisitInput", "path": "backend/src/copilot/ingest/model.py"},
+              "tests": ["backend/tests/test_ingest.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "ingest.visitjson",
@@ -866,8 +877,13 @@
             {
               "id": "ingest.store",
               "title": "Create the FactStore with required topics from the item map",
-              "status": "todo",
-              "detail": "ItemTopicMap.load().required_topics(...) is ready to use."
+              "status": "done",
+              "task": "A3",
+              "detail": "create_store(visit) -> Ingested(items, item_map, map_report, store): the item-topic map is built for THIS checklist at runtime (build_item_topic_map(flatten_checklist(...))), required topics = item_map.required_topics(items). Called by the inner ingest() of run_visit.",
+              "files": ["backend/src/copilot/ingest/store.py"],
+              "detect": {"grep": "def create_store", "path": "backend/src/copilot/ingest/store.py"},
+              "tests": ["backend/tests/test_ingest.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "ingest.audio",
