@@ -2883,9 +2883,20 @@
             },
             {
               "id": "tc.composed",
-              "title": "3 composed visits (real transcript + real photos)",
-              "status": "todo",
-              "task": "D4"
+              "title": "3 composed visits (real transcript + real photos): 1 of 3 built (c-001 Hoffmann heat pump)",
+              "status": "partial",
+              "task": "D4",
+              "detail": "c-001-hoffmann-heatpump: transcript 3 + 12 matching catalog photos, 25 scored items, 4 expected flags, 9 must-not-fill items. Pipeline from the cache: 6 of 6 photo items right, nothing invented; transcript items wait for C2/C4/C5.",
+              "files": [
+                "data/testcases/c-001-hoffmann-heatpump/"
+              ],
+              "detect": {
+                "file": [
+                  "data/testcases/c-001-hoffmann-heatpump/visit.json",
+                  "data/testcases/c-001-hoffmann-heatpump/expected.json"
+                ]
+              },
+              "updated": "2026-12-12"
             },
             {
               "id": "tc.perturbed",

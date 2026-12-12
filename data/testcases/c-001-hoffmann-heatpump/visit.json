@@ -1,0 +1,24 @@
+{
+  "visitId": "c-001-hoffmann-heatpump",
+  "kind": "composed",
+  "heldOut": false,
+  "description": "Heat pump visit at the Hoffmann mid-terrace house (transcript 3) with 12 catalog photos chosen to fit it: oil boiler, basement indoor spot, solar thermal roof, wall penetrations, outdoor spot near the boundary, Ferraris meter, service connection box. Traps: the roof photos show 2 collectors while the homeowner says 3; no nameplate photo; one unusable photo (finger, blur, flare).",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/raw/transcripts/transcript-3.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_7y7qae7y7qae7y7q.jpeg",
+    "data/raw/images/Gemini_Generated_Image_n1y805n1y805n1y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg",
+    "data/raw/images/Gemini_Generated_Image_b30evsb30evsb30e.jpeg",
+    "data/raw/images/Gemini_Generated_Image_vytndzvytndzvytn.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg",
+    "data/raw/images/Gemini_Generated_Image_djus69djus69djus.jpeg",
+    "data/raw/images/Gemini_Generated_Image_qodve7qodve7qodv.jpeg",
+    "data/raw/images/Gemini_Generated_Image_299wuk299wuk299w.jpeg",
+    "data/raw/images/Gemini_Generated_Image_a7y88la7y88la7y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_jqbxgmjqbxgmjqbx.jpeg",
+    "data/raw/images/Gemini_Generated_Image_fyapcnfyapcnfyap.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "None: provided transcript and provided photos. The photos come from other AI-generated 'visits' and were chosen by their catalog labels (data/catalog/photos.json) to match the transcript; PV-block items are not scored because the customer postpones PV ('maybe next year, maybe not at all')."
+}
