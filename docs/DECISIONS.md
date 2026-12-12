@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Transcript facts run before photo slots (stage order fix)
+
+- **Decided:** in `run_visit`, stage 5 (transcript facts) now runs right after ingest, before triage and slot assignment. The product-scope topics (`customer.wants_heat_pump`, `customer.wants_pv`) have `sources: ["talk"]`, and slot assignment (stage 3) asks the Fact Store which products were declined; before, it asked before any transcript fact existed, so a declined heat pump still got `missing` heat-pump photo slots with missing-photo flags and follow-ups.
+- **Why:** found by `/fast_check` (#67, major 1). Stage 5 needs only the Fact Store and the transcript; nothing in it reads photos (the announced-photo check reads photo categories lazily on every `claims()` call), and the inspector's prompts do not read the store, so cached model calls stay valid. Declined slots also skip the strong-model double-check (fewer calls).
+- **Rejected:** re-applying the scope to the slot results after stage 5 (the double-check would still spend calls on declined slots, and two places would decide scope).
+- Owner: supervisor session (fast-check follow-up). Test: `backend/tests/test_stage_order.py`.
+
 ## 2026-12-12 — Transcript grounding follow-ups: one span one object, context turn checked and kept, measured needs a cue (C2)
 
 - **One quoted span read as two objects is disputed** (`disputed_object`): "35 degrees" cannot be both the main roof and the garage roof. Both readings are held. Two different spans in one turn for two objects are still both kept.

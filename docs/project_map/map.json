@@ -3027,7 +3027,7 @@
               "title": "Run all stages in order for one visit",
               "status": "partial",
               "task": "A3",
-              "detail": "Stages 1-4 and 8 run for real (4 = photo facts, skipped in offline mode; 8 = grounding verifier); 5-7 and the flag rules (transcript facts, item answering, flag rules) are listed as not_implemented in run.json, never faked. Only Image items are answered.",
+              "detail": "Run order: ingest, transcript facts (5, before photo slots so a product declined in talk makes its photo slots not applicable), triage, slots, photo facts, flag rules, grounding, assembly; refine (10) reruns only what changed. Item answering (7, C4) is listed as not_implemented in run.json, never faked, so Radio, Checkbox and Freetext items stay unanswered.",
               "detect": {
                 "grep": "NOT_IMPLEMENTED",
                 "path": "backend/src/copilot/pipeline.py"
