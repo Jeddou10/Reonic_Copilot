@@ -2,6 +2,14 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Several measurement points of one passage: the lowest wins (C3)
+
+- **Decided (supervisor's design, map point `fs.minpoint`):** in transcript 3 the consultant measures the delivery path of the indoor unit: "One eighty-five. To the underside of the beam." (seg 63), then "one ninety-eight high" for the door (seg 68), then "So the lowest point is the beam on the stairs." (seg 70). The correction chain took the later 198 as a correction of 185, so 198 won. `contracts/topics.json` now has `"aggregate": "min"` on `hp_indoor.passage_height_cm` and `hp_indoor.passage_width_cm` only (`topics.py` refuses other values and non-number or multi-valued topics at load).
+- **Rule** (`resolve.py`): on such a topic the correction chain does not drop a different value of the same speaker (it is another measurement point); an explicit `supersedes` still replaces. Clustering and precedence stay; among the clusters with the winner's precedence rank the lowest value wins (`rule: number:min:<key>`), the higher ones go to `opposing` with no conflict and no question, and they do not lower the confidence. Weaker clusters still lose by precedence, even when smaller. Extractors must mark a real correction on these topics with `supersedes` (skill `fact-store`).
+- **Review of #41:** points from different observers (two speakers, or talk and a photo) may be one point measured twice: the lowest still wins, but `crossSourceDisagreement` is set so the item draft shows the other reading to the planner. Open for C2: until the transcript extractor sets `supersedes`, a spoken self-correction on these two topics keeps the lower value without a question. A value within the tolerance (187 vs 185) clusters and keeps the stronger/earlier one, not the lowest.
+- **Rejected:** keep the latest value (wrong on transcript 3: the narrowest point decides whether the unit fits); always a conflict between different values (asks the consultant something they already answered: "the lowest point is the beam"); the minimum over all ranks (a customer's guess of 60 would beat a measured 71).
+- Owner: workstream C (C3).
+
 ## 2026-12-12 — Perturbed test visits p-001..p-003; held-out set complete (D4)
 
 - **One change per visit, recorded in `visit.json.changes`**, transcript copied to the test folder, photos reused from the composed visit of the same house, answer key = that visit's key with only the perturbation applied:

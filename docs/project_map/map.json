@@ -2191,9 +2191,21 @@
             {
               "id": "fs.minpoint",
               "title": "Several measurement points of one passage: the lowest wins",
-              "detail": "Transcript 3: beam 185 cm, then door 198 cm; the correction chain keeps the later 198.",
-              "status": "todo",
+              "detail": "Transcript 3: beam 185 cm, then door 198 cm; the correction chain kept the later 198. Topics with \"aggregate\": \"min\" (passage width and height) skip the automatic correction chain; among equally strong facts the lowest wins, higher points go to opposing without a conflict, weaker facts still lose by precedence, and an explicit supersedes still replaces.",
+              "status": "done",
               "task": "C3",
+              "files": [
+                "contracts/topics.json",
+                "backend/src/copilot/fusion/topics.py",
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "aggregate == \"min\"",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
               "updated": "2026-12-12"
             },
             {
