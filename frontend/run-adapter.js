@@ -270,6 +270,7 @@ export function flagsView(filled, template) {
     level: LEVELS.includes(flag.level) ? flag.level : 'low',
     category: flag.category,
     text: flag.text,
+    ...splitFlagText(flag.text),
     action: flag.suggestedAction ?? null,
     items: itemsOf(flag.itemIds),
     photos: [...new Set((flag.evidence ?? []).filter((entry) => entry.type === 'photo' && entry.file).map((entry) => basename(entry.file)))],
@@ -285,5 +286,85 @@ export function flagsView(filled, template) {
       questions: asked.filter((followUp) => followUp.audience === audience).map((followUp) => ({ question: followUp.question, items: itemsOf(followUp.itemIds) })),
     }))
     .filter((group) => group.questions.length);
-  return { levels, count: flags.length, followUps, followUpCount: asked.length };
+  for (const group of levels) group.cards = groupMissingPhotos(group.flags);
+  return { levels, count: flags.length, counts: levelCounts(flags), followUps, followUpCount: asked.length };
+}
+
+// Display-only cleanup for the flags panel; the copilot's raw text stays as it is (evals read it).
+// Raw topic keys in parentheses, e.g. " (heating.type)" or " (meter.reading_1_8_0)".
+const RAW_KEY = /\s\([a-z_]+(\.[a-z0-9_]+)+\)/g;
+export function stripRawKeys(text) {
+  return String(text ?? '').replace(RAW_KEY, '');
+}
+
+const capitalise = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// "A vs B (vs C)" as its sides, underscores read as spaces; [] when the text is not just a comparison.
+export function conflictSides(text) {
+  const parts = String(text ?? '').trim().replace(/\.$/, '').split(/\s+vs\.?\s+/i).map((part) => part.trim().replaceAll('_', ' '));
+  return parts.length >= 2 && parts.every((part) => part && part.length <= 60 && !/[.:;]\s/.test(part)) ? parts : [];
+}
+
+// A flag's text as a bold headline (up to the first ":" or sentence end outside parentheses) and
+// one detail line; a detail that only compares values comes as sides instead.
+export function splitFlagText(text) {
+  const clean = stripRawKeys(text).trim();
+  let depth = 0;
+  for (let i = 0; i < clean.length; i += 1) {
+    const char = clean[i];
+    if (char === '(') depth += 1;
+    else if (char === ')') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && (char === ':' || (char === '.' && clean[i + 1] === ' '))) {
+      const headline = clean.slice(0, i).trim();
+      const rest = clean.slice(i + 1).trim();
+      if (!headline || !rest) continue;
+      const sides = conflictSides(rest);
+      return { headline, detail: sides.length ? '' : capitalise(rest), sides };
+    }
+  }
+  return { headline: clean.replace(/\.$/, ''), detail: '', sides: [] };
+}
+
+// Flags per level, for the filter: { all, high, medium, low }.
+export function levelCounts(flags) {
+  const counts = { all: flags.length, high: 0, medium: 0, low: 0 };
+  for (const flag of flags) counts[flag.level] = (counts[flag.level] ?? 0) + 1;
+  return counts;
+}
+
+// The same checklist item named twice (once linkable, once not) shows once, the linkable one kept.
+// Entries: { title, linked }; order of first appearance.
+export function dedupeItems(entries) {
+  const byTitle = new Map();
+  for (const entry of entries) {
+    const key = String(entry.title ?? '').trim().toLowerCase();
+    const seen = byTitle.get(key);
+    if (!seen || (!seen.linked && entry.linked)) byTitle.set(key, entry);
+  }
+  return [...byTitle.values()];
+}
+
+// "Required photo missing: Section: Item (double-checked …)." as { section, item, doubleChecked }.
+const MISSING_PHOTO = /^Required photo missing:\s*/i;
+export function missingPhotoLabel(text) {
+  const clean = stripRawKeys(text).replace(MISSING_PHOTO, '').trim();
+  const doubleChecked = /\(double-checked[^)]*\)/i.test(clean);
+  const label = clean.replace(/\s*\(double-checked[^)]*\)/i, '').replace(/\.$/, '').trim();
+  const at = label.indexOf(': ');
+  return at > 0 ? { section: label.slice(0, at), item: label.slice(at + 2), doubleChecked } : { section: '', item: label, doubleChecked };
+}
+
+// The cards of one level: two or more "Required photo missing" flags become one card at the place
+// of the first; every other flag is its own card.
+export function groupMissingPhotos(flags) {
+  const missing = flags.filter((flag) => MISSING_PHOTO.test(flag.text ?? ''));
+  if (missing.length < 2) return flags.map((flag) => ({ kind: 'flag', flag }));
+  const cards = [];
+  for (const flag of flags) {
+    if (!missing.includes(flag)) cards.push({ kind: 'flag', flag });
+    else if (flag === missing[0]) {
+      cards.push({ kind: 'missing-photos', level: flag.level, flags: missing.map((entry) => ({ ...entry, photo: missingPhotoLabel(entry.text) })) });
+    }
+  }
+  return cards;
 }
