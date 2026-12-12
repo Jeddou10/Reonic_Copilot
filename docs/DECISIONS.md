@@ -2,6 +2,24 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — One verbatim quote check for the Fact Store and grounding (A4)
+
+- **Decided:** the fact-time check (`verify_fact`) and grounding (`check_evidence`) both call `copilot.fusion.quotes.check_quote`. The rule combines the strict parts of both old checks:
+  - the cited segments must exist and be contiguous;
+  - whole words and whole numbers only, on both ends ("5 kWp" never inside "6,5 kWp", "6" never the start of "6,5");
+  - NFKC applied per character cluster, to the quote and the source alike (non-breaking spaces, ligatures, "…", decomposed accents);
+  - superscripts and fractions are kept as they are, and a match never splits one source character ("102" never matches "10²", "is 1" never matches "is ½"); this comes from the auditor review.
+  - curly quotes and dash variants count as the same character; case, whitespace and the quote's edge punctuation are ignored.
+
+  Grounding still returns the exact source span. `normalize.quote_in` re-exports the shared check, so `speaker_labels` uses it too.
+- **Why:** the two checks differed. Fact time ignored unknown and non-contiguous segment indices and had no number boundary; grounding had no NFKC. Since #106 removes a flag whose evidence is all dropped, a quote accepted when the fact is written and dropped later would silently remove a real warning. This was the known risk logged with the hardening entry below.
+- **Measured before the change:** an instrumented cache-only eval ran 413 fact-time quote checks on the 10 test visits, and the two old checks agreed on all of them.
+- **Result:** cache-only eval ($0, 514 of 514 calls from cache) is identical to main. Evidence dropped, flags removed and contract errors are 0. `tests/test_quotes.py` runs every case through `check_quote`, `check_evidence` and `FactStore.record_fact`, and they must agree.
+- **Not changed (same as the old grounding check):** a space used as a thousands separator ("500 W" inside "6 500 W"), a minus sign before a number, and a combining mark with no precomposed form after the last letter. None of these occurs in our data.
+- **Rejected:**
+  - Keeping two checks with a shared test table: they would drift again.
+  - Loosening grounding to fact time's rules: non-contiguous segments let a quote bridge a gap between turns, and "5 kWp" inside "6,5 kWp" is a different number.
+- Owner: A4 grounding.
 ## 2026-12-12 — Flag recall 25/40 -> 31/40 at $0: singleton entities, solar thermal + PV, balcony kit named, unreadable 1.8.0 retake (C5)
 
 - **Decided:**

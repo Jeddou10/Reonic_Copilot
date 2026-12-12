@@ -119,7 +119,7 @@ The Inspector answers one question at a time, into the same typed topic, or answ
 The Verifier never trusts the writer; it recomputes. On every fact:
 
 - **Confidence** is capped by how sure the speaker was: `hedged` at 0.45 (a lone hedge stays below the resolver's 0.5 minimum, so `needs_human`), `estimated` at 0.6. Two independent sources together still fill the item.
-- **Quote** appears verbatim (after whitespace and case normalization) in the cited segments, of the meeting transcript or of the voice note's speech-to-text; otherwise reject. Voice-note segments are addressed by (file, index) and their speaker is the consultant.
+- **Quote** appears verbatim in the cited segments (contiguous existing segments; case, whitespace, Unicode compatibility forms (NFKC), curly quotes and dash variants ignored; whole words and whole numbers only ("5 kWp" never inside "6,5 kWp"); `fusion/quotes.py`, the same check grounding runs, so a quote accepted here is never dropped there), of the meeting transcript or of the voice note's speech-to-text; otherwise reject. Voice-note segments are addressed by (file, index) and their speaker is the consultant.
 - **Speaker role** recorded on the fact matches the speaker map for the cited segment.
 - **Number round-trip:** the normalized value can be re-derived from the quote ("seven forty" really gives 7.40).
 - **Correction order:** a superseding fact is later in time than the fact it replaces, and both are talk facts of the same speaker: talk never supersedes a photo fact (or the reverse); precedence decides. A fact is `superseded` exactly while an active fact corrects it: if the correction is rejected later (by a reviewer or after the speaker map changed), the corrected fact counts again.
@@ -184,7 +184,8 @@ How to call it from a stage: `.claude/skills/fact-store/SKILL.md`. Choices and r
 | `models.py` | Pydantic mirror of `contracts/fact_store.schema.json` (camelCase JSON, snake_case Python). `FactIn` is what extractors pass in; `WriteResult` is what they get back |
 | `topics.py` | Loads `contracts/topics.json`; buckets (`bucket_of`), default entity `<type>:main`; `aggregate` (only `min`, only on single-valued number topics, refused otherwise at load); `photo_category_keys()` from `contracts/photo_categories.json` |
 | `context.py` | `VisitContext`: segments, voice-note segments per audio file, photo files, photo categories (from triage, checked by `set_photo_categories` against `contracts/photo_categories.json`); builders from transcript files or a test-case `visit.json` (`voiceNotes: [{audio, transcript}]`) |
-| `normalize.py` | Numbers in words with unit-aware pair readings, spelled ids with I/1 and O/0 candidates, dates, verbatim quote normalization; ranges from option texts (`parse_band`, `pick_band`) |
+| `quotes.py` | The one verbatim quote check (`find_verbatim`, `check_quote`), shared by the Fact Store verifier and the grounding verifier |
+| `normalize.py` | Numbers in words with unit-aware pair readings, spelled ids with I/1 and O/0 candidates, dates; ranges from option texts (`parse_band`, `pick_band`) |
 | `gate.py` | Write gate (section 4): topic, kind, entity type, value type and unit, evidence existence. Refused facts are not stored |
 | `verify.py` | Fact invariants (section 7): verbatim quote, speaker role, value round-trip from the quote, correction order, confidence cap by photo quality. Failing facts are stored as `rejected` |
 | `compare.py` | Compare methods (section 5 table) |
