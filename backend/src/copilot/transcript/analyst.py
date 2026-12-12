@@ -73,6 +73,11 @@ METER_ID_SHAPE = re.compile(r"\d[A-Z]{3}\d{8,10}")
 """A meter id as printed on German meters (DIN 43863-5: '1ESY1161204937'), spelled out next to the word 'meter'."""
 KIND_CAUTION = {"hedged": 0, "estimated": 1, "stated": 2, "observed": 3, "measured": 4}
 """Two readings of one span that differ only in these kinds keep the more cautious kind; other kinds stay apart."""
+REVISION_CUE = re.compile(r"\b(?:realistic(?:ally)?|let'?s be realistic|on second thought|thinking about it|"
+                          r"to be honest|realistisch(?:erweise)?|eigentlich|ehrlich gesagt|réalistement)\b",
+                          re.IGNORECASE)
+"""A change of mind about the customer's own plan ("Let's be realistic. Two, three months from now."): it links a
+later wish to the earlier one like a correction word does. Only for customer topics; objects need a correction word."""
 SINGLE_ENTITIES = {"customer"}
 """A customer fact without an object key is about `main` (the model leaves the key empty for wishes). Elsewhere an
 empty key means the model was not sure which object; a visit may have two meters, and one turn may announce two
@@ -180,7 +185,8 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
         report.refused["unverified_scope_or_object"] += 1
     elif not support or (c.context and not context):
         report.refused["invalid_quote_or_reference"] += 1
-    elif context and (_context_out_of_reach(context[0], support[0], c.evidence.quote)
+    elif context and (_context_out_of_reach(context[0], support[0], c.evidence.quote,
+                                            topic["entity"] in SINGLE_ENTITIES, allowed, roles)
                       or roles.get(context[0].speaker) not in {"consultant", "homeowner", "other_present"}):
         report.refused["context_out_of_reach"] += 1
     else:
@@ -222,10 +228,25 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
     return None
 
 
-def _context_out_of_reach(context: Turn, turn: Turn, quote: str) -> bool:
+def _context_out_of_reach(context: Turn, turn: Turn, quote: str, about_the_customer: bool,
+                          allowed: dict[str, Turn], roles: dict[str, str]) -> bool:
+    """A context turn 4-8 segments away is in reach when the quote names the same thing ("And the tank next to it"
+    ... "And the tank, three hundred litres"), or, for the one customer, when the consultant asked nothing else in
+    between ("When do we install?" ... "Okay." ... "End of August, actually." ... "four, five, six months from now").
+    A consultant's new question is a new subject; an object fact needs the shared word, as "And the service
+    connection box?" may sit between "And the meter cabinet?" and "That has to be replaced"."""
     distance = abs(context.index - turn.index)
-    return distance > CONTEXT_FAR_SEGMENTS or (distance > CONTEXT_MAX_SEGMENTS
-                                               and not _content_words(quote) & _content_words(context.text))
+    if distance <= CONTEXT_MAX_SEGMENTS:
+        return False
+    if distance > CONTEXT_FAR_SEGMENTS:
+        return True
+    if _content_words(quote) & _content_words(context.text):
+        return False
+    if not about_the_customer:
+        return True
+    low, high = sorted((context.index, turn.index))
+    return any(low < t.index < high and roles.get(t.speaker) == "consultant" and "?" in t.text
+               for t in allowed.values())
 
 
 def _content_words(text: str) -> set[str]:
@@ -364,7 +385,10 @@ def _correction_targets(correction: Grounded, old: Grounded, store: FactStore) -
     assert turn.ref == old.turn.ref
     support = correction.candidate.replaces.quote
     if (turn.speaker != correction.turn.speaker or (turn.index, turn.start) >= (correction.turn.index, correction.turn.start)
-            or not LINK_CUE.search(correction.turn.text) or old.offset >= offset + len(support)
+            or not (LINK_CUE.search(correction.turn.text)
+                    or (store.catalog.topics[correction.candidate.topic].entity in SINGLE_ENTITIES
+                        and REVISION_CUE.search(correction.turn.text)))
+            or old.offset >= offset + len(support)
             or offset >= old.offset + len(old.candidate.evidence.quote)):
         return False
     if store.catalog.topics[correction.candidate.topic].aggregate == "min":
@@ -436,8 +460,11 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             held.add((g.entity, c.topic))
             report.refused["ambiguous_occurrence"] += 1
         if g.old:
-            matches = [old for old in mentions[(g.old[0].ref, g.entity, c.topic)]
-                       if _correction_targets(g, old, store)]
+            olds = mentions[(g.old[0].ref, g.entity, c.topic)]
+            if not olds and store.catalog.topics[c.topic].entity in SINGLE_ENTITIES:
+                # the customer's earlier wish is no fact here: nothing to supersede, the later wish stands as said
+                continue
+            matches = [old for old in olds if _correction_targets(g, old, store)]
             if len(matches) != 1:
                 held.add((g.entity, c.topic))
                 report.refused["unverified_correction"] += 1

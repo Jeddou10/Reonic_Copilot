@@ -2,6 +2,19 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — The customer's corrected timeline: far question, change of mind, earlier wish not recorded (C2)
+
+- **Decided:** three rules in `copilot/transcript/analyst.py`. All three apply only to customer topics (wishes, timeline, budget), where there is one customer and only the homeowner may speak. Object facts keep the stricter rules.
+  1. A context turn 4–8 segments back is in reach when the consultant asks no question in between. c-002: "When do we install?" ... "Okay." ... "End of August, actually." ... "four, five, six months from now". For objects the quote must still share a word with the context.
+  2. A change of mind ("Let's be realistic", "realistically", "on second thought", "to be honest", "realistisch", "eigentlich") links a later wish to the earlier one, as a correction word does. p-003: "As soon as possible." ... "Let's be realistic. Two, three months from now."
+  3. When the model links a correction to an earlier wish that is not recorded as a fact in that window, the later wish stands as said, without `supersedes`, instead of holding back every fact on the topic (c-003, s-002). A link that matches several old facts, or none that checks out, still holds the topic back.
+- **Why:** the corrected timeline ("as soon as possible", then "four, five, six months" or "two, three months") was missing or stale in five visits. Cache-only eval on main 48a9669 ($0): all five timeline items right; status right 228 → 230 of 287, fully right 203 → 208, choice right 60 → 65 of 94, 0 inventions, evidence 657/657.
+- **Rejected:**
+  - Any far context for every topic: a consultant's new question ("And the service connection box?") changes the subject.
+  - Revision words for object corrections: "Let's be realistic, 30 degrees" is no measured correction (tested).
+  - Dropping the hold for every unverified correction: numbers keep their strict correction check.
+- Owner: C2 grounding.
+
 ## 2026-12-12 — Meter ids confirmed after the reading, and spelled with a spelling alphabet (C2, C3)
 
 - **Decided:**

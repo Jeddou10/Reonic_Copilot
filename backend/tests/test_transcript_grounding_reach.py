@@ -184,3 +184,65 @@ def test_a_digit_word_after_like_is_never_a_spelling_word(quote, wrong):
     store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {quote}.")], [
         candidate(2, quote, topic="meter.number", value=wrong)])
     assert not store.facts, report.refused
+
+
+# ------------------------------------------------------------------------------------------------ c-002: corrected timeline
+
+ANSWER = "That's too soon. Realistically, beginning of next year. So four, five, six months from now. Not before."
+QUOTE = "Realistically, beginning of next year. So four, five, six months from now."
+
+
+def _timeline(between):
+    segments = [INSTALLER, OWNER, ("I", "So. When do we install? That's the question."), *between, ("H", ANSWER)]
+    return _run(segments, [candidate(len(segments) - 1, QUOTE, topic="customer.timeline", value="4_6_months",
+                                     kind="wish", context=anchor(2, "When do we install?"))])
+
+
+def test_a_customer_answer_seven_turns_after_the_question_is_kept():
+    store, report = _timeline([("H", "You won't get an answer from me today."), ("I", "Okay."),
+                               ("H", "I'm getting more offers."), ("I", "No, I understand. It's only the slots."),
+                               ("H", "When is your group installation?"), ("I", "End of August, actually.")])
+    assert [f.value for f in store.facts.values()] == ["4_6_months"], report.refused
+
+
+def test_a_customer_answer_after_a_new_consultant_question_is_refused():
+    store, report = _timeline([("H", "You won't get an answer from me today."), ("I", "Okay."),
+                               ("I", "And what budget did you have in mind?"), ("H", "Let me talk to my wife."),
+                               ("I", "Sure.")])
+    assert not store.facts and report.refused["context_out_of_reach"] == 1
+
+
+# ------------------------------------------------------------------------------------------------ p-003, c-003, s-002: changes of mind
+
+ASKED = ("I", "When would you want it done?")
+ASAP = ("H", "Before the heating season. As soon as possible.")
+
+
+def test_a_change_of_mind_supersedes_the_earlier_wish():
+    """p-003: "Let's be realistic." links the later wish to the earlier one like a correction word."""
+    segments = [INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."),
+                ("H", "Let's be realistic. Two, three months from now.")]
+    store, report = _run(segments, [
+        candidate(3, "As soon as possible.", topic="customer.timeline", value="asap", kind="wish",
+                  context=anchor(2, "When would you want it done?")),
+        candidate(5, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?"), replaces=anchor(3, "As soon as possible."))])
+    later = next(f for f in store.facts.values() if f.value == "2_3_months")
+    earlier = next(f for f in store.facts.values() if f.value == "asap")
+    assert later.supersedes == earlier.id, report.refused
+
+
+def test_a_change_of_mind_whose_earlier_wish_is_no_fact_stands_as_said():
+    """c-003, s-002: the model links the correction, but the earlier wish was not recorded in this window."""
+    segments = [INSTALLER, OWNER, ASKED, ASAP, ("H", "True. Then before the car comes. Two, three months from now.")]
+    store, report = _run(segments, [
+        candidate(4, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?"), replaces=anchor(3, "As soon as possible."))])
+    assert [(f.value, f.supersedes) for f in store.facts.values()] == [("2_3_months", None)], report.refused
+
+
+def test_an_object_correction_still_needs_a_correction_word_and_its_old_fact():
+    segments = [INSTALLER, OWNER, ("I", "The roof is 35 degrees."), ("I", "Let's be realistic, 30 degrees.")]
+    store, report = _run(segments, [
+        candidate(3, "30 degrees", value=30, replaces=anchor(2, "35 degrees"))])
+    assert not store.facts and report.refused["unverified_correction"] == 1
