@@ -128,8 +128,9 @@ def analyse(prev, path: Path, llm: LLM, *, cache_only: bool, progress) -> MemoEv
                               else "Speech transcription would exceed the available budget.") from exc
     except LLMConfigError as exc:
         raise NoteNotAnalysed("Speech transcription is not configured on this server.") from exc
-    except TranscriptionError:
-        raise
+    except TranscriptionError as exc:
+        # No speech heard, or the request failed: the note is kept and says why (not a generic "could not process").
+        raise NoteNotAnalysed(str(exc)) from exc
     progress("analysing")
     scratch = copy.deepcopy(prev.store)
     scratch.context.add_voice_note(path.name, transcript.model_dump(by_alias=True, exclude_none=True))

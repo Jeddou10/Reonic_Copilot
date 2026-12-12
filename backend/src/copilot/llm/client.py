@@ -315,7 +315,7 @@ class LLM:
                            "ok": ok})
         gen.record(output=self._trace_text(text) if ok else None, usd=usd, cacheHit=False, latencyS=latency, audioSeconds=seconds)
         if not isinstance(text, str) or not text.strip():
-            raise TranscriptionError("No transcript was returned. Listen to the note or record it again.")
+            raise TranscriptionError("No speech was recognised in this recording. Record it again, closer to the microphone.")
         codes = [getattr(language, "code", None) for language in (getattr(resp, "languages", None) or [])]
         parsed = AudioText(text=text, languages=list(dict.fromkeys(c for c in codes if isinstance(c, str) and c)))
         self.cache.put(key, {"parsed": parsed.model_dump(), "audioSeconds": seconds, "usd": usd})

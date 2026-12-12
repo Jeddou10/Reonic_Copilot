@@ -169,5 +169,5 @@ def test_empty_model_response_leaves_no_sidecar(audio, tmp_path, monkeypatch, ca
     sidecar = tmp_path / "empty.json"
     assert voice_notes.main([str(audio), "--out", str(sidecar)]) == 1
     assert not sidecar.exists()
-    assert "no transcript" in capsys.readouterr().err.lower()
+    assert "no speech was recognised" in capsys.readouterr().err.lower()
     assert llm.costs.records()[0]["ok"] is False

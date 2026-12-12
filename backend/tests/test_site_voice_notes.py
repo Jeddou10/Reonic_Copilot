@@ -292,3 +292,19 @@ def test_uncapped_note_llm_has_no_budget_and_full_output(tmp_path, monkeypatch):
     assert llm.cfg.copilot_text_max_output_tokens == cfg.copilot_text_max_output_tokens
     llm.costs.check_budget(None, estimated_usd=1000.0)  # no limit: never raises
     assert notes.note_llm(0.0).cfg.copilot_machine_budget_usd == 50.0  # 0 = cached answers only
+
+
+def test_a_recording_with_no_speech_says_so_instead_of_a_generic_failure(tmp_path, monkeypatch):
+    """The speech model returns no text (no clear speech): the note is kept as not analysed with the reason, so the
+    installer records again instead of retrying the same audio."""
+    import test_site_voice_notes as here
+
+    make, _llm, calls = fixtures(tmp_path, monkeypatch)
+    api = make()
+    with TestClient(api) as client:
+        base = new_visit(client)
+        monkeypatch.setattr(here, "NOTE", "")
+        note = finish(client, api, base, add(client, base, max_usd=0.1))
+        assert note["status"] == "not_analysed", note
+        assert "No speech was recognised" in note["reason"]
+        assert calls == ["roles", "meeting", "stt"]
