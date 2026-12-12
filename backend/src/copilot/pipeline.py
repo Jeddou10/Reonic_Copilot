@@ -279,7 +279,9 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
             result = _run_visit(visit, **args, tracer=tracer, trace_ref=ref)
             trace.update(output=trace_output(result))
             for s in safe_scores(visit_scores, result.run, result.filled):  # online evaluation (copilot.scores)
-                tracer.score(ref and ref["id"], s.name, s.value, data_type=s.data_type, comment=s.comment,
+                # Contract error messages can echo answer values (quotes); COPILOT_TRACE_TEXT=0 keeps only the count.
+                comment = s.comment if tracer.cfg.copilot_trace_text or s.name != "contract_errors" else None
+                tracer.score(ref and ref["id"], s.name, s.value, data_type=s.data_type, comment=comment,
                              metadata=s.metadata)
     finally:
         tracer.flush()  # also after a crash, so the ERROR trace arrives; short CLI runs exit right after
