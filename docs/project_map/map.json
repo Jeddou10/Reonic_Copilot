@@ -3997,7 +3997,7 @@
               "id": "sub.numbers",
               "title": "Real eval numbers on a slide",
               "status": "done",
-              "detail": "Cache-only eval on main 79741e9 ($0): 0/170 inventions, evidence 715/715, status right 253/307, conflicts 2/2, flags 25/40. Report committed as docs/submission/eval_report.md.",
+              "detail": "Cache-only eval on main d542e24 ($0, 11 visits): 0/180 inventions, evidence 837/837, status right 277/333, conflicts 3/3, flags 37/46. Report committed as docs/submission/eval_report.md.",
               "files": ["docs/submission/eval_report.md"],
               "detect": {"file": "docs/submission/eval_report.md"},
               "task": "D5",

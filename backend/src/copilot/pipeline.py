@@ -247,6 +247,9 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     # 9 assembly: conditions (hidden items -> not_applicable), Signature items, follow-ups for required items still
     # missing, required-task progress per segment
     assembly = timer.stage("assembly", lambda: checklist_engine.assemble(visit.checklist, answers, flags, followups))
+    # after assembly: entries for hidden items are gone, so a merged entry never names a not_applicable item
+    assembly.flags[:] = merge_same_text(assembly.flags, "text")
+    assembly.followups[:] = dedupe_followups(assembly.followups)
     timer.stages[-1].update(assembly.summary())
     return Checked(answers, assembly.flags, assembly.followups, grounding, assembly, slot_results)
 
@@ -476,6 +479,46 @@ def fact_store_errors(store: FactStore) -> list[str]:
         return [f"fact_store: {e}"[:300] for e in _schema_errors(store.snapshot(), FACT_STORE_SCHEMA_PATH)]
     except Exception as exc:  # noqa: BLE001 - the check must never crash a run
         return [f"fact_store: snapshot could not be validated ({type(exc).__name__}: {exc})"[:300]]
+
+
+def merge_same_text(entries: list[dict], key: str) -> list[dict]:
+    """One entry per exact text: two items with the same title (c-002's two "Photo of meter 1.8.0" items) give one
+    flag or question that names both items, not the same line twice. Order, ids and the first entry's other fields
+    stay; item ids and evidence are joined."""
+    out: dict[str, dict] = {}
+    for e in entries:
+        first = out.get(e.get(key) or "")
+        if first is None or not e.get(key):
+            out[e.get(key) or f"\0{len(out)}"] = e
+            continue
+        first["itemIds"] = list(dict.fromkeys([*(first.get("itemIds") or []), *(e.get("itemIds") or [])]))
+        if "evidence" in first:
+            first["evidence"] = first["evidence"] + [x for x in e.get("evidence") or [] if x not in first["evidence"]]
+    return list(out.values())
+
+
+GENERIC_CONFIRM_TAILS = tuple(t.split("{label}", 1)[1] for t in flag_rules.QUESTION_WORDING.values()
+                              if t.startswith("Please confirm the {label}"))
+"""The Fact Store's generic wordings ("...: the evidence is weak ..."): dropped when the same item already has a
+"Please confirm the <label>:" question, which names the unsure value."""
+
+
+def dedupe_followups(followups: list[dict]) -> list[dict]:
+    """Same question text once; and the Fact Store's generic "Please confirm the <label>: the evidence is weak"
+    is dropped when an earlier question already asks to confirm that label on the same items (c-002 asked for the
+    build year twice). Specific questions are all kept: an item about two meters asks once per meter."""
+    asked: set[tuple] = set()
+    kept = []
+    for q in followups:
+        text = q.get("question") or ""
+        if text.startswith("Please confirm the ") and ":" in text:
+            head, tail = text.split(":", 1)
+            key = (tuple(sorted(q.get("itemIds") or [])), head)
+            if key in asked and any(tail == t.split(":", 1)[-1] for t in GENERIC_CONFIRM_TAILS):
+                continue
+            asked.add(key)
+        kept.append(q)
+    return merge_same_text(kept, "question")
 
 
 def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:

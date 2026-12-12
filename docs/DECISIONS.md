@@ -8,6 +8,41 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - Defer the announcement prompt addition and second model pass to a stacked draft. The draft keeps the v3 homeowner-context rule and needs a fresh extraction cache after its prompt is final. No refill was approved or attempted.
 - Re-review: the original verb whitelist suppressed valid consultant commitments. Keep the grounded model's announcement unless the wording is clearly conditional, uncertain, completed, or explicitly generic without context. Do not change the v3 prompt to fix this.
 
+## 2026-12-12 — All submission screenshots re-captured on main d542e24 (D5)
+
+- **Decided:**
+  - All 12 screenshots in `docs/submission/img/` are re-taken from main d542e24, after #122 (plain photo notes, no API visit id, no sample badge after a live run) and #120 (plain-word conflict values, neighbour flag naming both sides, one question per item). They were captured live, cache only, $0, with every visible image loaded before the shot.
+  - The quoted numbers are re-checked with a new eval. Only two changed: evidence is 837/837 (merged flags carry fewer pieces) and 84 flags are raised. Everything else, including flag recall 37/46, is the same.
+  - The video script uses Becker's new flag counts: 10 flags, then 9 after the tile edit.
+- **Why:** the jury sees these screens; they must match what the live demo shows.
+- **Open (user decision):** "(roof.tile_type)" still appears in the conflict flag. Dropping it needs the v-001 expected keyword `control_box` changed to "control box" (an answer-key edit), so it waits for the user's OK.
+- Owner: D5 demo and submission.
+
+## 2026-12-12 — Flag and follow-up text a planner can trust: disputed numbers name every side, one line per question (C5)
+
+- **Decided:** (1) the neighbour-distance flag on a disputed claim lists every value with its source, smallest first ("8 m estimated on a photo vs 14 m guessed in the conversation (not confirmed)"); a settled distance keeps "about X m". When it fires is unchanged (smallest value under 10 m). (2) Flag rules word topics with the answers' `label()` (no unit suffix: "tank volume", not "tank volume l"). (3) Before assembly, flags and follow-ups with the exact same text are merged into one entry naming all their items (two checklist items titled "Photo of meter 1.8.0"), and only one "Please confirm the <label>: ..." question per item and label is kept: the answer's own question (it names the unsure value) wins over the Fact Store's generic "the evidence is weak".
+- **Why:** reported by the e2e demo test on c-002 (the demo's main visit): the flag said "about 8 m" next to its own quote "About fourteen metres"; build year and tank volume were asked twice; "Please confirm the tank volume l:".
+- **Result (cache only, $0, 581/581 from cache, main 7882958):** flag recall 37/46 unchanged, every item metric unchanged (status right 277/333, fully right 256/333), 0 inventions, evidence 100% (837 entries, 844 before: merged flags no longer repeat the same evidence).
+- **Rejected:** showing only the transcript value (hides the photo side of a real photo-vs-talk dispute); fuzzy de-duplication of similar questions (exact text and exact "Please confirm the <label>:" prefix only).
+- Owner: C5 flag-recall session.
+
+## 2026-12-12 — Submission numbers refreshed on main 7882958; the demo drops "Add photo" (D5)
+
+- **Decided:**
+  - All quoted numbers come from a new cache-only eval on main 7882958 ($0, 581/581 calls from cache, 11 visits with the new voice-memo visit v-001): 0/180 inventions, evidence 844/844, 333/333 answered, status right 277/333, fully right 256/333, conflicts 3/3, flags 37/46 (88 raised). The report is committed as `docs/submission/eval_report.md`. The "no voice-note test case" limitation becomes "one voice-memo test visit only".
+  - The video script follows an independent e2e test by another session: Brandl shows 10 issues; Becker goes from 27/45 to 28/45 after the tile edit and from 11 to 10 flags. It adds a warm-up step (`/api/health`, and check that New visit shows "Send to the copilot"). It drops the reload warning, which #107 and #116 made obsolete.
+  - The optional "Add nameplate photo" step is removed. The photo set has no nameplate photo, and an unrelated cached photo creates a new gas-vs-oil conflict.
+  - Screenshots 02, 05, 06 and 07b are re-captured; 06 now shows one button per value (#117).
+- **Why:** main gained #108 (flag recall), #110 (voice notes end to end, v-001) and #117 (demo path fixes) after the first package.
+- **Rejected:** keeping the add-photo step with a cached boiler photo, because the new conflict it creates would confuse the jury.
+- Owner: D5 demo and submission.
+## 2026-12-12 — Quoted wishes read cleanly on screen (C4)
+
+- **Decided:** several quoted texts of one text topic are joined with "; " after dropping their own end punctuation. A quoted text that ends in a bare number with no unit or noun ("I'd hoped for forty", English number words or digits; "one" excluded, "keep the old one" is a clause) leaves the Freetext and goes to the note with the turn it answers ("reply to: ... around sixty-two thousand."); it stays cited in the evidence, and stays in the text when it is all the item has.
+- **Why:** the demo visit c-002 showed "Other wish: The cooker we'd like to keep., I'd hoped for forty" (independent e2e demo test on main ceaf340). Cached eval on main 7882958 unchanged ($0, display only): fully right 253/333, 0 inventions, evidence 836/836.
+- **Rejected:** dropping the fragment (the planner would lose a budget remark); writing "forty thousand euros" (a guess at the unit); a model rewording (Freetext stays code-written).
+- Owner: C4 answer accuracy.
+
 ## 2026-12-12 — A settled conflict keeps its sides in history; "Changes" lists them (D3/stage 10)
 
 - **Decided:**

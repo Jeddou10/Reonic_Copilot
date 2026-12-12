@@ -40,46 +40,46 @@ Stretch goals:
 | Stretch goal | State |
 |---|---|
 | Photo quality check | Yes. Code gates for blur, glare and darkness (OpenCV), plus a vision-model quality judgement per photo. Unusable photos are flagged with a retake suggestion, and degraded photos get a closer look. |
-| Voice notes with speech-to-text | Yes. A recording becomes a transcript in Reonic's format and goes through the same pipeline ([developer guide](docs/DEVELOPER.md#transcribe-a-voice-note)). Not scored in the eval. At $0 (the demo) a new recording is uploaded but not transcribed; transcription is a paid speech-to-text call. |
+| Voice notes with speech-to-text | Yes. A recording becomes a transcript in Reonic's format and goes through the same pipeline ([developer guide](docs/DEVELOPER.md#transcribe-a-voice-note)). Scored in test visit v-001 (a 38 s consultant memo next to the meeting: 24 of 26 statuses right). At $0 (the demo) a new recording is uploaded but not transcribed; transcription is a paid speech-to-text call. |
 | Any checklist built from the same blocks | Partly. Nothing is hardcoded to the example checklist, but a checklist with reworded titles gets few answers today (see limitations). |
 | More sources (emails), asking the homeowner | No email source. Follow-up questions are generated per audience, but not sent. |
 
 ## Results
 
-From [docs/submission/eval_report.md](docs/submission/eval_report.md): 10 test visits (5 development, 5 held out),
-307 scored items, run from the LLM cache. **514 of 514 model calls came from the cache; new spend $0.00.** A fresh
+From [docs/submission/eval_report.md](docs/submission/eval_report.md) (main d542e24): 11 test visits (6 development, 5 held out),
+333 scored items, run from the LLM cache. **581 of 581 model calls came from the cache; new spend $0.00.** A fresh
 run writes its own report under `eval/results/<time>-eval/` (gitignored).
 
 | Metric | Result | What it means |
 |---|---|---|
-| **Invention** | **0 of 170** | 0 of 170 answered at-risk items (0 of 104 without the 66 signatures, which stay empty by rule). At-risk items are those whose right answer is to leave them open (missing, needs a human, must not fill). Target 0. |
-| **Evidence validity** | **715 / 715** | Evidence pieces checked: every transcript quote is found verbatim in its segments, and every photo file exists in the visit. |
-| Coverage | 307 / 307 (100%) | Scored items that got an answer at all (every visible item gets a status, also on the other checklist). |
-| Status right | 253 / 307 (82%) | Answered items with the right status (`filled`, `missing`, `conflict`, `needs_human`, `not_applicable`). |
-| Fully right | 233 / 307 (76%) | Status, choice, text and exact photo slots all right. |
-| Choice right | 75 / 101 (74%) | Radio and Checkbox items: chosen options equal the key. |
-| Freetext match | 35 / 57 (61%) | Freetext items: every required string (a number, a meter id, a place) appears in the answer. |
-| Slot precision / recall | 75% / 86% | Photos placed in the expected image slots (54 right, 18 extra, 9 missed). |
-| Conflict recall | 2 / 2 | Planted photo-vs-conversation conflicts that were shown as `conflict`. |
-| Flag recall | 25 / 40 (62%) | Expected planner flags that were raised (keyword match). |
+| **Invention** | **0 of 180** | 0 of 180 answered at-risk items (0 of 107 without the 73 signatures, which stay empty by rule). At-risk items are those whose right answer is to leave them open (missing, needs a human, must not fill). Target 0. |
+| **Evidence validity** | **837 / 837** | Evidence pieces checked: every transcript quote is found verbatim in its segments, and every photo file exists in the visit. |
+| Coverage | 333 / 333 (100%) | Scored items that got an answer at all (every visible item gets a status, also on the other checklist). |
+| Status right | 277 / 333 (83%) | Answered items with the right status (`filled`, `missing`, `conflict`, `needs_human`, `not_applicable`). |
+| Fully right | 256 / 333 (77%) | Status, choice, text and exact photo slots all right. |
+| Choice right | 80 / 108 (74%) | Radio and Checkbox items: chosen options equal the key. |
+| Freetext match | 40 / 62 (65%) | Freetext items: every required string (a number, a meter id, a place) appears in the answer. |
+| Slot precision / recall | 77% / 88% | Photos placed in the expected image slots (63 right, 19 extra, 9 missed). |
+| Conflict recall | 3 / 3 | Planted photo-vs-conversation conflicts that were shown as `conflict`. |
+| Flag recall | 37 / 46 (80%) | Expected planner flags that were raised (keyword match). |
 
-Development vs. held out: fully right 109/161 vs. 124/146, flag recall 13/21 vs. 12/19, inventions 0 in both.
+Development vs. held out: fully right 132/187 vs. 124/146, flag recall 20/27 vs. 17/19, inventions 0 in both.
 Held out scores higher because the development set holds the hardest cases: x-001 (other checklist, 5 of 24
 with the right status) and the two Becker visits with the tile misread (see limitations). Held-out photos also overlap with
 development photos.
 
-Cached pipeline time for all 10 visits: 13.6 s. A first, uncached (paid) run took 100-230 s per visit in our API work
+Cached pipeline time for all 11 visits: 4.2 s. A first, uncached (paid) run took 100-230 s per visit in our API work
 ([docs/DECISIONS.md](docs/DECISIONS.md), A5 API entry); we have not measured it systematically.
 
 Weak spots the same report shows:
 
-- **Freetext** is the weakest item type: status right 41 of 64, text match 35 of 57. Most misses are items left
+- **Freetext** is the weakest item type: status right 46 of 69, text match 40 of 62. Most misses are items left
   `missing` although the conversation states them; the grounding rules prefer an open item to a wrong one.
 - **Other checklist (x-001):** every item gets a status, but only 5 of 24 have the right one (3 fully right).
 - **Held-out photo items are not independent:** p-002 reuses c-001's 12 photos; c-003 and p-003 share 5 photos with
   c-001. Held-out transcript items are independent.
-- 15 expected flags were missed, e.g. the collector count (2 on the photos, 3 said) and a light well. False flags
-  are not scored: the runs raised 71 flags against 40 expected, including a false asbestos alarm (see limitations).
+- 9 expected flags were missed: light well and ceiling (2 Becker visits each), a passage, a balcony, and 3 on the
+  other checklist. False flags are not scored: the runs raised 84 flags against 46 expected, including a false asbestos alarm (see limitations).
 
 Reproduce (needs the organizer data and the LLM cache, see [Setup](#setup)):
 
@@ -158,7 +158,7 @@ Stage numbers follow [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (stage 9 there
 - **One LLM wrapper** (`backend/src/copilot/llm/`) for every call: structured outputs, a disk cache (the same photo,
   prompt and settings never cost twice), retries, a cost log and a budget guard that refuses uncached calls past
   the limit. Model names and prices live in `.env`, never in code.
-- **Cost:** filling the cache for all 10 test visits cost $3.12 for the photo calls and $6.69 for the transcript
+- **Cost:** filling the cache for the first 10 test visits cost $3.12 for the photo calls and $6.69 for the transcript
   calls. Every rerun from the cache is $0.
 - **Tracing:** with Langfuse keys set, each visit is one trace with a span per stage. Code-only online scores
   (evidence dropped, open items, contract errors, and `answer_corrected` when a planner changes an answer) are
@@ -167,7 +167,7 @@ Stage numbers follow [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (stage 9 there
 ## How we tested
 
 There is no answer key: the example checklist is empty and the organizer photos and transcripts come from different
-visits. So we built 10 test visits with hand-written expected answers (`data/testcases/<id>/expected.json`,
+visits. So we built 11 test visits with hand-written expected answers (`data/testcases/<id>/expected.json`,
 [schema](contracts/expected_answers.schema.json)). All photos are organizer photos, picked by their catalog labels.
 
 | Kind | Visits | What it tests |
@@ -176,15 +176,16 @@ visits. So we built 10 test visits with hand-written expected answers (`data/tes
 | Perturbed | p-001 (tile correction removed), p-002 (neighbour distance changed, held out), p-003 (meter walk-through removed, held out) | One deliberate change with a known effect: a conflict appears, an answer moves, or items must stay empty. |
 | Synthetic | s-001 Sommer, s-002 Brandl (held out) | Our own fact sheets and hand-written transcripts: spelled meter ids, guesses later measured, other people's properties, an asbestos-suspect outbuilding roof. |
 | Adversarial | a-001 (held out) | Six deliberately bad photos and a homeowner who hedges everything; numbers that sound like answers belong to someone else. Invention bait: date of birth and meter number asked but never given. |
+| Voice memo | v-001 | c-001 plus a 38 s consultant memo recorded after the visit, through speech-to-text: one fact only the memo has, a narrower passage than the meeting, and a correction that must become a conflict with a flag. |
 | Other checklist | x-001 | Our own checklist from the same blocks: new ids, reworded titles, different order, three conditions. |
 
-- **Held out:** 5 of 10 visits (`heldOut` in each `visit.json`). Our rule: never tune prompts on held-out visits.
+- **Held out:** 5 of 11 visits (`heldOut` in each `visit.json`). Our rule: never tune prompts on held-out visits.
   Three code fixes (spoken timeline, passage width, power-of-attorney status) came from failures seen on held-out
   visits, so held-out numbers are somewhat optimistic.
 - **Counting:** an item the pipeline does not output counts as "not answered", never as right. The scored item
   types are Radio, Checkbox, Freetext, Image and Signature.
-- **Unit tests:** 1085 backend tests without network or model calls (`uv run pytest -m "not llm"`: 1078 passed,
-  7 skipped on main 79741e9; one more test is marked `llm`, makes real calls and is off by default), plus
+- **Unit tests:** 1157 backend tests without network or model calls (`uv run pytest -m "not llm"`: 1149 passed,
+  8 skipped on main d542e24; one more test is marked `llm`, makes real calls and is off by default), plus
   Node tests for the frontend (`npm test`, run from `frontend/`). Test-case
   integrity is tested too (`backend/tests/test_testcases.py`).
 - **Per-stage evals** for triage, slots and the photo inspector: `eval/triage_eval.py`, `eval/slots_eval.py`,
@@ -221,7 +222,7 @@ calls are refused and reported. To fill the cache, run a visit once with a spend
 cd backend && uv run python -m copilot.pipeline ../data/testcases/c-001-hoffmann-heatpump/visit.json --max-usd 2
 ```
 
-Filling the cache for all 10 test visits cost us about $10 in total ($3.12 photo calls, $6.69 transcript calls).
+Filling the cache for the first 10 test visits cost us about $10 in total ($3.12 photo calls, $6.69 transcript calls).
 
 **Run the demo** (two terminals, cache only, $0):
 
@@ -248,16 +249,16 @@ voice notes and more: [docs/DEVELOPER.md](docs/DEVELOPER.md).
 - **Other checklists are answered, but mostly wrong.** On x-001 every item now gets a status (24 of 24), but only 5
   have the right one. Reworded titles are not matched to topics or photo slots, and we chose no fuzzy matching,
   because it attached wrong slots in review.
-- **Freetext is the weakest metric** (35 of 57 match). Date of birth, meter location and passage size are often left
+- **Freetext is the weakest metric** (40 of 62 match). Date of birth, meter location and passage size are often left
   `missing` although they were said. Our grounding rules are strict on purpose: we prefer an open item to a wrong one.
-- **Flag recall is 25 of 40.** Missed flags (by keyword): collector count (3 visits), light well and ceiling (2 each),
-  balcony and solar thermal (2 each), passage, meter, nameplate, neighbour. And we do not score false flags.
-- **False alarms exist; flag precision is not scored.** The 10 visits raised 71 flags against 40 expected. In c-002
+- **Flag recall is 37 of 46.** Missed flags (by keyword): light well and ceiling (2 visits each), passage, balcony,
+  and nameplate, collector and neighbour on the other checklist. And we do not score false flags.
+- **False alarms exist; flag precision is not scored.** The 11 visits raised 84 flags against 46 expected. In c-002
   and p-001 (Becker) a close-up of Frankfurt pan tiles is misread as corrugated fibre cement. That raises a high
   "Possible asbestos roof (corrugated fibre cement) (not confirmed: the sources disagree or are unclear)" flag on a
   tile roof, and a wrong tile-type conflict.
 - **Held-out photo items reuse development photos**, so held-out Image numbers partly repeat development numbers.
-- **Voice notes work but are not scored:** no test visit has a voice note. No email source.
+- **One voice-memo test visit only** (v-001, development set); other kinds of recordings are not tested. No email source.
 - **Photo triage misses some quality issues:** obstructed or partly blurred photos can be rated `good`, and a
   glare-washed meter photo placed in its slot raises no retake flag.
 - **Outbuilding facts land on the main roof** (s-002): the stable's asbestos-suspect roof is shown as a conflict with
@@ -284,7 +285,7 @@ backend/src/copilot/   the pipeline: ingest, photos, transcript, fusion (Fact St
                        grounding, flags, checklist, refine, llm (wrapper), api (FastAPI), pipeline.py
 frontend/              VisitLens: plain ES-module pages and a small Node server (no build step)
 contracts/             JSON Schemas and the topic catalog shared by backend, frontend and eval
-data/testcases/        our 10 test visits with expected answers
+data/testcases/        our 11 test visits with expected answers
 data/catalog/          derived metadata: photo labels, checklist items, item-topic map
 eval/                  eval runner and per-stage evals
 docs/                  architecture, Fact Store, evaluation, decisions log, submission material
