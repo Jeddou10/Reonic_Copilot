@@ -2,6 +2,31 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Transcript grounding keeps true facts: customer without key, spelled-out meter ids, far context named again (C2)
+
+- **Decided:** five changes to the checks after the model call in `copilot/transcript/analyst.py` (`_ground`, `_locally_supported`, `_commit`). The prompts are unchanged, so the transcript cache stays valid ($0).
+  1. A customer fact without an object key is about `customer:main`. Any other entity still needs a key: a visit can have two meters, and one turn can announce two photos.
+  2. Meter-number cue: "meter number" in the turn or its context turn (as before). New: a value in the meter-id shape (`1ESY1161204937`), spelled out in the turn, with the word "meter" in the turn or up to 8 turns before. Never when one of those turns is about another property ("my brother's", "the neighbour's").
+  3. An id spelled out character by character ("One E S Y, one one six one, ...") is supported when it reads back exactly, once in the turn. "One" is the digit 1, so the misread `IESY...` stays refused.
+  4. A context turn 4–8 segments away is accepted only when the quote shares a content word with it ("And the tank next to it" ... "And the tank, three hundred litres"). Up to 3 segments it is accepted as before.
+  5. Two readings of one span with the same value and kinds among hedged, estimated, stated, observed and measured are one fact with the most cautious kind, not a dispute. Other kinds stay apart.
+- **Why:** the eval with transcript facts lost true facts at these checks: the meter numbers in c-001, c-002, c-003, p-001, p-002 and s-001, c-002's smart-energy wish, and the 300 l tank in c-001 and p-002.
+- **Review:** an independent review of the first version found four ways it could record a wrong fact. Each is now a test:
+  - "Let me read the numbers" followed by a meter reading;
+  - a brother's meter read out a few turns earlier;
+  - an 8-turn context that skips a change of subject ("And the meter cabinet?" ... "And the service connection box?" ... "That has to be replaced");
+  - property and visit facts without a key.
+- **Result:** cache-only eval on main 51d1185 ($0): status right 216 → 226 of 287, fully right 188 → 201, Freetext status 13 → 23 of 58 and text match 8 → 20 of 52, 0 inventions, evidence 652/652, conflicts 2/2, flags 26/40.
+- **Rejected:**
+  - Context up to 8 turns without the shared word. It also kept s-001's meter cabinet replacement and c-002's corrected timeline, but cannot tell them from a change of subject.
+  - Keeping the fact and dropping its context: "That has to be replaced" has no subject without it.
+  - "Let me read the numbers" as a cue for any number.
+- **Left open:**
+  - s-002's meter number: its turn trips the correction check, and the second id uses a spelling alphabet ("O, like Otto").
+  - The `id` cue rule also applies to `scb.main_fuse_rating`, outside this change.
+  - The date of birth has no topic, because personal-data topics are excluded. That is a team decision.
+- Owner: C2 grounding fixes, reported by C4 (Cross-Check).
+
 ## 2026-12-12 — Text model for the transcript analyst (stage 5) is sol; a declined product keeps hiding items with own facts
 
 - **Decided:** `COPILOT_TEXT_MODEL` is the strong model (sol, same price settings as the vision strong model, set in each local `.env`). One paid fill of the transcript cache for all 10 test visits cost **$6.89** (user-approved, cap $10): every window read, 0 errors, 0 contract errors, 9–49 facts per visit. Eval reruns are cache only, $0.
