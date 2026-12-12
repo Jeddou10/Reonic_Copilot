@@ -202,9 +202,9 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     photo_set = {iid for iid, a in user_answers.items() if a.get("type") == "Image" and a.get("status") == "filled"}
     replaced = set(user_answers) - photo_set
     # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo and transcript facts); a
-    # warning only about items the planner answered is settled, also where the edit could not reach the store
+    # warning the planner's answer contradicts is settled, also where the edit could not reach the store
     rule_flags, rule_followups = timer.stage("flag_rules", lambda: flag_rules.run(
-        store, item_map, slotmod.items_by_file(slot_results), planner_items=replaced))
+        store, item_map, slotmod.items_by_file(slot_results), planner_answers={i: user_answers[i] for i in replaced}))
     timer.stages[-1].update({"flags": len(rule_flags), "followUps": len(rule_followups)})
     if user_answers:
         def settled(entry: dict) -> bool:

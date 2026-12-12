@@ -16,15 +16,18 @@ from the claim's value and status, never from raw model output:
 | (generic) conflict | any topic | sources disagree (`conflict` or `crossSourceDisagreement`) and no rule above covers it; a photo-vs-talk dispute on a topic no item links goes on the items of the same entity type |
 
 A rule only fires when this checklist asks about the topic (an item links it) and the customer has not declined that
-item's product; safety rules (asbestos, listed building) fire regardless. After a Refine edit, a flag, conflict or
-question whose topics are asked only by items the planner answered is dropped, unless the edit reached the Fact Store
-(then the rule already ran on the planner's value): a band ("Detached (> 50 m)") or a two-topic Freetext edit leaves the
-old fact in the store, and its warning must not contradict the planner's answer. Evidence comes from the facts behind the
+item's product; safety rules (asbestos, listed building) fire regardless. After a Refine edit that could not reach the
+Fact Store (a band such as "Detached (> 50 m)", a two-topic Freetext, an "other" option), the store still holds the old
+fact, so a warning must not contradict what the planner answered (`planner_answers`, filled answers only). It is
+settled only where the answer says the problem is not there: a neighbour band of 10 m or more; any answer on the
+passage when the hit is only the "not measured" reminder; any filled answer on a generic conflict or open question
+(the planner chose). Every other rule, and every safety rule, only follows the store. Evidence comes from the facts behind the
 claim; the grounding verifier (stage 8) checks it afterwards. Open questions the Fact Store addresses to the
 consultant or homeowner become follow-ups. Thresholds and wording: docs/DOMAIN.md "Typical flags a planner wants".
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -339,6 +342,14 @@ def _both_sides(store: FactStore, claim: Claim, per_side: int = 2) -> list[dict]
     return win + [e for e in lose if e not in win]
 
 
+def _band_floor(key: str) -> float | None:
+    """Lowest distance of a band option key ("<5" -> 0, "10-20" -> 10, ">50" -> 50), None for anything else."""
+    if re.fullmatch(r"<\s*\d+(\.\d+)?", key):
+        return 0.0
+    m = re.fullmatch(r"(?:>\s*)?(\d+(?:\.\d+)?)(?:\s*-\s*\d+(?:\.\d+)?)?", key)
+    return float(m.group(1)) if m else None
+
+
 def _set_by_user(store: FactStore, topics: tuple[str, ...]) -> bool:
     """True when a planner's edit was recorded on one of the topics (store.record_user_correction)."""
     return any(f.topic in topics and f.status == "active" and "user" in f.evidence_types for f in store.facts.values())
@@ -346,11 +357,12 @@ def _set_by_user(store: FactStore, topics: tuple[str, ...]) -> bool:
 
 def run(store: FactStore, item_map: ItemTopicMap,
         photo_items: dict[str, list[str]] | None = None,
-        planner_items: set[str] | frozenset[str] = frozenset()) -> tuple[list[dict], list[dict]]:
+        planner_answers: dict[str, dict] | None = None) -> tuple[list[dict], list[dict]]:
     """(flags, follow-ups) from the Fact Store, in contract shape (contracts/filled_checklist.schema.json).
     `photo_items` (file -> Image item ids, from slot assignment) also links a flag to the photo items whose photos
-    it cites, e.g. the main-fuse flag to "Photo of the service connection box". `planner_items`: items whose answer
-    the planner set in Refine (not photo slots); a warning about topics only those items ask is settled by them."""
+    it cites, e.g. the main-fuse flag to "Photo of the service connection box". `planner_answers`: item id -> the
+    planner's filled answer from Refine (not photo slots); see the module docstring for what it settles."""
+    planner_answers = {i: a for i, a in (planner_answers or {}).items() if a.get("status") == "filled"}
     topic_items = _topic_items(item_map, store)
     products = {t for i, t in item_map.scopes.items() if item_map.out_of_scope(store, i) is None}
     ctx = Ctx(store, set(topic_items), products)
@@ -363,9 +375,29 @@ def run(store: FactStore, item_map: ItemTopicMap,
                     for i in (photo_items or {}).get(e.get("file", ""), [])]
         return list(dict.fromkeys([*(i for t in topics for i in topic_items.get(t, [])), *by_photo]))
 
-    def settled_by_planner(topics: tuple[str, ...]) -> bool:
+    def answered(topics: tuple[str, ...]) -> list[dict] | None:
+        """The planner's answers on every in-scope item asking about the topics, None when one is left open or the
+        edit reached the store (then the rules already ran on the planner's value)."""
         asking = items_for(topics)
-        return bool(asking) and set(asking) <= planner_items and not _set_by_user(store, topics)
+        if not asking or any(i not in planner_answers for i in asking) or _set_by_user(store, topics):
+            return None
+        return [planner_answers[i] for i in asking]
+
+    def far_band(answer: dict) -> bool:
+        link = item_map.get(answer["itemId"])
+        keys = {pid: k for k, pid in (link.value_map or {}).items()} if link is not None else {}
+        floors = [_band_floor(keys.get(pid, "")) for pid in (answer.get("value") or {}).get("partIds", [])]
+        return bool(floors) and all(f is not None and f >= NEIGHBOUR_CLOSE_M for f in floors)
+
+    def settled_by_planner(flag_id: str, topics: tuple[str, ...], hit: Hit) -> bool:
+        answers = answered(topics)
+        if answers is None:
+            return False
+        if flag_id == "outdoor_unit_close_to_neighbour":
+            return all(far_band(a) for a in answers)
+        if flag_id == "access_too_narrow":
+            return hit.category == "missing"  # "not measured": the planner gave the passage; "too narrow" stays
+        return False
 
     questioned: set[str] = set()
     for flag_id, topics, rule in RULES:
@@ -373,7 +405,7 @@ def run(store: FactStore, item_map: ItemTopicMap,
         if hit is None:  # a rule that stays silent leaves its topics to the generic conflict flag and questions
             continue
         covered.update(topics)
-        if settled_by_planner(topics):
+        if settled_by_planner(flag_id, topics, hit):
             questioned.update(topics)
             continue
         evidence = claim_evidence(store, hit.claims)
@@ -389,7 +421,7 @@ def run(store: FactStore, item_map: ItemTopicMap,
         if claim.topic in covered or not (claim.status == "conflict" or claim.cross_source_disagreement):
             continue
         if claim.topic in ctx.in_scope_topics:
-            if settled_by_planner((claim.topic,)):
+            if answered((claim.topic,)) is not None:
                 continue
             evidence = claim_evidence(store, [claim])
             item_ids = items_for((claim.topic,), evidence)
@@ -414,7 +446,7 @@ def run(store: FactStore, item_map: ItemTopicMap,
         # "missing" questions are left out: while transcript facts are not extracted, "no evidence" only means
         # "not analysed yet"; conflicts and low-quality evidence are real questions for a person
         if q.target not in ("consultant", "homeowner") or q.reason == "missing" or q.topic in questioned \
-                or q.topic not in ctx.in_scope_topics or settled_by_planner((q.topic,)):
+                or q.topic not in ctx.in_scope_topics or answered((q.topic,)) is not None:
             continue
         text = QUESTION_WORDING.get(q.reason, "Please confirm the {label}.").format(label=_label(q.topic))
         if text not in asked:

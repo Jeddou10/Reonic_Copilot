@@ -2,11 +2,18 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
-## 2026-12-12 — After a Refine edit, a warning about items the planner answered is settled, also when the store cannot hold the edit (C5/stage 10)
+## 2026-12-12 — After a Refine edit, a warning the planner's answer contradicts is settled, also when the store cannot hold the edit (C5/stage 10)
 
-- **Decided:** `flags.rules.run` takes `planner_items` (items the planner answered in Refine, not photo slots). A rule flag, a generic conflict flag or a Fact Store question is dropped when every in-scope item that asks about its topics is among them, **unless** a planner correction for one of those topics reached the Fact Store (then the rule already ran on the planner's value and its output stands, e.g. "about 4 m" after the planner typed 4). Warnings no item asks about (asbestos) are never settled by an edit.
-- **Why:** the E2E fast check found that after the planner answered the neighbour distance "Detached (> 50 m)" on c-001, the "about 3 m" flag and the distance question stayed on that item. A band, a multi-tick Checkbox, a two-topic Freetext (passage width and height) or an "other" option is no single store value, so refine writes no store correction and the rules kept reading the old fact. This is the challenge's "corrections ripple" trap. Verified through the API: the flag and question go, `flagsRemoved` lists it, other flags stay, $0.
-- **Rejected:** recording a band as a number (e.g. 50 for "> 50 m"), which invents a value; dropping every flag whose `itemIds` are all answered, because photo items in `itemIds` would keep stale flags and a planner who answers a photo item would silence a safety warning.
+- **Decided:** `flags.rules.run` takes `planner_answers` (the planner's filled Refine answers; photo slots and not_applicable excluded). It applies only when every in-scope item that asks about a warning's topics has such an answer and no planner correction for those topics reached the Fact Store; otherwise the rules already ran on the planner's value. Then:
+  - the neighbour warning goes only for a band of 10 m or more ("10-20", "20-50", ">50"), and "<5" or "5-10" keep it;
+  - the passage rule drops only its "not measured" reminder, because "too narrow" stays and free text is not parsed;
+  - a generic conflict or a Fact Store question goes on any filled answer, because the planner chose;
+  - every other rule, including the safety rules (asbestos, listed building), only follows the store.
+- **Why:** the E2E fast check found that after the planner answered the neighbour distance "Detached (> 50 m)" on c-001, the "about 3 m" flag and its question stayed. A band, a two-topic Freetext or an "other" option is not a single store value, so refine writes no correction. This is the "corrections ripple" trap. Verified through the API at $0: "> 50 m" removes the flag and its question, and "< 5 m" keeps it.
+- **Rejected:**
+  - settling every warning whose items were all answered (the first version of #95). The review showed that an N/A answer dropped the listed-building safety flag, and that a "<5" band or "60 cm wide" removed warnings the planner had just confirmed.
+  - recording a band as a number, which invents a value.
+- **Open (pre-existing, minor):** a store correction from an earlier edit stays active when a later edit on the same item writes none (Checkbox ticked one option, then two), so its rule can still follow the earlier value.
 - Owner: C5 flags / stage 10 Refine.
 
 ## 2026-12-12 — Transcript cache refilled after extract prompt v3; this laptop's budget guard raised to $22

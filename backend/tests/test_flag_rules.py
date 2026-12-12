@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import jsonschema
+import pytest
 
 from copilot.config import REPO_ROOT, settings
 from copilot.flags import rules as R
@@ -306,44 +307,79 @@ def test_dispute_on_a_kind_of_thing_no_item_asks_about_stays_quiet():
 
 # ------------------------------------------------------------------------------------------- after a Refine edit
 
-def asking(*topics: str) -> set[str]:
-    return {i for i, link in ITEM_MAP.links.items() if set(link.topics) & set(topics)}
+NEIGHBOUR = "hp_outdoor.distance_to_neighbour_m"
+PASSAGE = ("hp_indoor.passage_width_cm", "hp_indoor.passage_height_cm")
 
 
-def run_after_edit(s: FactStore, planner: set[str]) -> tuple[dict[str, dict], list[dict]]:
-    flags, followups = R.run(s, ITEM_MAP, planner_items=planner)
+def asking(*topics: str) -> list[str]:
+    return [i for i, link in ITEM_MAP.links.items() if set(link.topics) & set(topics)]
+
+
+def answer(item_id: str, status: str = "filled", band: str | None = None, text: str | None = None) -> dict:
+    value = {"partIds": [ITEM_MAP.get(item_id).value_map[band]]} if band else {"text": text or "x"}
+    return {"itemId": item_id, "status": status, "value": value if status == "filled" else None}
+
+
+def after_edit(s: FactStore, answers: list[dict]) -> tuple[dict[str, dict], list[dict]]:
+    flags, followups = R.run(s, ITEM_MAP, planner_answers={a["itemId"]: a for a in answers})
     return {f["id"]: f for f in flags}, followups
 
 
-def test_a_planner_answer_the_store_cannot_hold_settles_the_warning_and_its_question():
-    """Live c-001: the planner answers the neighbour distance with a band ("Detached (> 50 m)"), which is no single
-    number, so the store keeps "about 3 m": the flag and its question must not contradict the planner's answer."""
+def close_neighbour() -> FactStore:
     s = store()
-    photo(s, "hp_outdoor.distance_to_neighbour_m", 3, "garden.jpg", kind="estimated")
-    items = asking("hp_outdoor.distance_to_neighbour_m")
-    assert items and "rule-outdoor_unit_close_to_neighbour" in flags_of(s)
-    flags, followups = run_after_edit(s, items)
+    photo(s, NEIGHBOUR, 3, "garden.jpg", kind="estimated")
+    assert "rule-outdoor_unit_close_to_neighbour" in flags_of(s)
+    return s
+
+
+def test_a_far_band_the_store_cannot_hold_settles_the_neighbour_warning_and_its_question():
+    """Live c-001: the planner answers "Detached (> 50 m)", a band and no number, so the store keeps "about 3 m": the
+    warning and its question must not contradict the planner's answer."""
+    s = close_neighbour()
+    flags, followups = after_edit(s, [answer(i, band=">50") for i in asking(NEIGHBOUR)])
     assert "rule-outdoor_unit_close_to_neighbour" not in flags
     assert not any("neighbour" in q["question"] for q in followups)
-    # every item that asks must be answered: one left open keeps the warning
-    other = next(iter(ITEM_MAP.links))
-    flags, _ = R.run(s, ITEM_MAP, planner_items={other})
-    assert {f["id"] for f in flags} >= {"rule-outdoor_unit_close_to_neighbour"}
+
+
+@pytest.mark.parametrize("band", ["<5", "5-10"])
+def test_a_close_band_confirms_the_neighbour_warning(band):
+    """Review of #95: the planner confirming the unit is close must not silence "noise limits may apply"."""
+    flags, _ = after_edit(close_neighbour(), [answer(i, band=band) for i in asking(NEIGHBOUR)])
+    assert "rule-outdoor_unit_close_to_neighbour" in flags
+
+
+def test_a_not_applicable_answer_settles_nothing():
+    s = close_neighbour()
+    talk(s, "property.listed_building", True, 2, "The house is a listed building")
+    items = asking(NEIGHBOUR, "property.listed_building")
+    flags, _ = after_edit(s, [answer(i, status="not_applicable") for i in items])
+    assert {"rule-outdoor_unit_close_to_neighbour", "rule-listed_building"} <= set(flags)
+
+
+def test_the_listed_building_flag_only_follows_the_store():
+    s = store()
+    talk(s, "property.listed_building", True, 2, "The house is a listed building")
+    flags, _ = after_edit(s, [answer(i, band="false") for i in asking("property.listed_building")
+                              if ITEM_MAP.get(i).value_map and "false" in ITEM_MAP.get(i).value_map])
+    assert "rule-listed_building" in flags  # an answer that did not reach the store settles no safety flag
 
 
 def test_a_planner_value_that_reached_the_store_keeps_the_rule_on_that_value():
     s = store()
-    photo(s, "hp_outdoor.distance_to_neighbour_m", 15, "garden.jpg", kind="estimated")
-    assert s.record_user_correction("hp_outdoor.distance_to_neighbour_m", 4, author="Planner").ok
-    flags, _ = run_after_edit(s, asking("hp_outdoor.distance_to_neighbour_m"))
+    photo(s, NEIGHBOUR, 15, "garden.jpg", kind="estimated")
+    assert s.record_user_correction(NEIGHBOUR, 4, author="Planner").ok
+    flags, _ = after_edit(s, [answer(i, band=">50") for i in asking(NEIGHBOUR)])
     assert "about 4 m" in flags["rule-outdoor_unit_close_to_neighbour"]["text"]
 
 
-def test_a_two_topic_passage_answer_settles_the_not_measured_reminder():
+def test_a_passage_answer_settles_only_the_not_measured_reminder():
     s = store()
-    assert "rule-access_too_narrow" in flags_of(s)
-    flags, _ = run_after_edit(s, asking("hp_indoor.passage_width_cm", "hp_indoor.passage_height_cm"))
+    assert flags_of(s)["rule-access_too_narrow"]["category"] == "missing"
+    flags, _ = after_edit(s, [answer(i, text="75 cm wide, 190 cm high") for i in asking(*PASSAGE)])
     assert "rule-access_too_narrow" not in flags
+    photo(s, "hp_indoor.passage_width_cm", 60, "boiler.jpg", kind="measured")
+    flags, _ = after_edit(s, [answer(i, text="60 cm wide, 200 cm high") for i in asking(*PASSAGE)])
+    assert flags["rule-access_too_narrow"]["level"] == "medium"  # too narrow stays: free text is not parsed
 
 
 def test_a_conflict_on_an_item_the_planner_answered_is_settled():
@@ -351,12 +387,14 @@ def test_a_conflict_on_an_item_the_planner_answered_is_settled():
     s = store()
     photo(s, "roof.tile_type", "beaver_tail", "roof1.jpg")
     photo(s, "roof.tile_type", "frankfurt_pan", "roof2.jpg")
-    flags, _ = run_after_edit(s, asking("roof.tile_type"))
+    flags, _ = after_edit(s, [answer(i, band="other") for i in asking("roof.tile_type")])
     assert not [f for f in flags.values() if f["category"] == "conflict"]
+    flags, _ = after_edit(s, [])
+    assert [f for f in flags.values() if f["category"] == "conflict"]
 
 
 def test_a_safety_flag_no_item_asks_about_is_never_settled_by_an_edit():
     s = store()
     talk(s, "roof.asbestos_suspect", True, 4, "The roof is asbestos sheets.")
-    flags, _ = run_after_edit(s, set(ITEM_MAP.links))  # the planner answered every item
+    flags, _ = after_edit(s, [answer(i) for i in ITEM_MAP.links])  # the planner answered every item
     assert "rule-asbestos" in flags
