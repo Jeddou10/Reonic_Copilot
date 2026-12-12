@@ -2,6 +2,17 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Eval runner: how answers are counted (A6)
+
+- **Not answered is its own column, never right and never wrong.** An item listed in `expected.json` that the pipeline does not output at all is "not answered" (today: every Radio, Checkbox, Freetext and Signature item, because C2/C4 are not built). Status accuracy is shown twice: of answered items and of all scored items, where a missing answer counts as not right. Rejected: counting a missing answer as wrong (hides that the photo stages are good and the transcript stages are missing), or as right for `needs_human` keys like signatures (a missing output is not a decision).
+- **Invention:** an item expected `missing`/`needs_human`/`not_applicable` that comes back `filled`, or a `mustNotFill` item that comes back `filled` **or with any value** (a chosen part, non-empty text, a placed photo), whatever its status. Rate = invented / items at risk (union of both sets). An empty Image value (`{"slots": {"p": []}}`) is not a value. Rejected: counting only `status == filled` for mustNotFill (a `needs_human` signature with a value would slip through).
+- **Slot precision/recall only over the parts listed in an item's expected `slots`.** Answer keys deliberately leave out parts they are unsure of (e.g. the unreadable nameplate part), so photos in unlisted parts are not scored.
+- **Flags:** all keywords in the flag's `text` (case-insensitive) and, when the key names `itemIds`, the flag must name at least one of them. Keyword-only hits on other items are listed, not counted. Flag precision is not computed: keys list only flags that must appear.
+- **Evidence validity is checked by the runner's own small normalizer** (case, whitespace, curly quotes, dashes), not by the pipeline's `quote_in`, so the eval does not reuse the code it checks. Every evidence entry of every output item and flag counts, not only scored items.
+- **Development and held-out visits (`visit.json.heldOut`) are always separate columns**; "All" is shown next to them. An improvement counts only if held-out does not get worse (run-eval skill).
+- **Zero new spend, always:** the runner builds the pipeline's LLM with the machine budget at what is already spent and counts the calls the budget guard refuses; no `--max-usd` option. Refusals are reported, not treated as runner failures. To fill the cache, run the pipeline CLI with `--max-usd` (ask first).
+- Owner: workstream A (A6).
+
 ## 2026-12-12 — Several measurement points of one passage: the lowest wins (C3)
 
 - **Decided (supervisor's design, map point `fs.minpoint`):** in transcript 3 the consultant measures the delivery path of the indoor unit: "One eighty-five. To the underside of the beam." (seg 63), then "one ninety-eight high" for the door (seg 68), then "So the lowest point is the beam on the stairs." (seg 70). The correction chain took the later 198 as a correction of 185, so 198 won. `contracts/topics.json` now has `"aggregate": "min"` on `hp_indoor.passage_height_cm` and `hp_indoor.passage_width_cm` only (`topics.py` refuses other values and non-number or multi-valued topics at load).
