@@ -546,3 +546,23 @@ after it.
 - Repo: `fusion/items.py`, `fusion/mapping.py`, `grounding/verifier.py`, `checklist/engine.py`, `photos/slots.py`,
   `flags/rules.py`, `pipeline.py`, `refine/__init__.py`, `llm/client.py`, `transcript/analyst.py`, PR #59, PR #61,
   `eval/README.md`, `data/testcases/*/expected.json`, `data/raw/transcripts/transcript-1.json` #23–25, #228–229.
+
+## Decisions after peer review (supervisor, 2026-12-12)
+
+The supervisor fixed these after the peer reviews of this plan and of the Cross-Check plan (`docs/research/cross-check.md`, PR #69). They override the sections above where the two differ.
+
+- **D1. C4 reads only the Fact Store.** It uses `draft_for_item` plus one shared helper, `sides_for(store, claim)` in `fusion/items.py`. The helper groups a claim's facts (`factIds` and `opposing`) into sides by source and value, which also gives ties their alternatives. Cross-Check's report is not an input to C4; Cross-Check may import `sides_for`.
+- **D2. Conflicts.**
+  - Top-level `evidence` holds the winner's facts plus every alternative's facts.
+  - `note` is `claim.explanation`.
+  - A tie has value null and at least 2 alternatives.
+- **D3. Freetext is written by a code template; no model call words it.**
+  - Enum keys are rendered as words.
+  - Digits and ids are copied exactly.
+  - Unsure parts are marked "not confirmed" and their hedge is cited.
+- **D4. Slot re-check.**
+  - A required `missing` slot becomes a suggested `not_applicable` only when its presence claim is resolved False and undisputed.
+  - When no non-photo fact supports False, C4 also adds a low follow-up: "Confirm there is no <system> (not seen on N photos)".
+  - Two fields cover the same three systems: `presenceTopic` in `contracts/photo_categories.json` and Cross-Check's `absenceIsLocal` in `contracts/topics.json`. The docs cross-reference them.
+- **D5. The hint proposer (step 3) is cut for now.** The C4 PRs make no paid calls.
+- **PR order:** Y1 `feat/C4-item-answerer` (steps 1 and 4), then Y2 `feat/C4-slot-recheck` (step 2).
