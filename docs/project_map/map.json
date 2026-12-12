@@ -2991,8 +2991,22 @@
             {
               "id": "tc.perturbed",
               "title": "3 perturbed visits (changed corrections, numbers, removed sections)",
-              "status": "todo",
-              "task": "D4"
+              "status": "done",
+              "task": "D4",
+              "detail": "p-001 (transcript 1 without the tile correction: conflict), p-002 (transcript 3 distance 3.60 -> 6.20 m, held out), p-003 (transcript 2 without the meter walk-through, 23 must-not-fill items, held out). Transcript copied into the test folder, one change each, recorded in visit.json.",
+              "files": [
+                "data/testcases/p-001-becker-tile-uncorrected/",
+                "data/testcases/p-002-hoffmann-distance-6m20/",
+                "data/testcases/p-003-fischer-no-meter-walkthrough/"
+              ],
+              "detect": {
+                "file": [
+                  "data/testcases/p-001-becker-tile-uncorrected/transcript.json",
+                  "data/testcases/p-002-hoffmann-distance-6m20/transcript.json",
+                  "data/testcases/p-003-fischer-no-meter-walkthrough/transcript.json"
+                ]
+              },
+              "updated": "2026-12-12"
             },
             {
               "id": "tc.synthetic",

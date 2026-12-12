@@ -1,0 +1,24 @@
+{
+  "visitId": "p-002-hoffmann-distance-6m20",
+  "kind": "perturbed",
+  "heldOut": true,
+  "description": "Transcript 3 with the measured distance to the neighbour's window changed from 3.60 m to 6.20 m: the answer moves from '< 5 m' to '5-10 m' and the under-5-m noise flag must not appear. Checks that the value comes from the transcript, not from the original. HELD OUT.",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/testcases/p-002-hoffmann-distance-6m20/transcript.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_7y7qae7y7qae7y7q.jpeg",
+    "data/raw/images/Gemini_Generated_Image_n1y805n1y805n1y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg",
+    "data/raw/images/Gemini_Generated_Image_b30evsb30evsb30e.jpeg",
+    "data/raw/images/Gemini_Generated_Image_vytndzvytndzvytn.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg",
+    "data/raw/images/Gemini_Generated_Image_djus69djus69djus.jpeg",
+    "data/raw/images/Gemini_Generated_Image_qodve7qodve7qodv.jpeg",
+    "data/raw/images/Gemini_Generated_Image_299wuk299wuk299w.jpeg",
+    "data/raw/images/Gemini_Generated_Image_a7y88la7y88la7y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_jqbxgmjqbxgmjqbx.jpeg",
+    "data/raw/images/Gemini_Generated_Image_fyapcnfyapcnfyap.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "From transcript-3.json: segment #169 'Three sixty. To the neighbour's kitchen window.' -> 'Six twenty. To the neighbour's kitchen window.'; #170 'Oh. Less than I thought.' -> 'Oh. About what I thought.' (so the reply still fits). Photos: the same as c-001."
+}

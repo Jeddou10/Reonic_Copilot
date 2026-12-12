@@ -2,6 +2,17 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Perturbed test visits p-001..p-003; held-out set complete (D4)
+
+- **One change per visit, recorded in `visit.json.changes`**, transcript copied to the test folder, photos reused from the composed visit of the same house, answer key = that visit's key with only the perturbation applied:
+  - `p-001-becker-tile-uncorrected`: transcript 1 without the consultant's tile correction (#212-213). Only the homeowner's hedged "beaver tails, I think" remains against the Frankfurt pan close-up, so the tile item is **`conflict` with Frankfurt pan preselected** (FACT_STORE.md: a photo vs talk disagreement is shown, not resolved silently).
+  - `p-002-hoffmann-distance-6m20` (held out): transcript 3 with the measured distance "Three sixty" changed to "Six twenty" (#169, and #170 reworded to still fit). The distance moves from < 5 m to 5-10 m and the under-5-m noise flag is no longer expected.
+  - `p-003-fischer-no-meter-walkthrough` (held out): transcript 2 without the meter-cabinet walk-through (#105-139) and without the cabinet and connection-box photos announced there. Meter numbers, location, merging, §14a, meter change, the heat pump meter and the cabinet replacement must stay empty (`mustNotFill`, 23 items); the cabinet photo item is `missing`.
+- **The perturbed transcript is committed in the test folder** (as `data/testcases/README.md` and the build-test-case skill specify; about 40-60 KB each, fictional organizer text, private repo). `data/raw/` itself stays uncommitted.
+- **Held-out set: c-003, p-002, p-003** (3 visits, the build-test-case minimum). No prompt is tuned on them.
+- Rejected: changing several facts per visit (a failure would not point to one cause); new photos for the perturbations (the catalog has none that match; photos stay as in the composed visits).
+- Owner: workstream D (asked by the user, 2026-12-12).
+
 ## 2026-12-12 — Composed test visits c-002 (Becker) and c-003 (Fischer, held out) (D4)
 
 - **`c-002-becker-hp-pv`** (transcript 1 + 11 photos) and **`c-003-fischer-pv-battery-hp`** (transcript 2 + 11 photos), photos chosen by catalog labels to fit each house. Traps from the transcripts: tile correction (beaver tail -> Frankfurt pan), the forgotten attic meter, the timeline correction, the wife's date of birth (c-002); two tile types, the forgotten balcony PV kit, the testimonial video voice, measured vs guessed neighbour distance, no date of birth (c-003).
