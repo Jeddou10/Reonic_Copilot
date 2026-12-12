@@ -38,8 +38,14 @@ LOCAL_NOT_NUMBER = (r"\b(?:nicht|pas(?:\s+de)?|و?ليس|و?ليست|لا)\s+" +
 _SUPPORTED_CUES = re.compile(LOCAL_NOT_NUMBER + "|" + LOCAL_CORRECTION)
 _LOCAL_NEGATION = re.compile(LOCAL_NOT_NUMBER)
 _LOCAL_CORRECTION_CUE = re.compile(LOCAL_CORRECTION)
-_UNSUPPORTED_CUES = re.compile(r"\b(?:nicht|nein|kein\w*|komma|pas|non|virgule|coma|لا|و?ليس|و?ليست|بل)\b")
+# A cue word joined by a hyphen is part of a compound ("non-return valve"), not a negation or correction.
+_UNSUPPORTED_CUES = re.compile(r"\b(?:nicht|nein|kein\w*|komma|pas|non|virgule|coma|لا|و?ليس|و?ليست|بل)\b(?!-)")
 _AMBIGUOUS_SEPARATOR = re.compile(r"(?<![\d.,])0*[1-9]\d*[.,]\d{3}(?![\d.,])")
+# Signs that a text uses a comma-decimal language (German, French, Spanish, Arabic): letters outside English or
+# frequent function words. Without one, "4,500" is the English thousands form and no locale review is needed.
+_COMMA_DECIMAL_CUE = re.compile(
+    r"[äöüßàâçéèêëîïôûùñ\u0600-\u06ff]|\b(?:und|ist|sind|wir|ich|nicht|nein|etwa|ungefähr|ungefaehr|komma|"
+    r"les|environ|virgule|los|unos|coma|metros)\b", re.IGNORECASE)
 
 
 def measurement_text(text: str) -> str:
@@ -60,3 +66,22 @@ def needs_quantity_review(text: str, *, check_separator: bool = True) -> bool:
     remainder = _SUPPORTED_CUES.sub(" ", t)
     return bool((check_separator and _AMBIGUOUS_SEPARATOR.search(t)) or _UNBOUND_UNIT.search(remainder)
                 or _UNSUPPORTED_CUES.search(remainder) or _UNRESOLVED_GROUP.search(t))
+
+
+def comma_decimal_locale(text: str) -> bool:
+    """True when the text reads as a comma-decimal language, so "4,500" may mean 4.5."""
+    return bool(_COMMA_DECIMAL_CUE.search(unicodedata.normalize("NFKC", text)))
+
+
+def english_separator_misread(text: str, value: object) -> bool:
+    """In English text "4,500" is 4500 and "4.500" is 4.5. True when `value` only fits the other reading of a
+    number in `text`, so a model that read an English quantity the German way is refused instead of recorded."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    for m in _AMBIGUOUS_SEPARATOR.finditer(measurement_text(text)):
+        num = m.group()
+        english = float(num.replace(",", ""))
+        other = float(num.replace(",", ".")) if "," in num else float(num.replace(".", ""))
+        if abs(value - other) <= 1e-9 and abs(value - english) > 1e-9:
+            return True
+    return False

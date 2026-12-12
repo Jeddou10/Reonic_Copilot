@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     copilot_vision_price_out_per_m: float = 0.0
     copilot_text_price_in_per_m: float = 0.0
     copilot_text_price_out_per_m: float = 0.0
+    copilot_text_max_output_tokens: int = 16000
+    """Output cap for structured text calls. Reasoning tokens count against it; a cut-off answer is paid but not
+    cached, so a cap that is too low makes every rerun pay again."""
     copilot_budget_usd: float = Field(default=60.0, ge=0, allow_inf_nan=False)
     # The cost log lives on each laptop, so the guard only sees local spend: give each machine a share.
     copilot_machine_budget_usd: float = Field(default=15.0, ge=0, allow_inf_nan=False)

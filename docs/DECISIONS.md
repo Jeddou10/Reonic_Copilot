@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Transcript quantities: separator check by language, larger text output cap (C2, review of #61)
+
+- **The thousands/decimal separator is checked only in turns that read as a comma-decimal language** (`comma_decimal_locale`: umlauts or accents, Arabic script, or common German, French or Spanish words). In English, "4,500 kWh" is 4500 and is recorded. A value that only fits the other reading (4.5) is refused (`english_separator_misread`). Rejected: refusing every comma-grouped number (it lost English consumption values), and trusting the model's reading (it can read "4,500" as 4.5).
+- **The shared round-trip gate stays on for every quote**; only the false positive is removed: a cue word joined by a hyphen ("non-return") is not a negation. Rejected: limiting the gate to non-English quotes, because "48 213" with a plain space is ambiguous in any language.
+- **Text calls get `COPILOT_TEXT_MAX_OUTPUT_TOKENS`, default 16000** (was a fixed 4000). Reasoning tokens count against the cap, and a cut-off answer is paid but not cached, so every rerun paid again. A cut-off now names the setting and is logged as `incomplete` in the cost log. Changing the cap changes the cache key; no paid C2 results were cached yet.
+- Owner: workstream C (C2).
+
 ## 2026-12-12 — Flag rules read claims, are scope-aware, and never state an unsure value as fact (C5)
 
 - **Decided:** `copilot.flags.rules` (stage 9, before grounding) raises planner flags from Fact Store claims, one rule per flag id in `contracts/topics.json`, plus a generic conflict flag for any disputed topic no rule covers. A rule fires only when this checklist asks about the topic (an item links it) or, for the main fuse, a heat pump or wallbox is in scope; a declined product raises nothing; safety rules (asbestos, listed building) always fire. Unsure or estimated values are worded "not confirmed" / "about". Evidence comes from the facts behind the claim (both sides of a dispute) and is checked by the grounding verifier; the flag is also linked to the photo items that hold its evidence photos. Thresholds: passage under 70 cm wide or 180 cm high (tower units are ~60 cm wide, 1.7-2.0 m tall; Clivet and Ecoforest data sheets; a guess to confirm with Reonic), neighbour under 10 m (DOMAIN buckets). A not-measured passage is a low reminder. Open questions for the consultant or homeowner become follow-ups.

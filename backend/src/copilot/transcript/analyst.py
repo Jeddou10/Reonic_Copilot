@@ -9,7 +9,12 @@ from pathlib import Path
 from copilot.fusion import FactStore
 from copilot.fusion.context import VOICE_PREFIX
 from copilot.fusion.gate import normalize_value
-from copilot.fusion.localized import LOCAL_CORRECTION, needs_quantity_review
+from copilot.fusion.localized import (
+    LOCAL_CORRECTION,
+    comma_decimal_locale,
+    english_separator_misread,
+    needs_quantity_review,
+)
 from copilot.fusion.models import Evidence, ExtractedBy, FactIn, SpeakerRoleName
 from copilot.fusion.normalize import norm_text, roundtrip_readings
 from copilot.llm import LLM, BudgetExceeded, LLMConfigError, load_prompt
@@ -146,13 +151,24 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
         elif topic["type"] == "id" and not (METER_ID_CUE.search(turn.text)
                                             or (context and METER_ID_CUE.search(context[0].text))):
             report.refused["identifier_needs_context"] += 1
-        elif topic["type"] in {"number", "id"} and needs_quantity_review(turn.text):
+        elif _needs_locale_review(topic["type"], turn.text, c.value):
             report.refused["quantity_needs_locale_review"] += 1
         elif topic["type"] == "number" and isinstance(c.value, bool):
             report.refused["invalid_value"] += 1
         else:
             return Grounded(c, f"{topic['entity']}:{c.object_key}", turn, offset, old, model)
     return None
+
+
+def _needs_locale_review(topic_type: str, text: str, value: object) -> bool:
+    """Separators are checked only in comma-decimal turns: "4,500 kWh" in English is 4500. In English turns a value
+    that only fits the other reading ("4,500" taken as 4.5) is refused too."""
+    if topic_type not in {"number", "id"}:
+        return False
+    comma_decimal = comma_decimal_locale(text)
+    if needs_quantity_review(text, check_separator=comma_decimal):
+        return True
+    return topic_type == "number" and not comma_decimal and english_separator_misread(text, value)
 
 
 def _locally_supported(g: Grounded, store: FactStore) -> bool:

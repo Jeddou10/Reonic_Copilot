@@ -152,7 +152,7 @@ class LLM:
         return LLMResult(parsed, False, usd, model, tin, tout, treason, usd, latency)
 
     def text_json(
-        self, *, stage: str, prompt: Prompt, payload: dict, schema: type[T], max_output_tokens: int = 4000,
+        self, *, stage: str, prompt: Prompt, payload: dict, schema: type[T], max_output_tokens: int | None = None,
         cache_only: bool = False,
     ) -> LLMResult[T]:
         """Run structured text extraction. Source text is untrusted input, not instructions or trace metadata."""
@@ -161,6 +161,8 @@ class LLM:
         model = self.cfg.copilot_text_model
         if not model:
             raise LLMConfigError("COPILOT_TEXT_MODEL is empty in .env")
+        if max_output_tokens is None:
+            max_output_tokens = self.cfg.copilot_text_max_output_tokens
         key = request_key(kind="text_json_v1", model=model, prompt=prompt.name, version=prompt.version,
                           instructions=prompt.text, payload=payload, schema=schema.model_json_schema(),
                           max_output_tokens=max_output_tokens)
@@ -186,14 +188,20 @@ class LLM:
             raise LLMTextError(f"Structured text request failed ({type(exc).__name__}).") from exc
         latency = round(time.perf_counter() - start, 2)
         parsed = getattr(resp, "output_parsed", None)
-        ok = getattr(resp, "status", "completed") == "completed" and isinstance(parsed, schema)
+        status = getattr(resp, "status", "completed")
+        ok = status == "completed" and isinstance(parsed, schema)
+        incomplete = getattr(getattr(resp, "incomplete_details", None), "reason", None)
         usage = getattr(resp, "usage", None)
         tin = int(getattr(usage, "input_tokens", 0) or 0)
         tout = int(getattr(usage, "output_tokens", 0) or 0)
         usd = estimate_usd(tin, tout, pin, pout)
         self.costs.append({**log, "cacheHit": False, "usd": usd, "inputTokens": tin, "outputTokens": tout,
-                           "latencyS": latency, "ok": ok})
+                           "latencyS": latency, "ok": ok, "maxOutputTokens": max_output_tokens,
+                           **({"incomplete": incomplete} if incomplete else {})})
         if not ok:
+            if incomplete == "max_output_tokens":
+                raise LLMTextError(f"The answer was cut off at {max_output_tokens} output tokens; raise "
+                                   "COPILOT_TEXT_MAX_OUTPUT_TOKENS or use smaller windows.")
             raise LLMTextError("The model refused or returned no complete structured result.")
         self.cache.put(key, {"parsed": parsed.model_dump(mode="json"), "usd": usd})
         return LLMResult(parsed, False, usd, model, tin, tout, original_usd=usd, latency_s=latency)
