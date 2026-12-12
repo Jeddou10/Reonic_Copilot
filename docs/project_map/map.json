@@ -3375,6 +3375,7 @@
             "D1",
             "D2",
             "D3",
+            "D7",
             "D8"
           ],
           "description": "VisitLens: plain ES-module pages (visits board, visit page) served by a small Node server; reads organizer data from data/raw/.",
@@ -3504,6 +3505,30 @@
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/78"
             },
             {
+              "id": "ui.submissions",
+              "title": "Shared site submission feed",
+              "status": "done",
+              "task": "D7",
+              "detail": "Website note, photo and voice uploads use the existing visit dialog. A browser session owns the chronological feed and original media. Failed processing keeps the submitted original.",
+              "files": ["frontend/site-inputs.js", "backend/src/copilot/api/input_routes.py", "backend/src/copilot/api/submissions.py", "contracts/site_submission.schema.json"],
+              "tests": ["backend/tests/test_shared_submissions.py", "frontend/test-site-input-proxy.mjs"],
+              "detect": {"grep": "def list_submissions", "path": "backend/src/copilot/api/input_routes.py"},
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/92"
+            },
+            {
+              "id": "ui.whatsapp",
+              "title": "WhatsApp Cloud API intake and replies",
+              "status": "partial",
+              "task": "D7",
+              "detail": "Signed callbacks, expiring links, durable deduplication, media retrieval, transcription and replies are exercised with mocked providers. Live check on 12 Dec with the Meta test number: the webhook handshake passed through ngrok and a text and a photo reached Site submissions (the app had to be subscribed to the WhatsApp Business Account through /subscribed_apps). Still open: a checked live voice-note transcription and reply.",
+              "files": ["backend/src/copilot/api/whatsapp.py", "frontend/site-inputs.js", "frontend/server.mjs"],
+              "tests": ["backend/tests/test_whatsapp_webhook.py", "backend/tests/test_shared_submissions.py", "frontend/test-site-input-proxy.mjs"],
+              "detect": {"grep": "def whatsapp_router", "path": "backend/src/copilot/api/whatsapp.py"},
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/92"
+            },
+            {
               "id": "ui.checklist",
               "title": "Checklist view: component cards and detail panel with item states",
               "status": "partial",
@@ -3596,7 +3621,7 @@
               "title": "Flags panel linked to evidence",
               "status": "done",
               "task": "D2",
-              "detail": "Visit page section 'Flags and follow-ups' (nav link 'Flags') for API visits: every filled.flags[] by level high -> low with category, text and suggested action, links to its checklist rows (open the detail panel), photo thumbnails (evidence dialog) and quotes (transcript); flags without itemIds are shown too. followUps[] grouped by audience. Redrawn after every edit or added photo. c-001: 6 flags, 3 follow-ups. 12 Dec redesign (D3 flags panel), then progressive disclosure (D3 flags compact): level filter chips (All/High/Medium/Low, aria-pressed); one single-column list per level of compact accordion rows (level stripe, category icon, one-line headline before the first colon, photo/quote/voice-note counts as icons, level chip, chevron; button with aria-expanded/aria-controls); a click or Enter opens in place the detail line, conflict sides as pills, next step, deduplicated item chips and up to 3 photos + 1 quote (rest behind +N); several rows can be open and stay open across re-renders. Required photo missing flags of one level grouped into one Missing photos row, raw topic keys stripped from the shown text only, low flags collapsed behind Show N low flags; follow-up questions in a sticky side panel (collapsible) by audience: asked checkbox + question clamped to 2 lines, click opens the full text and item chips, first 6 shown then Show all N, Copy questions per group (open questions only). Pure helpers in run-adapter.js (splitFlagText, conflictSides, stripRawKeys, dedupeItems, groupMissingPhotos, levelCounts, evidenceCounts, previewFollowUps).",
+              "detail": "Visit page section 'Flags and follow-ups' (nav link 'Flags') for API visits: every filled.flags[] by level high -> low with category, text and suggested action, links to its checklist rows (open the detail panel), photo thumbnails (evidence dialog) and quotes (transcript); flags without itemIds are shown too. followUps[] grouped by audience. Redrawn after every edit or added photo. c-001: 6 flags, 3 follow-ups. 12 Dec redesign (D3 flags panel), then progressive disclosure (D3 flags compact): level filter chips (All/High/Medium/Low, aria-pressed); one single-column list per level of compact accordion rows (level stripe, category icon, one-line headline before the first colon, photo/quote/voice-note counts as icons, level chip, chevron; button with aria-expanded/aria-controls); a click or Enter opens in place the detail line, conflict sides as pills, next step, deduplicated item chips and up to 3 photos + 1 quote (rest behind +N); several rows can be open and stay open across re-renders. Required photo missing flags of one level grouped into one Missing photos row, raw topic keys stripped from the shown text only, low flags collapsed behind Show N low flags; follow-up questions in a sticky side panel (collapsible) by audience: asked checkbox + question clamped to 2 lines, click opens the full text and item chips, first 6 shown then Show all N, Copy questions per group (open questions only). Pure helpers in run-adapter.js (splitFlagText, conflictSides, stripRawKeys, dedupeItems, groupMissingPhotos, levelCounts, evidenceCounts, previewFollowUps). Flag details, next steps and questions get the summary-first cleanup of text-summary.js (internal tags, model names, raw keys); the same module gives the whole visit page one short line plus More/Less (summary-disclosure.js).",
               "files": ["frontend/app.js", "frontend/run-adapter.js", "frontend/index.html", "frontend/styles.css"],
               "detect": {"grep": "function renderFlags", "path": "frontend/app.js"},
               "tests": ["frontend/test-api-client.mjs"],

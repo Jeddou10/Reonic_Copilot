@@ -10,7 +10,7 @@ the organizer data. See `docs/DECISIONS.md` (2026-12-12) for why this is not Vit
 ```bash
 python scripts/setup_data.py --src <folder with the organizer zips>   # once, from the repo root: fills data/raw/
 cd frontend
-npm test        # 4 + 5 + 11 + 11 + 22 checks, no network
+npm test        # 4 + 5 + 11 + 11 + 22 checks and a loopback proxy test, no network
 npm start       # http://localhost:3000  (another port: VISITLENS_PORT=3100 node server.mjs)
 ```
 
@@ -22,13 +22,13 @@ for updates).
 
 | File | What it does |
 |---|---|
-| `server.mjs` | Static server; maps `/data/*` and `/photos/<file name>` to `data/raw/` (any image name, no folders); `POST /api/updates` + SSE `/api/stream` for live updates; forwards `/api/health` and `/api/visits*` to the copilot API (`VISITLENS_API`, default `http://127.0.0.1:8000`), 502 with one sentence when it is down |
+| `server.mjs` | Static server; maps `/data/*` and `/photos/<file name>` to `data/raw/` (any image name, no folders); `POST /api/updates` + SSE `/api/stream` for live updates; forwards `/api/health` and `/api/visits*` to the copilot API (`VISITLENS_API`, default `http://127.0.0.1:8000`), 502 with one sentence when it is down; loopback proxy for private site submissions (`/api/input/*`) and an optional webhook-only listener (`VISITLENS_WEBHOOK_PORT`) |
 | `api-client.js` | The copilot API as the page uses it (no DOM): create from a test case, run, wait for the result (polls through queued/running, also past a previous result while a re-run is queued), PATCH an item, POST photos (original files), POST inputs (photos, transcript, voice notes added later), the photo check (`/photos/check`, badge state, camera toast, send label); edit bodies (part texts → option ids, author Installer) and one readable sentence per error |
-| `board.html`, `board.css`, `board.js` | Visits board: stage columns, KPIs, search, "New visit" dialog (with the API: only name and address required; optional original photos, transcript JSON, checklist JSON and voice note to `POST /api/visits`, run only when files were given, then the visit page; lists the API's uploaded visits; without it: the simulated card) |
+| `board.html`, `board.css`, `board.js` | Visits board: stage columns, KPIs, search, "New visit" dialog (with the API: only name and address required; optional original photos, transcript JSON, checklist JSON and voice note to `POST /api/visits`, run only when files were given, then the visit page; lists the API's uploaded visits; without it: the simulated card). A "⋯" menu per card (popover, bottom sheet on phones): open, mark ready for planner despite open issues (confirmed, kept as `readyAt`, the card says "marked ready · N open"), send to planner, move back, delete (API visits: `DELETE /api/visits/{id}`, permanent; samples: hidden in this tab with Undo) |
 | `board-data.js` | Computes stage, counts and KPIs from each visit's checklist state |
 | `visits.js` | The three demo visits (Becker, Fischer, Hoffmann) and their list details |
 | `visit-data.js` | Hand-recorded answers for Becker, labelled "Recorded sample" on the board and the page (not copilot output) |
-| `visit-store.js` | Visit state shared by board and visit page (sessionStorage for now), including files added on a visit page |
+| `visit-store.js` | Visit state shared by board and visit page (sessionStorage for now), including files added on a visit page, the "marked ready" override (`readyAt`), `sentAt`, and deleted or removed visits (the visit page then says "This visit was deleted") |
 | `index.html`, `styles.css`, `app.js` | Visit page: progress bar, wishes card, component cards, detail panel, inline edits; on API visits the "Add to this visit" group (camera, photos, voice note, transcript dialog with the photo check) and the empty state of a visit with nothing yet |
 | `checklist-model.js` | Reads the checklist JSON into items, options and conditions |
 | `checklist-layout.js` | Groups the example checklist's items into components for display |
@@ -40,9 +40,11 @@ for updates).
 | `run-adapter.js` | FilledChecklist (pipeline output) → live updates: statuses, values, quotes, photos, conflict options, flags and follow-ups in item notes, installer edits marked; signatures never sent. `fieldsFromRun` + `changedKeys` swap an API result in without a reset; `flagsView` for the flags panel |
 | `fake-extract.js` | **Test stand-in.** "Add site files" makes a FilledChecklist from photos and text notes using option words, title keywords and photo filenames. Voice notes show a receipt pending transcription. Simulated answers keep their label in the PDF, and conflicting notes leave installer and photo-backed answers in place. Uses `run-adapter.js` in merge mode |
 | `upload-files.js` | Photo downscaling for the thumbnails; names and formats for photos and voice notes captured in the browser |
+| `text-summary.js`, `summary-disclosure.js` | Summary-first text, display only: cleans a note (internal tags, model names, raw keys, repeated item names, duplicates) into one short line plus details (pure, `test-text-summary.mjs`), and the shared "More" / "Less" block that shows them |
+| `site-inputs.js` | Sends original files and typed notes to the shared input API, lists website and WhatsApp submissions, and opens the WhatsApp link |
 | `load-run.mjs` | `npm run load-run -- <run folder>`: posts a pipeline run to the running server, prints which visit page to open |
 | `fixtures/filled_checklist.sample.json` | Hand-written FilledChecklist (valid against the schema, verbatim quotes) for the adapter test; not pipeline output |
-| `test-simulation.mjs`, `test-visits.mjs`, `test-run-adapter.mjs`, `test-fake-extract.mjs`, `test-api-client.mjs` | `npm test` |
+| `test-simulation.mjs`, `test-visits.mjs`, `test-run-adapter.mjs`, `test-fake-extract.mjs`, `test-api-client.mjs`, `test-site-input-proxy.mjs` | `npm test` |
 | `UPDATES.md` | Format of the live updates |
 
 ## Backend connection
@@ -85,6 +87,14 @@ warning under the form. The board lists uploaded visits from `GET /api/visits`, 
 The House page's **Site Assistant** (D8) records or uploads a completed installer memo after a run, lists saved notes,
 and shows grounded changes and actionable questions. Mic capture requires localhost or HTTPS.
 With spending off (`spendAllowedUsd` 0) a voice note the copilot has not transcribed before is uploaded but reported as not analysed.
+
+Start FastAPI on loopback alongside the website to enable **Site submissions**. The Node server proxies the
+submission routes to `127.0.0.1:8000`. Set `VISITLENS_API_PORT` when FastAPI runs on a different port.
+**Add site files** sends original files to the API while the preview thumbnails stay in the browser. The
+standalone frontend still uses the simulated checklist preview when FastAPI is offline.
+
+Set `VISITLENS_WEBHOOK_PORT` to enable a separate loopback listener for the Meta callback. That listener only
+accepts `GET` and `POST` on `/api/whatsapp/webhook`. Expose the webhook listener through the HTTPS tunnel.
 
 Show a pipeline run on the page without the API:
 

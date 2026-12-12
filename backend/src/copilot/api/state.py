@@ -24,10 +24,12 @@ Single process only: start uvicorn without `--workers` (each worker would have i
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
 import os
+import shutil
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -38,6 +40,7 @@ from typing import Any
 
 from copilot.api import notes
 from copilot.api.schemas import rel, run_summary
+from copilot.config import REPO_ROOT
 from copilot.ingest import VisitInput, load_visit_json
 
 log = logging.getLogger("copilot.api")
@@ -587,6 +590,59 @@ class Visits:
             finally:
                 with self._lock:
                     state.active_note = None
+
+    # -------------------------------------------------------------------------------------------- delete
+
+    @staticmethod
+    def _inside(path: Path, root: Path) -> bool:
+        """True when `path` (resolved: links followed) is strictly inside `root`."""
+        path, root = path.resolve(), root.resolve()
+        return path != root and path.is_relative_to(root)
+
+    def _run_folders(self, state: VisitState) -> list[Path]:
+        """The visit's recorded run folders (the manifest's latest run and the latest refine output), only those that
+        sit directly in runs_dir/<visit id>/ (the folder run_visit and refine make): never another visit's runs."""
+        found: list[Path] = []
+        for value in {state.run_dir, (state.manifest.get("latestRun") or {}).get("runDir")}:
+            if not isinstance(value, str) or not value:
+                continue
+            path = Path(value) if Path(value).is_absolute() else REPO_ROOT / value
+            own = self.runs_dir / state.visit_id
+            if path.is_dir() and self._inside(path, own) and path.resolve().parent == own.resolve():
+                found.append(path)
+        return found
+
+    def delete(self, visit_id: str) -> bool:
+        """Remove a visit for good: from memory, its folder under `root` (manifest, inputs, added photos, voice notes,
+        edits.jsonl) and its recorded run folders under `runs_dir/<id>/`. False when unknown. Raises Busy while a run,
+        a rebuild, an edit or a voice note is queued or running for it.
+        The manifest goes first (under the registry lock): once it is gone the visit is gone, also for a restart; a
+        file Windows keeps open (a photo being served) may leave the rest of the folder behind, which is logged."""
+        with self._lock:
+            state = self._visits.get(visit_id)
+            folder = self.root / visit_id
+            if state is None or not self._inside(folder, self.root):
+                return False
+            if state.status in ACTIVE or state.active_note or not state.lock.acquire(blocking=False):
+                raise Busy(visit_id)
+            try:
+                if state.status in ACTIVE or state.active_note:  # queued between the check and the lock
+                    raise Busy(visit_id)
+                runs = self._run_folders(state)
+                (folder / "visit.json").unlink(missing_ok=True)
+                del self._visits[visit_id]
+                state.status, state.result, state.error = "deleted", None, "this visit was deleted"
+            finally:
+                state.lock.release()
+            for path in [folder, *runs]:
+                shutil.rmtree(path, ignore_errors=True)
+                if path.exists():
+                    log.warning("visit %s deleted, but %s could not be removed completely", visit_id, path)
+            own_runs = self.runs_dir / visit_id
+            with contextlib.suppress(OSError):  # only when empty; a run folder another process holds stays
+                if own_runs.is_dir() and self._inside(own_runs, self.runs_dir) and not any(own_runs.iterdir()):
+                    own_runs.rmdir()
+            return True
 
     def photo_paths(self, state: VisitState) -> dict[str, Path]:
         """Every photo of the visit by evidence name: the uploaded ones and the ones added later."""

@@ -72,6 +72,9 @@ Planner edits: `PATCH /api/visits/<id>/items/<itemId>` with `{"author": "Planner
 (or `{"text": ...}`, `{"slots": {"<partId>": ["photo.jpg"]}}`, `"status": "not_applicable"`); added photos:
 `POST /api/visits/<id>/photos` (multipart `photos`, optional `itemId` + `partId`). Both return the updated
 FilledChecklist; edits are kept in `out/visits/<id>/edits.jsonl` and replayed after every run and restart.
+`DELETE /api/visits/<id>` removes a visit for good (204): its folder `out/visits/<id>/` and its recorded run folders
+in `out/runs/<id>/` (the latest run and the latest refine; older run folders of that id stay on disk). 404 for an
+unknown id, 409 while a run, rebuild, edit or voice note of the visit is queued or running. The board's "⋯" menu uses it.
 
 ### Demo: the API and the VisitLens page together
 
@@ -90,6 +93,76 @@ and a voice note, sends them to `POST /api/visits` and opens the new visit, whic
 the page shows the recorded Becker sample and "Simulate visit", and "New visit" makes a simulated card. After a run the tab keeps showing the API visit
 (kept in sessionStorage); close the tab and open the page again for the recorded sample. A photo marked "not needed"
 on its own is kept on the page only and is gone after a reload.
+
+## Site submissions from the website and WhatsApp
+
+Start the backend from `backend/` and VisitLens in another PowerShell terminal from `frontend/`.
+
+```powershell
+# Backend
+uv sync
+uv run uvicorn copilot.api:app --host 127.0.0.1 --port 8000 --no-access-log
+
+# Frontend
+$env:VISITLENS_WEBHOOK_PORT = '8001'  # optional, only for the public WhatsApp callback
+npm start
+```
+
+Open `http://localhost:3000`, choose a visit, then select **Add site files**. Typed notes, UTF-8 .txt files, JPEG,
+PNG or WebP photos, and supported audio including Ogg/Opus appear in **Site submissions**. With the API running,
+the original upload is saved before analysis. The browser session owns its visit feeds, so use the same browser
+and address when checking WhatsApp submissions. With the API unavailable, the existing simulated upload preview
+is available for the recorded demo.
+
+### Enable OpenAI analysis
+
+Add your key to the repo-root `.env` as `OPENAI_API_KEY`. For an input-only model, set `OPENAI_MODEL` to a
+Responses model that supports images and structured outputs, and set its rates in `COPILOT_INPUT_PRICE_IN_PER_M`
+and `COPILOT_INPUT_PRICE_OUT_PER_M`. Otherwise the configured `COPILOT_TEXT_*` and `COPILOT_VISION_STRONG_*`
+models and prices apply. Set `OPENAI_TRANSCRIPTION_MODEL=gpt-transcribe` and its rate in
+`COPILOT_STT_PRICE_PER_MIN`. See [current OpenAI pricing](https://developers.openai.com/api/docs/pricing) and
+the [OpenAI transcription reference](https://developers.openai.com/api/docs/guides/transcription).
+For a small smoke test, the current rates for the following models are shown below.
+
+```dotenv
+OPENAI_MODEL=gpt-5.4-mini
+COPILOT_INPUT_PRICE_IN_PER_M=0.75
+COPILOT_INPUT_PRICE_OUT_PER_M=4.50
+OPENAI_TRANSCRIPTION_MODEL=gpt-transcribe
+COPILOT_STT_PRICE_PER_MIN=0.0045
+```
+
+Once the team approves a small paid smoke test, set `COPILOT_INPUT_MAX_USD` to a positive per-submission
+allowance and restart the backend. The default is cache-only. The machine budget also applies.
+
+### Connect a Meta test number
+
+1. In [Meta for Developers](https://developers.facebook.com/apps/), create an app and add the WhatsApp use case.
+   In **WhatsApp → API Setup**, select the provided test number and add and verify your own WhatsApp number as
+   a test recipient. Use the dashboard's built-in test message to check your recipient.
+2. Set `WHATSAPP_BUSINESS_NUMBER` to the test number with country code and digits only, and
+   `WHATSAPP_PHONE_NUMBER_ID` to the separate Phone Number ID. Copy the dashboard token into
+   `WHATSAPP_ACCESS_TOKEN`, the Graph API version from its example request into `WHATSAPP_API_VERSION`, and the
+   secret from **App settings → Basic** into `WHATSAPP_APP_SECRET`. Generate your own random
+   `WHATSAPP_VERIFY_TOKEN` for the callback. Keep all of these in `.env` and restart FastAPI.
+3. With the webhook proxy running on port 8001, run
+   `cloudflared tunnel --url http://127.0.0.1:8001`. Copy the temporary HTTPS origin into `PUBLIC_BASE_URL` in
+   `.env` for reference. Tunnel port 8001 only. Its proxy exposes the webhook path and rejects access to the
+   website, visit feeds and uploads. See [Cloudflare Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+4. In **WhatsApp → Configuration**, enter your public origin followed by `/api/whatsapp/webhook` as the callback
+   URL and enter the same verify token. Select **Verify and save**. Subscribe to the `messages` field for
+   `whatsapp_business_account`, and confirm the app is subscribed to the test WhatsApp Business Account.
+   See [Meta's webhook setup](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/) and
+   [Meta's WhatsApp Cloud API collection](https://www.postman.com/meta/whatsapp-business-platform/documentation/wlk6lh4/whatsapp-cloud-api).
+5. On the local visit page, select **Continue on WhatsApp** and send the prefilled message from your verified
+   phone. The link can be redeemed once within 30 minutes. Send a fictional text note, photo and voice note.
+   Both channels appear under **Site submissions**, and WhatsApp sends a text reply after processing.
+   If a Quick Tunnel restarts, update the callback URL in Meta. Renew an expired dashboard token before retrying.
+
+Uploads and state are stored in `out/submissions/`. Media is scoped to the website session. Failed analysis
+leaves the original available, and a voice transcript remains available if later summary generation fails.
+An interrupted background job is marked failed on restart. This demo uses one local server and one browser
+session, and the per-submission analysis appears in the feed rather than editing the checklist.
 
 ## Where to read
 

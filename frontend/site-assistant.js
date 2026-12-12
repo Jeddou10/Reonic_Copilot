@@ -1,4 +1,7 @@
 // Completed-note capture and the House page's grounded follow-up list.
+import { headlineParts, cleanText } from './text-summary.js';
+import { disclosureText, summaryText } from './summary-disclosure.js';
+
 const FORMATS = [['audio/webm;codecs=opus', 'webm'], ['audio/mp4', 'm4a'], ['audio/ogg;codecs=opus', 'ogg']];
 const active = (note) => ['queued', 'transcribing', 'analysing'].includes(note.status);
 
@@ -403,7 +406,7 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
     mark.append(icon('mic'));
     head.append(mark, meta, chip);
     row.append(head);
-    if (note.reason) row.append(make('p', note.reason, 'assistant-note-reason'));
+    if (note.reason) row.append(summaryText(note.reason, { className: 'assistant-note-reason', key: `note-reason:${note.noteId}` }));
     const actions = make('div', '', 'assistant-note-actions');
     if (['failed', 'not_analysed'].includes(note.status)) {
       actions.append(textButton('redo', 'Retry analysis', () => send({ noteId: note.noteId, file: null })));
@@ -464,8 +467,11 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
     const mark = make('span', '', 'assistant-item-icon');
     mark.append(icon(look.icon));
     const text = make('div', '', 'assistant-item-text');
-    text.append(make('p', look.label, 'assistant-item-label'), make('p', row.text, 'assistant-item-title'));
-    if (row.action) text.append(make('p', row.action, 'assistant-item-action'));
+    // Summary first: the headline on up to 2 lines; the rest and the next step open on "More".
+    const { headline, details } = headlineParts(row.text, row.action);
+    text.append(make('p', look.label, 'assistant-item-label'),
+      disclosureText({ lead: headline || row.text, details, leadClass: 'assistant-item-title', className: 'assistant-item-more',
+        key: `assistant:${row.key}`, inline: false, label: 'details' }));
     const tools = make('div', '', 'assistant-tools');
     tools.setAttribute('role', 'group');
     tools.setAttribute('aria-label', 'Actions');
@@ -522,7 +528,7 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
       void loadNotes({ resume: true });
     } else {
       const added = (current.filled.flags ?? []).filter((flag) => !announced.has(flag.id) && flag.level === 'high');
-      if (added.length) pendingAlert = added.length === 1 ? added[0].text : `${added.length} new high-priority flags.`;
+      if (added.length) pendingAlert = added.length === 1 ? cleanText(added[0].text) : `${added.length} new high-priority flags.`;
       for (const flag of current.filled.flags ?? []) announced.add(flag.id);
     }
     const rows = assistantActions(current.filled, current.entries, current.selected, later);

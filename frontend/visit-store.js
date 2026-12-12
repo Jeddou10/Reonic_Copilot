@@ -1,5 +1,5 @@
 // The visit list as this browser tab sees it: the visits in visits.js, plus what changed
-// here since. Installer edits, "sent to planner" and visits created with "New visit" are kept
+// here since. Installer edits, "ready" and "sent to planner", deleted visits and visits created with "New visit" are kept
 // in sessionStorage, so the board and the visit pages show the same state until the tab closes.
 //
 // TODO(backend): replace sessionStorage with the server once it stores visits.
@@ -35,14 +35,16 @@ function update(change) {
 
 export function allVisits() {
   const state = read();
+  const gone = new Set([...(state.removed ?? []), ...(state.deleted ?? [])]);
   const created = (state.created ?? []).filter((visit) => !listed.some((known) => known.id === visit.id));
-  return [...created, ...listed].map((visit) => {
+  return [...created, ...listed].filter((visit) => !gone.has(visit.id)).map((visit) => {
     const changes = state.visits?.[visit.id];
     if (!changes) return visit;
     return {
       ...visit,
       ...(changes.fields ? { fields: changes.fields } : {}),
       ...('sentAt' in changes ? { sentAt: changes.sentAt } : {}),
+      ...('readyAt' in changes ? { readyAt: changes.readyAt } : {}),
       ...(changes.pipeline ? { pipeline: changes.pipeline, draftedAt: changes.draftedAt } : {}),
       ...(changes.uploads ? { uploads: changes.uploads } : {}),
       ...(changes.apiId ? { apiId: changes.apiId } : {}),
@@ -104,10 +106,57 @@ export function setSent(id, sentAt) {
   });
 }
 
+// "Mark ready for planner" on a visit that still has open issues: the board puts it under Ready
+// anyway (with a note saying how many are open). null takes the override back.
+export function setReady(id, readyAt) {
+  return update((state) => {
+    state.visits ??= {};
+    state.visits[id] = { ...state.visits[id], readyAt };
+  });
+}
+
+// "Move back to review": no override, not sent.
+export function backToReview(id) {
+  return update((state) => {
+    state.visits ??= {};
+    state.visits[id] = { ...state.visits[id], readyAt: null, sentAt: null };
+  });
+}
+
 export function addVisit(visit) {
   return update((state) => {
     state.created = [visit, ...(state.created ?? [])];
+    state.deleted = (state.deleted ?? []).filter((id) => id !== visit.id);
   });
+}
+
+export const isSample = (id) => listed.some((visit) => visit.id === id);
+
+// "Delete visit" on the board. A sample from visits.js is only hidden in this tab (restoreVisit
+// brings it back with its changes, and so does closing the tab); a visit created here is dropped
+// with its changes. The copilot API's copy is deleted by the caller first.
+export function removeVisit(id) {
+  return update((state) => {
+    if (isSample(id)) {
+      state.removed = [...new Set([...(state.removed ?? []), id])];
+      return;
+    }
+    state.created = (state.created ?? []).filter((visit) => visit.id !== id);
+    if (state.visits) delete state.visits[id];
+    state.deleted = [...new Set([...(state.deleted ?? []), id])];
+  });
+}
+
+export function restoreVisit(id) {
+  return update((state) => {
+    state.removed = (state.removed ?? []).filter((removed) => removed !== id);
+  });
+}
+
+// The visit page says "This visit was deleted" instead of "not found" for these.
+export function isDeleted(id) {
+  const state = read();
+  return [...(state.removed ?? []), ...(state.deleted ?? [])].includes(id);
 }
 
 export function resetChanges() {

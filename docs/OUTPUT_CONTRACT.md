@@ -127,3 +127,15 @@ The House assistant also reads `GET .../voice-notes/{noteId}/transcript` for the
 
 Voice notes are limited to 10 MB (or the lower server file limit), with a default 120-second duration (`COPILOT_VOICE_NOTE_MAX_SECONDS`). The browser requests at most $0.10 per note, or less if the service allows less. Direct API requests can use the machine's remaining budget when spending is open and no note-specific cap is set. Applied note replay uses saved transcript and Fact Store inputs, not a model call. The original visit's normal cache-only rebuild still needs its original cache.
 `GET /api/visits/{id}/result` includes `noteTranscripts` (`file`, `text`) for the visit's applied voice notes. The House page keeps these available even when no checklist field maps to the information. Transcript text is not a checklist answer. `COPILOT_VOICE_NOTE_STT_MODEL` and `COPILOT_VOICE_NOTE_STT_PRICE_PER_MIN` can override STT for explicitly budgeted post-run notes without changing the initial pipeline's transcription model or the cache-only replay path.
+
+## Visit submissions
+
+`GET /api/input/visits/{page_id}/submissions` returns the chronological feed defined in
+`contracts/site_submission.schema.json`. It includes the source channel, original note or private media URL,
+transcript, analysis, follow-up, and processing state for each submission. The session cookie also authorizes
+the media URL. WhatsApp sender IDs, message IDs and link tokens are internal.
+
+`POST /api/input/session` initializes the site's browser session. `POST /api/input/visits/{page_id}/submissions`
+accepts multipart with one `text` or `file` and returns `{id, status: "uploaded"}` once the original is saved.
+`POST /api/input/visits/{page_id}/link` issues `{url, expires_at}` for a single-use WhatsApp link.
+Intake analysis is displayed in the feed and does not create checklist answers.
