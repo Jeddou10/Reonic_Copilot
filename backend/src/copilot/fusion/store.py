@@ -394,7 +394,8 @@ class FactStore:
             # or photo question passed on to the consultant, then answered by the planner)
             for q in self.questions.values():
                 if (q.entity, q.topic) == key and q.status == "open" and (
-                        q.asked_by == "resolver" or (q.asked_by or "").startswith("escalated:")):
+                        q.asked_by == "resolver" or (q.asked_by or "").startswith("escalated:")
+                        or q.reason == "not_given"):
                     q.status = "answered"
         self._replace_resolver_questions(key, questions)
 

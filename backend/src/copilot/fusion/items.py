@@ -376,7 +376,28 @@ def draft_for_item(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     return draft
 
 
+def not_given(store: FactStore, link: ItemTopicLink) -> str | None:
+    """The note of an open `not_given` question on the item's topics: the conversation asked for it and the customer
+    did not give it ("I'd rather send it by email"). Such an item is `needs_human`, not `missing`, and gets no value."""
+    sel = link.entity_selector
+    for q in store.open_questions():
+        topic = store.catalog.get(q.topic)
+        if q.reason != "not_given" or q.topic not in link.topics or topic is None:
+            continue
+        if (sel and sel.startswith("all ") and entity_type(q.entity) == sel[4:].strip()) or \
+                q.entity == store.canonical_entity(sel or topic.default_entity()):
+            return q.question
+    return None
+
+
 def _draft_from_claims(store: FactStore, link: ItemTopicLink) -> ItemDraft:
+    draft = _draft_from_known(store, link)
+    if draft.status == "missing" and (why := not_given(store, link)):
+        draft.status, draft.note = "needs_human", why
+    return draft
+
+
+def _draft_from_known(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     claims = select_claims(store, link)
     draft = ItemDraft(item_id=link.item_id, status="missing", claims=claims)
     if not claims:

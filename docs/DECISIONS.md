@@ -2,6 +2,23 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — The date of birth is read by code after the transcript analyst; asked but not given is `needs_human` (C2)
+
+- **Decided:** a deterministic reader, `copilot.transcript.personal`, runs right after the transcript analyst (it needs the speaker roles) and fills `person.date_of_birth`. This supersedes the gap "The date of birth has no topic, because personal-data topics are excluded" (entry "Transcript grounding keeps true facts ...", below): the model still never sees personal-data topics. The reader:
+  - finds a consultant turn that asks for a date of birth (generic cues: "date of birth", "birth date", "your birthday", "Geburtsdatum", "when were you born");
+  - reads the customer-side turns (homeowner, other present) in the next 6 segments, up to the consultant's next turn after the first answer (the read-back);
+  - takes only a full date (day, month, year). A two-digit year ("sixty-six") counts only when the read-back confirms day and month with a four-digit year. With more than one date in the exchange (the husband starts, the wife holds the contract), the last one is used only if the read-back confirms it, and the earlier one is named in the evidence note. Dates in a turn about someone else ("my husband's"), in a question, or hedged are set aside;
+  - records the answer only through `record_fact`: kind `stated`, the customer's verbatim turn as quote, the question and read-back in the evidence note, `extractedBy.stage = personal_data_reader`. Value in ISO form (1961-09-23), so the verifier's round trip (`parse_date(quote)`) and the resolver's personal-data rule pass.
+  - **Asked but not given** (or not usable): an open question with the new reason `not_given`, target homeowner, with the note "Asked at segment 80; not given in the conversation." `items.not_given` turns a `missing` draft into `needs_human` with that note and no value; the follow-up asks the planner to get it from the customer. A planner edit resolves the topic and answers the question.
+- **Why:** 10 scored date-of-birth items were wrong in every cached eval. Cached eval ($0), acc-baseline -> this branch: fully right 209 -> 219 of 287, status right 234 -> 244, Freetext match 23 -> 31 of 52, choice right 65/94 unchanged, inventions 0, evidence 672/672 -> 680/680. Only the date-of-birth items changed: c-001, p-002 (1946), c-002, p-001 (1966), s-001 (1961) filled; a-001 needs_human; c-003, p-003, s-002 (mustNotFill) needs_human instead of missing.
+- **Rejected:**
+  - showing personal-data topics to the model: the team decided against it, and a deterministic reader is checkable.
+  - the last date given without a read-back: a customer who gives their own date and then their spouse's would be filled with the wrong person.
+  - a two-digit year read as 19xx without a read-back: a guess at the century.
+  - a fact with no value or a new fact kind for "refused": a question with a reason is what the store already has for gaps.
+- **Open:** only English and a few German cues; a German spoken date ("siebzehnter März sechsundsechzig") is not read. The read-back must come as the consultant's next turn.
+- Owner: C2 (transcript facts).
+
 ## 2026-12-12 — Answer accuracy: items that read every object of a kind (C4)
 
 - **Decided:** the error list of the cached eval (main 1515c22/dcd8b49) was grouped by root cause before any change: date of birth never extracted (10 items, personal-data topics are withheld from the model), items reading only `<type>:main` while the analyst puts facts on named objects (about 13), two analyst gate refusals (5), product scope overriding a settled answer (2), a photo distance guess outranking a spoken one (2), and facts the model never proposed (about 15: meter merging, both meter numbers, PV size wish, apply for a meter in c-002). Only the code-only groups are fixed here; prompts are unchanged, so the cache stays valid ($0).

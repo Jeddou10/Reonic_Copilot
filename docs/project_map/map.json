@@ -1648,6 +1648,17 @@
               "tests": ["backend/tests/test_localized_measurements.py", "backend/tests/test_transcript_analyst.py"],
               "detect": {"grep": "def measurement_text", "path": "backend/src/copilot/fusion/localized.py"},
               "updated": "2026-12-12"
+            },
+            {
+              "id": "tr.dob",
+              "title": "Date of birth read by code; asked but not given -> needs_human",
+              "status": "done",
+              "task": "C2",
+              "detail": "copilot.transcript.personal: a consultant's date-of-birth question, the customer-side answer within 6 segments, a full date only (a two-digit year only with the consultant's four-digit read-back; several dates only with a read-back of the last). Recorded as a stated fact with the verbatim turn. Asked but not given: open question `not_given` -> item needs_human. Cached eval: all 10 date-of-birth items right, nothing else changed.",
+              "files": ["backend/src/copilot/transcript/personal.py", "backend/src/copilot/fusion/items.py"],
+              "tests": ["backend/tests/test_personal_data_reader.py"],
+              "detect": {"grep": "def read_date", "path": "backend/src/copilot/transcript/personal.py"},
+              "updated": "2026-12-12"
             }
           ]
         },

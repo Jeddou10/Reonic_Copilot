@@ -335,6 +335,7 @@ QUESTION_WORDING = {
     "low_quality": "Please confirm the {label}: the evidence is weak (a poor photo or a hedged statement).",
     "ambiguous_id": "Please confirm the {label}: it could be read in more than one way.",
     "announced_photo_missing": "A photo of the {label} was announced but is not in the upload: could you add it?",
+    "not_given": "The {label} was asked for in the conversation but not given: please get it from the customer.",
 }
 """Planner wording for Fact Store questions (their own `question` text is a resolver note, not for people)."""
 
