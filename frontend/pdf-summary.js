@@ -90,6 +90,10 @@ export async function downloadSummary({ model, visit, sourceText }) {
     doc.text(lines, x, top + size * 0.3528, { baseline: 'alphabetic' });
   };
   const statusColor = (status) => (status === 'Conflicting' ? RED : AMBER);
+  const answerSource = (field) => {
+    const source = attentionStatuses.includes(field.status) ? field.status : sourceText(field);
+    return [/^Simulated\b/.test(field.note ?? '') ? 'Simulated' : '', source].filter(Boolean).join(' · ');
+  };
 
   // Header
   doc.setFillColor(...ACCENT);
@@ -150,8 +154,8 @@ export async function downloadSummary({ model, visit, sourceText }) {
       const missing = attentionStatuses.includes(entry.field.status);
       const value = formatValue(entry.field.value) || 'No answer yet';
       const valueLines = wrap(value, 10.5, 'bold', columnWidth);
-      const source = missing ? entry.field.status : sourceText(entry.field);
-      return { entry, missing, valueLines, source, height: 5 + valueLines.length * lineHeight(10.5) + (source ? 5 : 0) };
+      const source = wrap(answerSource(entry.field), 8.5, missing ? 'bold' : 'normal', columnWidth);
+      return { entry, missing, valueLines, source, height: 5 + valueLines.length * lineHeight(10.5) + source.length * lineHeight(8.5) };
     });
     const rowHeight = Math.max(...pair.map((item) => item.height)) + 3;
     ensure(rowHeight);
@@ -159,7 +163,7 @@ export async function downloadSummary({ model, visit, sourceText }) {
       const left = PAGE.margin + column * (columnWidth + 8);
       text(clean(item.entry.short), left, y, 8.5, 'normal', INK_2);
       text(item.valueLines, left, y + 4.5, 10.5, 'bold', item.missing ? MUTED : INK);
-      if (item.source) text(clean(item.source), left, y + 4.5 + item.valueLines.length * lineHeight(10.5) + 0.8, 8.5, item.missing ? 'bold' : 'normal', item.missing ? AMBER : ACCENT);
+      if (item.source.length) text(item.source, left, y + 4.5 + item.valueLines.length * lineHeight(10.5) + 0.8, 8.5, item.missing ? 'bold' : 'normal', item.missing ? AMBER : ACCENT);
     });
     y += rowHeight;
   }
@@ -203,7 +207,7 @@ export async function downloadSummary({ model, visit, sourceText }) {
       const valueLines = value ? wrap(value, 9.5, 'normal', textWidth) : [];
       const empty = !value && !field.note ? wrap({ 'Not applicable': 'Not applicable', 'Not recorded': 'Not recorded' }[field.status] ?? 'No answer', 9.5, 'normal', textWidth) : [];
       const noteLines = field.note ? wrap(field.note, 8.5, 'normal', textWidth) : [];
-      const meta = needs ? field.status : sourceText(field);
+      const meta = answerSource(field);
       const metaLines = meta ? wrap(meta, 8, needs ? 'bold' : 'normal', metaWidth) : [];
       const answerHeight = (valueLines.length + empty.length) * lineHeight(9.5) + noteLines.length * lineHeight(8.5);
       const height = Math.max(label.length * lineHeight(9.5), answerHeight, photo ? photoWidth * photo.ratio : 0, metaLines.length * lineHeight(8)) + 5;

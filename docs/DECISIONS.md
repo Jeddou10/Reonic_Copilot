@@ -21,6 +21,13 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Left to the model:** c-002 and p-001. The revision there responds to "End of August, actually.", seven turns after the question, and is linked to nothing. A narrow prompt change (separate PR) asks the model to cite the nearest turn the answer responds to.
 - Owner: C2 grounding.
 
+## 2026-12-12 — D3 upload preview uses a labelled browser stand-in
+
+- **Decided:** typed notes, .txt notes and photo filenames drive a simulated FilledChecklist through the run adapter. Voice notes show a receipt pending transcription. The PDF labels simulated answers. A conflicting note leaves any installer or photo-backed answer in place and shows the disagreement in the upload summary.
+- **Why:** the team can exercise the checklist and evidence UI before A5 accepts files and hands notes to C2.
+- **Rejected:** waiting for A5 to test the upload flow, and an evidence-only preview that leaves the answer display and conflict flow untested.
+- Owner: D3 (refine UX).
+
 ## 2026-12-12 — The customer's corrected timeline: change of mind, revision chain, earlier wish not recorded (C2)
 
 - **Decided:** three rules in `copilot/transcript/analyst.py`, all for customer topics only (wishes, timeline, budget: one customer, only the homeowner speaks). Object facts keep the stricter rules.
