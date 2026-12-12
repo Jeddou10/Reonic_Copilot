@@ -1,7 +1,8 @@
 /* Theme switch: light, dark and Christmas. One small icon button at the top of every page cycles through them; the
    choice is kept in localStorage. `?theme=dark` (or light, christmas) in the URL sets it too, handy for the demo.
    Loaded as a classic script in <head>, so the theme is set before the first paint (no flash of the light page).
-   Colours live in theme.css; this file only sets `data-theme` on <html>, adds the button and, at Christmas, snow. */
+   Colours live in theme.css; this file only sets `data-theme` on <html>, adds the button and, at Christmas, snow and
+   the bulbs of the string of lights (CSS hides them in the other themes). */
 (() => {
   const THEMES = ['light', 'dark', 'christmas'];
   const KEY = 'visitlens-theme';
@@ -24,7 +25,7 @@
     return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   }
 
-  const BAR = { light: '#f7f7f5', dark: '#0e1117', christmas: '#fbf7f1' };  // browser UI colour (meta theme-color)
+  const BAR = { light: '#f7f7f5', dark: '#0e1117', christmas: '#14532d' };  // browser UI colour (meta theme-color)
 
   function paint() {
     document.documentElement.dataset.theme = theme;
@@ -41,15 +42,35 @@
     layer = document.createElement('div');
     layer.className = 'theme-snow';
     layer.setAttribute('aria-hidden', 'true');
-    for (let i = 0; i < 36; i += 1) {
+    for (let i = 0; i < 46; i += 1) {
       const flake = document.createElement('span');
-      const size = 3 + Math.random() * 5;
-      flake.style.cssText = `left:${Math.random() * 100}%;width:${size}px;height:${size}px;`
-        + `animation-duration:${9 + Math.random() * 10}s,${3 + Math.random() * 3}s;`
-        + `animation-delay:${-Math.random() * 18}s,${-Math.random() * 3}s;opacity:${0.45 + Math.random() * 0.5}`;
+      const isFlake = i % 3 === 0;  // every third one is a six-pointed flake, the rest are soft dots
+      const size = isFlake ? 11 + Math.random() * 9 : 3 + Math.random() * 5;
+      if (isFlake) { flake.className = 'flake'; flake.textContent = '\u2744'; flake.style.fontSize = `${size}px`; }
+      else flake.style.cssText = `width:${size}px;height:${size}px;`;
+      flake.style.left = `${Math.random() * 100}%`;
+      flake.style.animationDuration = `${10 + Math.random() * 10}s,${3 + Math.random() * 3}s`;
+      flake.style.animationDelay = `${-Math.random() * 20}s,${-Math.random() * 3}s`;
+      flake.style.opacity = String(0.55 + Math.random() * 0.45);
       layer.append(flake);
     }
     document.body.append(layer);
+  }
+
+  // one bulb about every 40 px along the top bar or the board header; refilled when the header changes width
+  function fillLights(string, host) {
+    const count = Math.max(6, Math.round((host.clientWidth - 60) / 40));
+    if (string.childElementCount !== count) string.replaceChildren(...Array.from({ length: count }, () => document.createElement('i')));
+  }
+
+  function lights(host) {
+    if (!host) return;
+    const string = document.createElement('div');
+    string.className = 'theme-lights';
+    string.setAttribute('aria-hidden', 'true');
+    host.append(string);
+    fillLights(string, host);
+    if ('ResizeObserver' in window) new ResizeObserver(() => fillLights(string, host)).observe(host);
   }
 
   function render(button) {
@@ -78,6 +99,7 @@
     const host = document.querySelector('.topbar-inner') || document.querySelector('.board-top');
     if (host) host.append(button);
     else { button.classList.add('theme-toggle-fixed'); document.body.append(button); }
+    lights(host);
     snow(theme === 'christmas');
   }
 
