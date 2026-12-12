@@ -468,15 +468,27 @@ def test_consultant_noting_a_different_wish_is_asked_about():
 def test_a_stray_unit_at_the_topics_own_scale_is_kept():
     """Fast check follow-up: refusing every stray unit word also lost values nothing could misread, like
     "Sixty-six hundred. Kilowatt hours." (transcript 2) on a kWh topic. A stray unit at another scale is still refused."""
-    lines = [("Speaker 1", "Sixty-six hundred. Kilowatt hours."), ("Speaker 1", "Fourteen meters."),
+    lines = [("Speaker 1", "Sixty-six hundred. Kilowatt hours."), ("Speaker 1", "Fourteen metres."),
              ("Speaker 1", "Two. Metres.")]
     store = store_with(lines, {"Speaker 1": "consultant"})
     fid = ok(store, said("meter.reading_1_8_0", "Sixty-six hundred. Kilowatt hours.", "stated", 0, lines[0][1]))
     assert store.fact(fid).value == 6600
-    fid = ok(store, said("hp_outdoor.distance_to_neighbour_m", "fourteen meters", "measured", 1, lines[1][1]))
+    fid = ok(store, said("hp_outdoor.distance_to_neighbour_m", "fourteen metres", "measured", 1, lines[1][1]))
     assert store.fact(fid).value == 14
     res = store.record_fact(said("hp_indoor.passage_height_cm", "Two. Metres.", "measured", 2, lines[2][1]))
     assert not res.ok and "unclear" in " ".join(res.reasons)
+
+
+def test_meters_after_a_number_word_and_a_unit_before_a_pause_are_refused_at_the_topics_scale():
+    """Third fast check, major 3: on an m topic "You've got two meters in here." (transcript 2, the electricity
+    meters) was stored as 2 m and "One meter for the whole house." as 1 m. "Metre. Ninety." (a pause written as a
+    full stop) was stored as 90 m."""
+    lines = [("Speaker 1", "You've got two meters in here."), ("Speaker 1", "One meter for the whole house."),
+             ("Speaker 1", "Metre. Ninety."), ("Speaker 1", "Fourteen meters.")]
+    store = store_with(lines, {"Speaker 1": "consultant"})
+    for seg, value in enumerate(["two meters", "One meter", "Metre. Ninety.", "fourteen meters"]):
+        res = store.record_fact(said("hp_outdoor.distance_to_neighbour_m", value, "measured", seg, lines[seg][1]))
+        assert not res.ok and "unclear" in " ".join(res.reasons), value
 
 
 def test_a_unit_followed_by_another_number_is_one_value_and_is_refused():
