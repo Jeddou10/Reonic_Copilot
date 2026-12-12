@@ -1,2 +1,272 @@
-"""Pipeline orchestration (Task A3). Runs the stages in docs/ARCHITECTURE.md and saves every intermediate
-output under out/runs/<visit>/<timestamp>/. Not implemented yet."""
+"""Pipeline orchestration (task A3): run the stages of docs/ARCHITECTURE.md in order and save every intermediate
+output under out/runs/<visit>/<timestamp>/.
+
+Implemented today: 1 ingest (checklist, transcript, photos, Fact Store with the item-topic map built for THIS
+checklist at runtime), 2 photo triage, 3 slot assignment, and a partial 9 assembly (Image items, photos, photo flags
+and follow-ups). Stages 4-8 are not built yet; the run says so in `run.json` instead of inventing answers, and the
+FilledChecklist only holds the items this run really answered.
+
+Use:
+    from copilot.pipeline import VisitInput, run_visit
+    result = run_visit(VisitInput.from_visit_json(path), mode="cascade", max_usd=0.30)
+
+CLI (run from backend/):
+    uv run python -m copilot.pipeline ../data/testcases/<id>/visit.json --mode cascade --max-usd 0.30
+    uv run python -m copilot.pipeline --photos ../data/raw/images --transcript ../data/raw/transcripts/transcript-1.json
+`--max-usd` defaults to 0: then only cached model answers are used and any new call is refused (the photo is
+degraded, the run continues). Say the cost and ask before raising it (llm-calls skill).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from copilot.config import REPO_ROOT, settings
+from copilot.fusion import FactStore, VisitContext
+from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
+from copilot.photos import slots as slotmod
+from copilot.photos import triage
+from copilot.photos.models import PhotoAnalysis
+
+PIPELINE_VERSION = "0.1.0"
+OUT_RUNS = REPO_ROOT / "out" / "runs"
+SCHEMA_PATH = REPO_ROOT / "contracts" / "filled_checklist.schema.json"
+PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+Mode = Literal["offline", "model", "cascade"]
+
+NOT_IMPLEMENTED = [
+    ("photo_facts", "B4: photo inspector (tile type, cabinet signs, meter readings, nameplate)"),
+    ("transcript_facts", "C1/C2: speaker roles and transcript facts"),
+    ("item_answering", "C4: Radio, Checkbox and Freetext items from the Fact Store"),
+    ("grounding", "A4: final evidence and status checks"),
+    ("flag_rules", "C5: domain flag rules (only photo flags from slot assignment are included)"),
+]
+
+
+# ------------------------------------------------------------------------------------------------ input
+
+@dataclass
+class VisitInput:
+    visit_id: str
+    checklist: dict
+    photos: list[Path]
+    transcript: Path | None = None
+    voice_notes: dict[Path, Path] = field(default_factory=dict)
+    """Audio file -> its speech-to-text JSON."""
+
+    @classmethod
+    def from_visit_json(cls, path: Path) -> VisitInput:
+        """A test-case visit.json (data/testcases/<id>/visit.json); its paths are relative to the repo."""
+        path = Path(path)
+        v = json.loads(path.read_text(encoding="utf-8"))
+        notes = {REPO_ROOT / n["audio"]: REPO_ROOT / n["transcript"] for n in v.get("voiceNotes", [])
+                 if isinstance(n, dict) and n.get("audio") and n.get("transcript")}
+        return cls(visit_id=v.get("visitId", path.parent.name),
+                   checklist=json.loads((REPO_ROOT / v["checklist"]).read_text(encoding="utf-8")),
+                   photos=[REPO_ROOT / p for p in v.get("photos", [])],
+                   transcript=REPO_ROOT / v["transcript"] if v.get("transcript") else None, voice_notes=notes)
+
+    @classmethod
+    def from_paths(cls, visit_id: str, checklist: Path, photos: list[Path], transcript: Path | None = None) -> VisitInput:
+        """Photos may be files or folders (every image inside, sorted by name)."""
+        files: list[Path] = []
+        for p in map(Path, photos):
+            files += sorted(f for f in p.iterdir() if f.suffix.lower() in PHOTO_SUFFIXES) if p.is_dir() else [p]
+        return cls(visit_id=visit_id, checklist=json.loads(Path(checklist).read_text(encoding="utf-8")),
+                   photos=files, transcript=Path(transcript) if transcript else None)
+
+    def problems(self) -> list[str]:
+        out = [f"photo not found: {p}" for p in self.photos if not p.is_file()]
+        names = [p.name for p in self.photos]
+        out += [f"two photos share the file name {n}" for n in sorted({n for n in names if names.count(n) > 1})]
+        if self.transcript and not self.transcript.is_file():
+            out.append(f"transcript not found: {self.transcript}")
+        return out
+
+
+# ------------------------------------------------------------------------------------------------ result
+
+@dataclass
+class PipelineResult:
+    filled: dict[str, Any]
+    run: dict[str, Any]
+    analyses: list[PhotoAnalysis]
+    slots: list[slotmod.SlotResult]
+    store: FactStore
+    run_dir: Path | None
+
+
+class _Timer:
+    def __init__(self) -> None:
+        self.stages: list[dict[str, Any]] = []
+
+    def stage(self, name: str, fn: Callable[[], Any], **info: Any) -> Any:
+        t0 = time.perf_counter()
+        out = fn()
+        self.stages.append({"stage": name, "status": "done", "durationS": round(time.perf_counter() - t0, 2), **info})
+        return out
+
+
+# ------------------------------------------------------------------------------------------------ run
+
+def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool = True, llm: Any = None,
+              max_usd: float | None = None, out_root: Path | None = OUT_RUNS, workers: int = 4) -> PipelineResult:
+    """Run every implemented stage on one visit. `llm` is injected in tests; otherwise one is made from .env, with
+    the machine budget lowered to what is already spent + `max_usd` when given."""
+    problems = visit.problems()
+    if problems:
+        raise ValueError("visit input is not usable: " + "; ".join(problems))
+    started = datetime.now(UTC)
+    timer = _Timer()
+
+    if mode != "offline" and llm is None:
+        from copilot.llm import LLM, CostLog
+
+        cfg = settings
+        if max_usd is not None:
+            spent = CostLog(cfg.copilot_cache_dir / "cost_log.jsonl").total_usd()
+            cfg = cfg.model_copy(update={"copilot_machine_budget_usd": min(cfg.copilot_machine_budget_usd,
+                                                                           spent + max_usd)})
+        llm = LLM(cfg)
+    log_before = len(llm.costs.records()) if llm is not None and hasattr(llm, "costs") else 0
+
+    # 1 ingest: the item-topic map (and its product scopes) is built for this checklist, never read from the example
+    def ingest():
+        items = flatten_checklist(visit.checklist)
+        item_map, report = build_item_topic_map(items)
+        ctx = VisitContext.from_files(visit.transcript, visit.photos, visit_id=visit.visit_id,
+                                      voice_notes=visit.voice_notes or None)
+        return items, item_map, report, FactStore(ctx, required_topics=item_map.required_topics(items))
+
+    items, item_map, map_report, store = timer.stage("ingest", ingest, photos=len(visit.photos),
+                                                     transcript=visit.transcript.name if visit.transcript else None)
+    run_dir = out_root / visit.visit_id / datetime.now().strftime("%Y%m%d-%H%M%S") if out_root is not None else None
+
+    # 2 triage
+    def classifier():
+        if mode == "offline":
+            return None
+        from copilot.photos.vision import cascade_classifier, model_classifier
+        return cascade_classifier(llm) if mode == "cascade" else model_classifier(llm)
+
+    analyses = timer.stage("triage", lambda: triage.run(visit.photos, classify=classifier(), workers=workers,
+                                                         run_dir=run_dir), mode=mode)
+    triage.apply_to_context(store.context, analyses)
+
+    # 3 slot assignment (+ strong-model double-check); declined products make their photo slots not applicable
+    def out_of_scope(item_id: str) -> str | None:
+        claim = item_map.out_of_scope(store, item_id)
+        return f"the customer declined it ({claim.topic})" if claim is not None else None
+
+    check = slotmod.strong_checker(llm) if double_check and mode != "offline" else None
+    slot_results, slot_warnings = timer.stage(
+        "slots", lambda: slotmod.run(analyses, items, {p.name: p for p in visit.photos}, check, out_of_scope),
+        doubleCheck=check is not None)
+
+    for name, why in NOT_IMPLEMENTED:
+        timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
+
+    # 9 assembly (partial)
+    answers = slotmod.image_answers(slot_results, items)
+    flags, followups = slotmod.flags_and_followups(slot_results)
+    flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
+    flags += triage.photo_flags(analyses, flagged)
+    by_file = slotmod.slots_by_file(slot_results)
+    calls = llm.costs.records()[log_before:] if llm is not None and hasattr(llm, "costs") else []
+    filled = {
+        "visitId": visit.visit_id, "checklistType": visit.checklist.get("type", ""),
+        "pipelineVersion": PIPELINE_VERSION, "generatedAt": started.isoformat().replace("+00:00", "Z"),
+        "items": {a["itemId"]: a for a in answers}, "flags": flags, "followUps": followups,
+        "photos": [{**a.summary(), "slots": by_file.get(a.file, [])} for a in analyses],
+        "stats": {"costUsd": round(sum(c.get("usd", 0.0) for c in calls), 4),
+                  "durationS": round((datetime.now(UTC) - started).total_seconds(), 1), "llmCalls": len(calls)},
+    }
+    run = {
+        "visitId": visit.visit_id, "pipelineVersion": PIPELINE_VERSION, "startedAt": filled["generatedAt"],
+        "mode": mode, "doubleCheck": check is not None, "maxUsd": max_usd, "stages": timer.stages,
+        "warnings": slot_warnings + [f"item-topic map: {p}" for p in map_report.problems],
+        "itemTopicMap": map_report.lines()[0],
+        "answeredItems": len(answers), "checklistItems": sum(i["type"] not in ("Title", "Description") for i in items),
+        "photos": {"total": len(analyses), "good": _count(analyses, "good"), "degraded": _count(analyses, "degraded"),
+                   "unusable": _count(analyses, "unusable"),
+                   "escalated": sum(bool(a.triaged_by.escalations) for a in analyses),
+                   "needsHuman": [a.file for a in analyses if a.triaged_by.needs_human],
+                   "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]},
+        "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
+                "newSpendUsd": filled["stats"]["costUsd"]},
+        "contractErrors": contract_errors(filled),
+    }
+    if run_dir is not None:
+        _save(run_dir, filled, run, slot_results, store)
+    return PipelineResult(filled, run, analyses, slot_results, store, run_dir)
+
+
+def _count(analyses: list[PhotoAnalysis], usable: str) -> int:
+    return sum(a.quality.usable == usable for a in analyses)
+
+
+def contract_errors(filled: dict) -> list[str]:
+    """Validation errors of the FilledChecklist against contracts/filled_checklist.schema.json (empty = valid)."""
+    import jsonschema
+
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    validator = jsonschema.Draft202012Validator(schema)
+    return [f"{'/'.join(map(str, e.absolute_path))}: {e.message}"[:300] for e in validator.iter_errors(filled)]
+
+
+def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:
+    return [{"partId": r.slot.part_id, "itemId": r.slot.item_id, "slot": r.slot.label, "required": r.slot.required,
+             "status": r.status, "checked": r.checked, "notes": r.notes,
+             "unusable": [{"file": f, "problems": why} for f, why in r.unusable],
+             "placements": [{"file": p.file, "reason": p.reason, "primary": p.primary, "usable": p.usable,
+                             "confirmedBy": p.confirmed_by, "retake": p.retake} for p in r.placements]}
+            for r in results]
+
+
+def _save(run_dir: Path, filled: dict, run: dict, results: list[slotmod.SlotResult], store: FactStore) -> None:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    def write(name: str, data: Any) -> None:
+        (run_dir / name).write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    write("slots.json", slot_dump(results))
+    write("fact_store.json", store.snapshot())
+    write("filled_checklist.json", filled)
+    write("run.json", run)
+
+
+# ------------------------------------------------------------------------------------------------ CLI
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Run the pipeline on one visit (see module docstring).")
+    ap.add_argument("visit", nargs="?", type=Path, help="visit.json of a test case")
+    ap.add_argument("--photos", nargs="*", type=Path, help="photo files or folders (instead of visit.json)")
+    ap.add_argument("--transcript", type=Path)
+    ap.add_argument("--checklist", type=Path, default=REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json")
+    ap.add_argument("--visit-id", default="adhoc")
+    ap.add_argument("--mode", choices=["offline", "model", "cascade"], default="cascade")
+    ap.add_argument("--no-double-check", action="store_true")
+    ap.add_argument("--max-usd", type=float, default=0.0, help="new spend allowed; 0 = cached answers only")
+    args = ap.parse_args(argv)
+    if args.visit:
+        visit = VisitInput.from_visit_json(args.visit)
+    elif args.photos:
+        visit = VisitInput.from_paths(args.visit_id, args.checklist, args.photos, args.transcript)
+    else:
+        ap.error("give a visit.json or --photos")
+    res = run_visit(visit, mode=args.mode, double_check=not args.no_double_check, max_usd=args.max_usd)
+    r = res.run
+    print(json.dumps({k: r[k] for k in ("visitId", "mode", "answeredItems", "checklistItems", "photos", "llm",
+                                         "contractErrors")}, indent=1))
+    print(f"flags: {len(res.filled['flags'])}, follow-ups: {len(res.filled['followUps'])}")
+    print(f"saved: {res.run_dir}")
+    return 1 if r["contractErrors"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

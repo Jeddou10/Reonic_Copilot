@@ -1,0 +1,126 @@
+"""Pipeline (A3): ingest -> triage -> slots -> partial assembly, saved under out/runs. No network."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from copilot.config import REPO_ROOT
+from copilot.llm import LLMResult
+from copilot.photos import slots as S
+from copilot.photos import triage
+from copilot.photos.models import PhotoAnalysis, PhotoQuality, TriagedBy, TriageVLM
+from copilot.pipeline import NOT_IMPLEMENTED, VisitInput, contract_errors, run_visit
+
+CHECKLIST = REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json"
+needs_checklist = pytest.mark.skipif(not CHECKLIST.exists(), reason="run scripts/setup_data.py first")
+
+
+def photos(tmp_path: Path, names: list[str]) -> list[Path]:
+    rng = np.random.default_rng(1)
+    out = []
+    for n in names:
+        p = tmp_path / n
+        Image.fromarray(rng.integers(60, 200, (240, 320, 3), dtype=np.uint8)).save(p)
+        out.append(p)
+    return out
+
+
+def visit(tmp_path: Path, names: list[str]) -> VisitInput:
+    return VisitInput(visit_id="t1", checklist=json.loads(CHECKLIST.read_text(encoding="utf-8")),
+                      photos=photos(tmp_path, names))
+
+
+class FakeLLM:
+    """Answers triage by file name; every photo with 'roof' in the name is a roof, the rest are 'other'."""
+
+    def __init__(self):
+        self.costs = SimpleNamespace(records=list)
+        self.calls = []
+
+    def vision_json(self, *, stage, image_path, schema, strong=False, effort=None, **kw):
+        self.calls.append((stage, Path(image_path).name, strong, effort))
+        if schema is TriageVLM:
+            cat = "roof_overview" if "roof" in Path(image_path).name else "other"
+            v = TriageVLM(primary_category=cat, secondary_categories=[], description="d", subject_visible="full",
+                          issues=[], usable="good", confidence="high")
+        else:
+            v = S.SlotCheckVLM(shows_subject="no", meets_requirement="not_applicable", reason="not it")
+        return LLMResult(parsed=v, cache_hit=True, usd=0.0, model="fake")
+
+
+@needs_checklist
+def test_offline_run_is_contract_valid_and_saved(tmp_path):
+    res = run_visit(visit(tmp_path, ["a.jpg", "b.jpg"]), mode="offline", out_root=tmp_path / "runs")
+    assert res.run["contractErrors"] == [] and contract_errors(res.filled) == []
+    names = {p.name for p in res.run_dir.iterdir()}
+    assert {"triage.json", "slots.json", "fact_store.json", "filled_checklist.json", "run.json"} <= names
+    stages = {s["stage"]: s["status"] for s in res.run["stages"]}
+    assert stages["ingest"] == stages["triage"] == stages["slots"] == "done"
+    assert all(stages[n] == "not_implemented" for n, _ in NOT_IMPLEMENTED)
+    # Only Image items are answered today; nothing else is invented.
+    types = {i["type"] for i in res.filled["items"].values()}
+    assert types == {"Image"} and res.run["answeredItems"] == len(res.filled["items"])
+    # Triage categories reached the Fact Store (announced-photo check).
+    assert set(res.store.context.photo_categories) == {"a.jpg", "b.jpg"}
+
+
+@needs_checklist
+def test_cascade_run_places_photos_and_flags_gaps(tmp_path):
+    llm = FakeLLM()
+    res = run_visit(visit(tmp_path, ["roof1.jpg", "misc.jpg"]), mode="cascade", llm=llm, out_root=None)
+    assert res.run_dir is None and res.run["contractErrors"] == []
+    roof = next(p for p in res.filled["photos"] if p["file"] == "roof1.jpg")
+    assert roof["category"] == "roof_overview" and len(roof["slots"]) == 2  # both roof parts
+    assert any(f["category"] == "missing" for f in res.filled["flags"])
+    assert any(stage == "slot_check" and strong for stage, _, strong, _ in llm.calls)  # double-check ran
+
+
+def test_not_applicable_slot_gives_no_answer_value_and_no_flags():
+    s = S.Slot(part_id="p-hp", item_id="i-hp", path="1", item_title="HP outdoor", item_description="",
+               part_title="HP outdoor", part_description="", categories=("hp_outdoor_location",), required=True,
+               max_attachments=10)
+    results = [S.SlotResult(slot=s, status="not_applicable")]
+    answers = S.image_answers(results, [{"id": "i-hp", "type": "Image"}])
+    assert answers[0]["status"] == "not_applicable" and answers[0]["confidence"] is None
+    flags, followups = S.flags_and_followups(results)
+    assert flags == [] and followups == []
+
+
+def test_slots_run_respects_out_of_scope(monkeypatch):
+    slots = [S.Slot(part_id=f"p{n}", item_id=f"i{n}", path=str(n), item_title=t, item_description="", part_title=t,
+                    part_description="", categories=(c,), required=True, max_attachments=10)
+             for n, (t, c) in enumerate([("Roof", "roof_overview"), ("HP outdoor", "hp_outdoor_location")])]
+    monkeypatch.setattr(S, "load_slots", lambda items: (slots, []))
+    a = PhotoAnalysis(file="hp.jpg", sha256="0" * 64, category="hp_outdoor_location",
+                      categories=["hp_outdoor_location"], quality=PhotoQuality(blur_score=1, brightness=1, usable="good"),
+                      confidence="high")
+    calls = []
+    results, _ = S.run([a], [], {"hp.jpg": Path("hp.jpg")}, check=lambda s, p: calls.append(s.item_id),
+                       out_of_scope=lambda item_id: "declined" if item_id == "i1" else None)
+    by = {r.slot.item_id: r for r in results}
+    assert by["i1"].status == "not_applicable" and by["i1"].placements == [] and "declined" in by["i1"].notes[0]
+    assert "i1" not in calls  # a declined product's slot is never double-checked (no money spent on it)
+    assert by["i0"].status == "missing"  # the in-scope empty slot is still reported
+    assert S.flags_and_followups([by["i1"]]) == ([], [])
+
+
+def test_bad_input_is_refused_before_any_work(tmp_path):
+    v = VisitInput(visit_id="x", checklist={}, photos=[tmp_path / "nope.jpg", tmp_path / "nope.jpg"])
+    with pytest.raises(ValueError, match="photo not found"):
+        run_visit(v, mode="offline", out_root=None)
+
+
+def test_photo_flags_for_unusable_and_unclear_photos():
+    def pa(file, usable="good", needs_human=False):
+        return PhotoAnalysis(file=file, sha256=file.ljust(64, "0"), category="other", categories=["other"],
+                             quality=PhotoQuality(blur_score=1, brightness=1, usable=usable, issues=["blur"]),
+                             triaged_by=TriagedBy(needs_human=needs_human))
+    flags = triage.photo_flags([pa("ok.jpg"), pa("bad.jpg", "unusable"), pa("dark.jpg", "degraded", True)],
+                               already_flagged={"other.jpg"})
+    assert [f["id"].split("-")[1] for f in flags] == ["unusable", "unclear"]
+    assert triage.photo_flags([pa("bad.jpg", "unusable")], already_flagged={"bad.jpg"}) == []

@@ -86,3 +86,25 @@ def apply_to_context(ctx: VisitContext, analyses: list[PhotoAnalysis]) -> None:
     """Give the Fact Store the categories (announced-photo check). Unusable photos keep theirs: a blurry
     nameplate photo is still 'taken'; the poor-quality flag asks for a retake."""
     ctx.set_photo_categories({a.file: list(a.categories) for a in analyses})  # validated setter from #13
+
+
+def photo_flags(analyses: list[PhotoAnalysis], already_flagged: set[str] = frozenset()) -> list[dict]:
+    """Photo-level flags the planner must see even when other photos fill the slots: unusable photos (not used
+    anywhere) and photos no model could classify with confidence. Files in `already_flagged` are skipped."""
+    flags = []
+    for a in analyses:
+        if a.file in already_flagged:
+            continue
+        if a.quality.usable == "unusable":
+            why = ", ".join(a.quality.issues) or "see notes"
+            flags.append({"id": f"photo-unusable-{a.sha256[:8]}", "level": "low", "category": "quality",
+                          "text": f"Photo {a.file} is unusable ({why}) and was not used.",
+                          "evidence": [{"type": "photo", "file": a.file, "note": "; ".join(a.quality.notes)[:300]}],
+                          "suggestedAction": "Retake it if it showed something needed for planning."})
+        elif a.triaged_by.needs_human:
+            flags.append({"id": f"photo-unclear-{a.sha256[:8]}", "level": "low", "category": "quality",
+                          "text": f"No model could tell with confidence what photo {a.file} shows "
+                                  f"(best guess: {a.category}).",
+                          "evidence": [{"type": "photo", "file": a.file, "note": a.description[:200]}],
+                          "suggestedAction": "Look at the photo and sort it by hand."})
+    return flags

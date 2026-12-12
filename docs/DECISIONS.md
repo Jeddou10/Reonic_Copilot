@@ -2,6 +2,16 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Pipeline skeleton with the photo stages wired (A3)
+
+- **`copilot.pipeline.run_visit` runs the stages that exist and says which ones do not.** Ingest, triage (cascade by default) and slot assignment run for real; photo facts, transcript facts, item answering, grounding and flag rules are listed as `not_implemented` in `run.json`. The FilledChecklist only holds items this run really answered (today the Image items). Rejected: filling the other items with `missing` (that status means "no evidence found", but nobody looked).
+- **The item-topic map is built for the given checklist at runtime** (`build_item_topic_map`), not read from the example checklist's catalog file, so another checklist built from the same blocks works and its product scopes are known. A declined product makes its photo slots `not_applicable` (no double-check spend, no missing-photo flag).
+- **Every run saves** `triage.json`, `slots.json`, `fact_store.json`, `filled_checklist.json` and `run.json` (stages, timings, model calls, new spend, contract errors) under `out/runs/<visit>/<local time>/`. The output is validated against `contracts/filled_checklist.schema.json` on every run.
+- **The CLI spends nothing by default:** `--max-usd 0` allows cached model answers only; a new call is refused, the photo is degraded and the run continues. Raising it is a paid run (ask first).
+- **Photo-level flags:** an unusable photo, and a photo no model could classify, get a low-level quality flag even when other photos fill the slots, so the planner sees them.
+- Measured on the 48 catalog photos as one pseudo-visit (cache only, $0, 113 model calls): 9 photos escalated, 1 needs human; 16 Image items answered (9 filled, 5 needs_human, 2 missing: the optional power-of-attorney slots); 3 flags, 1 follow-up; output valid against the contract.
+- Owner: workstream A/B (asked by the user, 2026-12-12).
+
 ## 2026-12-12 — Vision escalation cascade: cheap first, stronger only on doubt, then a human (B2, B3)
 
 - **Decided with the user:** every vision decision runs on a ladder (`copilot.llm.cascade.run_cascade`). The next rung is asked only when a plain-code judge rejects the answer; when no rung is sure, the result is `needs_human`, never a guess.
