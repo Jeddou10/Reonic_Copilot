@@ -2,6 +2,15 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Flag photo-vs-talk disputes on topics no item asks about (C5, Cross-Check rule C, X2)
+
+- **Decided:** the generic conflict flag also fires for a claim with `crossSourceDisagreement` on a topic that no checklist item links. It goes on the in-scope items that ask about a topic of the **same entity type**. Its evidence comes from both sides (`claim_evidence` on each side), so grounding keeps the flag. c-001: 2 collectors on both roof photos vs "Three. Flat collectors." (#183) is flagged on the "Solar thermal" item; the key wants a "collector" flag. Before, it was dropped silently, against AGENTS rule 3.
+- `covered` keeps its meaning: topics of a rule that fired get no generic flag.
+- **Not flagged:** photo-vs-photo ties on unlinked topics (noise, e.g. two meter readings), and entity types no in-scope item asks about.
+- **Rejected:** flagging every unlinked disputed topic (no item to attach to, so grounding would show it without context).
+- **Eval (cache only, $0):** unchanged, flag recall 25/40. Stage-5 transcript facts are not cached, so no photo-vs-talk dispute exists in the eval runs yet.
+- Owner: Cross-Check (stage 6); C5 owner reviews.
+
 ## 2026-12-12 — Transcript facts run before photo slots (stage order fix)
 
 - **Decided:** in `run_visit`, stage 5 (transcript facts) now runs right after ingest, before triage and slot assignment. The product-scope topics (`customer.wants_heat_pump`, `customer.wants_pv`) have `sources: ["talk"]`, and slot assignment (stage 3) asks the Fact Store which products were declined; before, it asked before any transcript fact existed, so a declined heat pump still got `missing` heat-pump photo slots with missing-photo flags and follow-ups.

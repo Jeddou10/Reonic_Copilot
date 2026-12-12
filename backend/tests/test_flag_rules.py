@@ -22,7 +22,8 @@ LINES = [(0.0, "Speaker 2", "The heat pump, yes, we want that."),
          (15.0, "Speaker 2", "The roof is asbestos sheets."),
          (18.0, "Speaker 2", "We have a tank somewhere I think."),
          (21.0, "Speaker 2", "And we want a wallbox for the car."),
-         (24.0, "Speaker 2", "Solar panels, no, not for us.")]
+         (24.0, "Speaker 2", "Solar panels, no, not for us."),
+         (27.0, "Speaker 2", "Three. Flat collectors.")]
 
 
 def store() -> FactStore:
@@ -241,3 +242,38 @@ def test_follow_ups_from_store_questions_use_planner_wording():
     _, followups = R.run(s, ITEM_MAP)
     assert any(q["question"] == "The sources disagree on the tile type: which is right?" for q in followups)
     assert not any("below 0.5" in q["question"] or "Equally strong" in q["question"] for q in followups)
+
+
+# ------------------------------------------------------------------------------------------- disputes on unlinked topics
+
+
+def test_photo_vs_talk_dispute_on_a_topic_no_item_asks_is_flagged_on_the_same_kind_of_item():
+    """c-001: two collectors on both roof photos, the homeowner says "Three." No item asks the collector count, but
+    the "Solar thermal" item asks about solar_thermal, so the dispute goes there with both sides as evidence."""
+    s = store()
+    photo(s, "solar_thermal.collector_count", 2, "roof1.jpg")
+    photo(s, "solar_thermal.collector_count", 2, "roof2.jpg")
+    talk(s, "solar_thermal.collector_count", 3, 8, "Three.")
+    assert "solar_thermal.collector_count" not in {t for link in ITEM_MAP.links.values() for t in link.topics}
+    f = flags_of(s)["rule-conflict-solar_thermal.collector_count"]
+    solar_items = {i for i, link in ITEM_MAP.links.items() if "solar_thermal.present" in link.topics}
+    assert "collector count" in f["text"] and "2" in f["text"] and "3" in f["text"]
+    assert solar_items and solar_items <= set(f["itemIds"])
+    types = {e["type"] for e in f["evidence"]}
+    assert types == {"photo", "transcript"}  # both sides, so the grounding verifier keeps the flag
+    jsonschema.validate({"flags": [f]}, {"type": "object", "properties": {"flags": {"type": "array",
+                         "items": SCHEMA["$defs"]["Flag"]}}, "$defs": SCHEMA["$defs"]})
+
+
+def test_photo_vs_photo_tie_on_an_unlinked_topic_stays_quiet():
+    s = store()
+    photo(s, "solar_thermal.collector_count", 2, "roof1.jpg")
+    photo(s, "solar_thermal.collector_count", 3, "roof2.jpg")
+    assert "rule-conflict-solar_thermal.collector_count" not in flags_of(s)
+
+
+def test_dispute_on_a_kind_of_thing_no_item_asks_about_stays_quiet():
+    s = store()
+    photo(s, "wallbox_existing.present", True, "garden.jpg")
+    talk(s, "wallbox_existing.present", False, 6, "And we want a wallbox for the car.")
+    assert "rule-conflict-wallbox_existing.present" not in flags_of(s)

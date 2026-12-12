@@ -2713,7 +2713,8 @@
                 "backend/tests/test_flag_rules.py"
               ],
               "updated": "2026-12-12"
-            }
+            },
+            {"id": "fl.unlinked", "title": "Photo-vs-talk disputes on topics no item asks are flagged on the same kind of item", "status": "done", "task": "C5", "detail": "Generic conflict flag: a crossSourceDisagreement on an unlinked topic (c-001: 2 collectors on the photos, 'Three.' said) goes on the in-scope items of the same entity type (the Solar thermal item), with evidence from both sides. Photo-vs-photo ties and kinds no item asks about stay quiet.", "files": ["backend/src/copilot/flags/rules.py"], "tests": ["backend/tests/test_flag_rules.py"], "detect": {"grep": "def _items_by_entity_type", "path": "backend/src/copilot/flags/rules.py"}, "updated": "2026-12-12"}
           ]
         },
         {
