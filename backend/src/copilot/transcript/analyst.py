@@ -496,8 +496,9 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
                     and (not g.chained or _answer_revised(g))):
                 # the same customer's earlier wish is no fact here: nothing to supersede, the later wish stands as said
                 continue
-            if not olds and _remeasured(g):
-                continue
+            if not olds and _remeasured(g) and not any(o is not g and o.entity == g.entity
+                                                         and o.candidate.topic == c.topic for o in selected):
+                continue  # no other figure on the topic either: on `min` topics an old one would still win
             matches = [old for old in olds if _correction_targets(g, old, store)]
             if len(matches) != 1:
                 held.add((g.entity, c.topic))

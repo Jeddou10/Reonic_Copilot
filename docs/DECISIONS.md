@@ -8,6 +8,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - the earlier figure is not a recorded fact;
   - it was said by the same speaker, 1–3 turns before;
   - the correcting turn has no hedge and no question.
+  - no other figure is selected on the same topic. Otherwise, on `min` topics an earlier wrong figure would still win; this guard was added after the review of PR #94.
 
   Before, the topic was held as `unverified_correction`.
 - **Why:** after the prompt v3 refill, c-003's passage width ("Hold on. Yeah, the frame takes some off. Seventy-six clear.", linked to "The door is... eighty.") was held back by grounding, not missed by the model. The passage answer said only "185 cm".
