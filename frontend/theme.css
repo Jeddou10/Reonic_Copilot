@@ -72,7 +72,7 @@
 [data-theme="dark"] .column { background: #141821; }
 [data-theme="dark"] .column.is-target { background: #1e2040; }
 [data-theme="dark"] .card-model { background: radial-gradient(ellipse 70% 60% at 50% 62%, #232838 0%, #161a22 100%); }
-[data-theme="dark"] .brand-mark img { filter: brightness(0) invert(1); opacity: .92; }
+[data-theme="dark"] .brand-name b { color: var(--accent); }
 [data-theme="dark"] .card-more { background: #161a22eb; }
 [data-theme="dark"] .card-marked { border-color: #5c4515; }
 [data-theme="dark"] :is(.menu-item.is-danger:hover, .menu-item.is-danger:focus-visible) { background: #3a1719; }
@@ -141,7 +141,9 @@
     linear-gradient(#fff, #fff) right top / 7px 100% no-repeat,
     linear-gradient(180deg, var(--santa), var(--santa-2));
 }
-[data-theme="christmas"] :is(.topbar-inner, .sidebar) .brand-mark img { filter: brightness(0) invert(1); }
+[data-theme="christmas"] :is(.topbar-inner, .sidebar) .brand-tile { fill: #fff; }
+[data-theme="christmas"] :is(.topbar-inner, .sidebar) .brand-glyph { stroke: var(--santa); }
+[data-theme="christmas"] :is(.topbar-inner, .sidebar) :is(.brand-name, .brand-name b) { color: #fff; }
 [data-theme="christmas"] .brand { position: relative; }
 [data-theme="christmas"] .brand::before {
   content: ""; position: absolute; left: -9px; top: -14px; z-index: 1; width: 27px; height: 23px; pointer-events: none;

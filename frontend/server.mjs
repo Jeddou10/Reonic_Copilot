@@ -37,6 +37,7 @@ const publicFiles = new Map([
   ['/summary-disclosure.js', 'summary-disclosure.js'],
   ['/reonic_logo.png', 'reonic_logo.png'],
   ['/reonic_logo_mark.png', 'reonic_logo_mark.png'],
+  ['/visitlens-logo.svg', 'visitlens-logo.svg'],
   ['/vendor/jspdf.umd.min.js', 'vendor/jspdf.umd.min.js'],
   ['/data/checklist.json', `${dataFolder}/checklist/checklist.example.en.json`],
   ['/data/transcript-1.json', `${dataFolder}/transcripts/transcript-1.json`],
@@ -51,6 +52,7 @@ const mimeTypes = {
   '.jpeg': 'image/jpeg',
   '.jpg': 'image/jpeg',
   '.png': 'image/png',
+  '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
 };
 
