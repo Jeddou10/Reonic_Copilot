@@ -352,7 +352,7 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
                          "hiddenItems": assembly.visibility.hidden, "undecidedItems": assembly.visibility.undecided},
            "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                    "newSpendUsd": round(sum(c.get("usd", 0.0) for c in calls), 4)},
-           "refine": report.summary(), "contractErrors": pl.contract_errors(filled)}
+           "refine": report.summary(), "contractErrors": pl.contract_errors(filled) + pl.fact_store_errors(store)}
     # the slugged id, like run_visit: the refine folder sits next to its pipeline runs and never leaves out_root
     run_dir = (out_root / pl.slug_visit_id(visit.visit_id) / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-refine")
                if out_root else None)
