@@ -306,6 +306,7 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
     else:
         timer.stages += [{"stage": "slots", "status": "reused"}, {"stage": "photo_facts", "status": "reused"}]
 
+    timer.stages.append({"stage": "transcript_facts", "status": "reused"})  # transcript facts stay in the copied store
     checked = pl.answer_and_check(visit, items, item_map, store, analyses, slot_results, timer, user_answers)
     by_file = slotmod.slots_by_file(checked.slots)
     for iid, why in checked.assembly.visibility.hidden.items():  # an edit on a hidden item is kept, not shown
@@ -340,7 +341,7 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
            "refine": report.summary(), "contractErrors": pl.contract_errors(filled)}
     run_dir = out_root / visit.visit_id / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-refine") if out_root else None
     if run_dir is not None:
-        pl._save(run_dir, filled, run, slot_results, store, inspect_report, checked.grounding)
+        pl._save(run_dir, filled, run, slot_results, store, inspect_report, grounding=checked.grounding)
         (run_dir / "refine.json").write_text(json.dumps(report.dump(), indent=1, ensure_ascii=False), encoding="utf-8")
     out = pl.PipelineResult(filled, run, analyses, slot_results, store, run_dir, inspect_report, visit=visit,
                             items=items, item_map=item_map, user_answers=user_answers)

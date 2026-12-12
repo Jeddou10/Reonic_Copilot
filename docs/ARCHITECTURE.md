@@ -163,6 +163,15 @@ backend/src/copilot/
 
 Every pipeline run writes its intermediate outputs to `out/runs/<visit>/<timestamp>/` so we can inspect and replay any stage.
 
+The standalone C6 voice-note command produces Reonic transcript JSON before ingest. The visit manifest can load
+that sidecar alongside the meeting transcript, with indices scoped to its audio file. The command does not run
+the Transcript Analyst or the rest of the pipeline. Stage 5 maps meeting roles once; it reads each source with
+40-turn windows and a 10-turn overlap (also bounded by character count). Its adapter checks exact source spans
+and sends supported assertions to `record_fact`. The stage does not translate quotes or draft checklist answers.
+On the CLI, `--voice-note` can instead transcribe raw recordings at ingest and register them in the same context.
+The Fact Store preserves meeting and memo evidence separately and surfaces disagreements between recordings
+without changing the precedence of spoken facts.
+
 ## Frontend (planned)
 
 Three panes for the consultant and planner:
@@ -177,4 +186,3 @@ Editing a field or dropping in a photo triggers the refine endpoint and visibly 
 - Exact model choice per stage and image resolution; measure cost per visit.
 - Do we call the vision model once per photo with all questions, or per category? Start with one triage call plus one category-specific fact call.
 - How to present confidence: numbers or three levels?
-- Voice note path: speech-to-text into the same transcript format, so the rest of the pipeline is unchanged.

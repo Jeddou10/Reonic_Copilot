@@ -19,6 +19,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
+from copilot.fusion.localized import LOCAL_CORRECTION, LOCAL_NOT_NUMBER, measurement_text, needs_quantity_review
+
 UNITS = {
     "zero": 0, "oh": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
     "nine": 9,
@@ -263,6 +265,7 @@ def quote_conversion_factors(quote: str, topic_unit: str | None) -> set[float]:
 _OTHER_KIND_UNITS: list[tuple[re.Pattern, str | None]] = [
     (re.compile(_AFTER_NUMBER + r"(?P<u>(?:square|cubic|sq)\s?met(?:re|er)s?\b|sq\s?m\b|sqm\b|per\s?cent\b|%)"), "other"),
     (re.compile(_AFTER_DIGIT + r"(?P<u>m[23])(?!\d)"), "other"),
+    (re.compile(_AFTER_NUMBER + r"(?P<u>(?:lux|lx|hours?)\b)"), "other"),
 ]
 # A unit word standing alone right after a number's clause: "Seventy. Centimetres.", "Sixty-six hundred. Kilowatt
 # hours." (a pause written as a full stop). It belongs to that number. The unit nouns are stray_unit_word's: the noun
@@ -321,8 +324,8 @@ def _bound_units(t: str) -> list[tuple[int, int, str, bool]]:
 # (never 40), "the end of two thousand, sorry, ... the end of 2005" (never 2000). "no" counts as a cue only with
 # punctuation after it: "no insulation, 18 cm" still gives 18.
 _NOT_NUMBER = re.compile(r"\bnot\s+(?:\d+(?:[.,]\d+)*|(?:(?:" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True))
-                         + r")\b[\s-]*)+)")
-_CORRECTION_CUE = re.compile(r"\bno[,.!]|\bsorry\b|\bi mean\b|\bcorrection\b")
+                         + r")\b[\s-]*)+)|" + LOCAL_NOT_NUMBER)
+_CORRECTION_CUE = re.compile(r"\bno[,.!]|\bsorry\b|\bi mean\b|\bcorrection\b|" + LOCAL_CORRECTION)
 
 
 def _without_retracted(t: str) -> str:
@@ -335,13 +338,19 @@ def _without_retracted(t: str) -> str:
     return t
 
 
-def roundtrip_readings(quote: str, topic_unit: str | None, year: bool = False) -> list[tuple[set[float], set[float]]]:
+def roundtrip_readings(quote: str, topic_unit: str | None, year: bool = False, *, include_retracted: bool = False,
+                       ) -> list[tuple[set[float], set[float]]]:
     """(readings, factors) per number of the quote, for the round-trip check. A number said with its own unit
     ("seventy centimetres", "8000 watts", "Seventy. Centimetres.") is rescaled only by that unit's conversion into the
     topic's unit, and is no reading at all when the unit cannot convert ("nine kW" on a distance, "fifty percent" on a
     pitch, any unit on a topic without one). A number without a unit uses the quote-level factors: "About three from
     the neighbour and the unit is 9 kW" still verifies 3 m, "seventy centimetres so 0.7 metres" no longer 70 m."""
-    t = _without_retracted(strip_compound_units(quote, topic_unit))
+    quote = measurement_text(quote)
+    if needs_quantity_review(quote, check_separator=False):
+        return []
+    t = strip_compound_units(quote, topic_unit)
+    if not include_retracted:
+        t = _without_retracted(t)
     fallback = quote_conversion_factors(quote, topic_unit)
     out: list[tuple[set[float], set[float]]] = []
 
@@ -476,6 +485,8 @@ def _parse_numeral(tok: str) -> list[float] | None:
         return [float(tok)]
     whole, frac = m.groups()
     decimal = float(f"{whole}.{frac}")
+    if int(whole) == 0:
+        return [decimal]  # 0,072 is a decimal, not a grouped integer 72.
     if len(frac) == 3 and "," in tok:
         return [float(whole + frac), decimal]  # thousands separator is the more common reading
     if len(frac) == 3:

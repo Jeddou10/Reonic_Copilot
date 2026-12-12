@@ -40,7 +40,7 @@ def test_radio_edit_becomes_a_user_answer_and_a_store_correction(first):
     assert rep.flags_added and rep.changed_items[0]["itemId"] == listed["id"]
     # only the code stages ran again
     assert rep.reran == ["flag_rules", "grounding", "assembly"]
-    assert rep.reused == ["triage", "slots", "photo_facts"]
+    assert rep.reused == ["triage", "slots", "photo_facts", "transcript_facts"]
     assert new.run["contractErrors"] == [] and contract_errors(new.filled) == []
     assert new.run["llm"]["calls"] == 0
 
