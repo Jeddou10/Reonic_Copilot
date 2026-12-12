@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Photo slots for any checklist: a part is found by its title when its id is unknown (B3)
+
+- **Decided:** `load_slots` looks a checklist Image part up by its id in `data/catalog/slot_category_map.json` and, when the id is unknown (any checklist other than the example), by its part title: the same words (case, punctuation and a plural -s ignored), or a map title of 25+ characters that the part title extends. Anything else is reported as "no category map entry", never guessed. A match that is not word-for-word is reported in the warnings. A title whose map entries disagree on categories, `verify` or note matches nothing.
+- **Why:** the testing session found that the map is keyed by the example checklist's part ids, so a new checklist got no photo slots at all: every part was "no category map entry". The challenge asks for any checklist.
+- **Rejected:** the item map's similarity ratio (0.88): a review found that sibling parts differ by one word or digit, so "Location of the heat pump outdoor unit" took the indoor categories and "Meter 1.8.0" the 2.8.0 `verify` (wrong reading confirmed by the strong check); regenerating the map per checklist (`scripts/build_slot_category_map.py` needs a person to run it and fails on unknown titles); keying the map by title only (ids stay exact for the example checklist).
+- Owner: B3 (supervisor session, from the tester's report).
+
 ## 2026-12-12 — Several measurement points of one passage: the lowest wins (C3)
 
 - **Decided (supervisor's design, map point `fs.minpoint`):** in transcript 3 the consultant measures the delivery path of the indoor unit: "One eighty-five. To the underside of the beam." (seg 63), then "one ninety-eight high" for the door (seg 68), then "So the lowest point is the beam on the stairs." (seg 70). The correction chain took the later 198 as a correction of 185, so 198 won. `contracts/topics.json` now has `"aggregate": "min"` on `hp_indoor.passage_height_cm` and `hp_indoor.passage_width_cm` only (`topics.py` refuses other values and non-number or multi-valued topics at load).
