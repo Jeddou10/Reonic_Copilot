@@ -63,13 +63,14 @@ The only way into the store. It rejects, with a reason the agent sees:
 - unknown topic (except `other.<label>`, which is stored for review and never used for answers),
 - a value that does not fit the topic's type, enum or unit,
 - a kind not in the topic's `eligibleKinds` (e.g. a proposal on a wish topic),
+- a kind that does not fit its evidence: `observed` and `absent_observed` need photo or OCR evidence; `stated`, `hedged`, `wish`, `proposal` and `announced` need transcript, voice-note or email evidence, or a user correction (`measured`, `estimated` and `inferred` may come from any source: a distance judged by eye on a photo is `estimated`),
 - evidence pointing to a photo or segment that does not exist in this visit,
 - a transcript fact without a quote, a photo fact without a file,
 - a voice-note fact whose audio file is not in the visit, or without the segment indices of its speech-to-text.
 
 Normalization happens here, in code: numbers in words ("seven forty" -> 7.40, "two oh two" -> 2.02, "sixty-six hundred" -> 6600), units, spelled IDs ("one E S Y, one one six one ..." -> `1ESY1161...`). Where a spelled character is ambiguous ("one" as 1 or I, "oh" as 0 or O) both versions go into `candidates`.
 
-Fact ids are a hash of entity, topic, value and evidence, so reruns produce identical ids and diffs between runs are meaningful.
+Fact ids are a hash of entity, topic, value, kind and evidence, so reruns produce identical ids and diffs between runs are meaningful.
 
 ## 5. Resolution: from facts to claims (code)
 
@@ -87,7 +88,7 @@ For each entity and topic, over facts that are `active`, verified, about the vis
    | `text` | notes, cabinet condition text, brand | The only place a model is asked |
    | `none` | wishes, timeline, ownership, DOB, §14a | Single source: correction chain and verifier only |
 
-3. **Pick a winner** by precedence: user > measured > observed > stated by consultant > stated by homeowner > stated by other present person > estimated > hedged > inferred. Photo facts with `obstructed`, `dark`, `blur`, `reflection` or `ai_text_artifact` drop below `stated`.
+3. **Pick a winner** by precedence: user > measured > observed > stated by consultant > stated by homeowner > stated by other present person > estimated > hedged > inferred. Photo facts with `obstructed`, `dark`, `blur`, `reflection` or `ai_text_artifact` drop below `stated`. A wish belongs to the customer: a consultant's `wish` (repeating it, or noting it in a voice note) still counts, but ranks below every customer statement.
 4. **Status:**
    - all eligible facts agree -> `resolved`;
    - they disagree and precedence decides -> `resolved`, losers listed in `opposing`. When the loser came from a different source (photo vs. talk), `crossSourceDisagreement` is set and the **item becomes `conflict` with the stronger value preselected** (`draft_for_item`: `suggested`, `alternatives`), so the planner sees and confirms it. A planner edit settles it: a claim won by `user` never has `crossSourceDisagreement`;
@@ -95,7 +96,7 @@ For each entity and topic, over facts that are `active`, verified, about the vis
    - they disagree and precedence cannot decide -> `conflict`, plus an open question;
    - only low-quality evidence -> `needs_human`, plus an open question;
    - no eligible fact -> `unknown`; if the checklist needs it, an open question. Talk facts whose speaker is not yet mapped to a role are not eligible (fail closed); the explanation says how many wait for their speaker.
-   - personal-data topics without a `stated` fact from the right person -> `needs_human`.
+   - personal-data topics without a `stated` fact from the right person or a planner edit -> `needs_human`.
 
 The claim stores the `rule` that decided, so the UI and the Verifier can show and recheck it.
 
@@ -116,10 +117,11 @@ The Inspector answers one question at a time, into the same typed topic, or answ
 
 The Verifier never trusts the writer; it recomputes. On every fact:
 
+- **Confidence** is capped by how sure the speaker was: `hedged` at 0.45 (a lone hedge stays below the resolver's 0.5 minimum, so `needs_human`), `estimated` at 0.6. Two independent sources together still fill the item.
 - **Quote** appears verbatim (after whitespace and case normalization) in the cited segments, of the meeting transcript or of the voice note's speech-to-text; otherwise reject. Voice-note segments are addressed by (file, index) and their speaker is the consultant.
 - **Speaker role** recorded on the fact matches the speaker map for the cited segment.
 - **Number round-trip:** the normalized value can be re-derived from the quote ("seven forty" really gives 7.40).
-- **Correction order:** a superseding fact is later in time than the fact it replaces.
+- **Correction order:** a superseding fact is later in time than the fact it replaces, and both are talk facts of the same speaker: talk never supersedes a photo fact (or the reverse); precedence decides. A fact is `superseded` exactly while an active fact corrects it: if the correction is rejected later (by a reviewer or after the speaker map changed), the corrected fact counts again.
 - **Photo** file exists in the visit; region inside the image; confidence capped by `photoQuality`.
 - **Digits from photos** (meter numbers, readings, fuse labels) agree with an OCR pass; otherwise `needs_human`.
 - **Scope:** facts about `other_property` entities or from `media` speakers are never linked to a claim. Talk facts from a speaker with no role yet wait until the Transcript Analyst maps it.
@@ -203,4 +205,5 @@ Behaviour worth knowing:
 - **Product scope (2026-12-11)**: `customer.wants_pv` and `customer.wants_heat_pump` (kinds `wish` and `stated` only: the consultant's proposal never counts). When one resolves to `false`, every item the map scopes to that product is drafted `not_applicable` with `suggested=True` and the customer's fact as evidence, and `required_topics(items, store)` leaves those items out, so `store.set_required_topics(...)` drops their `missing` questions. Unknown scope changes nothing. Caveat: scope comes from section names, so the meter cabinet and building sections of the PV block count as PV.
 - **Any checklist (2026-12-11)**: `scripts/build_item_topic_map.py` calls `mapping.build_item_topic_map`. Items are matched to hints by normalized title (exact, a 25+ character prefix, or a close ratio of 0.88 or more); short titles must match exactly. Option value maps come from the option texts: Yes/Ja and No/Nein for booleans, ranges such as `< 3 m`, `3-8 m`, `more than 8 m` for numbers (a measured value is placed in the checklist's own ranges at draft time, closed ranges winning at the edges), enum values by their words. A hint's `valueMap` only overrides what the texts cannot say. Items with no hint go to the optional `proposer(item, catalog)`; its topics and value map are validated and dropped if wrong. Without a proposer they stay unmapped and are listed in the report. The model proposer is not wired yet (`copilot.llm` has only `vision_json` so far); `proposal_prompt` already builds its prompt.
 - **Photo categories (2026-12-11)**: `contracts/photo_categories.json` is the only category vocabulary. `evidence.photo_announced` uses the same names (all but `other`), the photo catalog uses them, and triage must set them through `ctx.set_photo_categories`.
-- **Open work**: an LLM `text_judge` for `text` topics (via `copilot.llm`); entity merging by alias across extractors (supported by `add_entity(..., aliases=...)`, not yet used by any extractor).
+- **Second review (2026-12-12)**: the kind must fit the evidence (a talk fact labelled `observed` used to outrank every statement); `supersedes` only within one speaker's talk; a consultant's `wish` ranks below the customer's; a planner edit fills personal data; `hedged`/`estimated` confidence caps; free text that adds a negation ("not in the basement") no longer agrees by substring; an announced photo only counts from an eligible speaker (mapped, not `media`); a rejected correction gives the corrected fact back; `reject_fact` followed by a speaker change no longer crashes; a unit word inside a value is read ("seventy centimetres" -> 0.7 m in an m topic); the number round-trip rescales only by a real unit conversion into the topic's unit (a pitch of 4 no longer passes for "forty degrees"); merging entities (`add_entity(id, aliases=[...])`) moves facts recorded under an alias to the merged entity and refuses merges across types or scopes; on multi-valued topics the extractor marks a replacement with `supersedes` (the resolver cannot tell a replacement from an addition); on multi-valued topics each value needs `min_confidence` from independent sources (a lone hedge is a candidate with a question, not an answer); a fact recorded again after an entity merge is a duplicate of the moved fact; text containment is by whole words, and negations include `cannot`, `neither`/`nor` and any `n't` word, so "uninsulated" disagrees with "insulated". Regression tests: `backend/tests/test_fact_store_rules.py`.
+- **Open work**: an LLM `text_judge` for `text` topics (via `copilot.llm`); deciding which entities to merge (`add_entity(..., aliases=...)` works, but no extractor proposes merges yet); ranges and lower bounds ("ten, twelve metres", "at least 6"); several measurement points of one passage (the lowest should win, not the latest); number agreement uses the topic's buckets from the example checklist instead of the active checklist's ranges.

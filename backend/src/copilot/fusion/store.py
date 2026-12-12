@@ -35,9 +35,10 @@ from copilot.fusion.models import (
     QuestionTarget,
     SpeakerRole,
     SpeakerRoleName,
+    Verification,
     WriteResult,
 )
-from copilot.fusion.resolve import ResolveSettings, question_id, resolve_topic
+from copilot.fusion.resolve import ResolveSettings, is_eligible, question_id, resolve_topic
 from copilot.fusion.topics import OTHER_PREFIX, TopicCatalog, default_catalog
 from copilot.fusion.verify import fact_time, verify_fact
 
@@ -62,6 +63,8 @@ class FactStore:
         self.text_judge = text_judge
         self.entities: dict[str, Entity] = {}
         self._alias: dict[str, str] = {}
+        self._merged_ids: dict[str, str] = {}
+        """Id a fact would get under its merged entity -> the id it keeps (ids never change, so links stay valid)."""
         self.facts: dict[str, Fact] = {}
         self.speakers: dict[str, SpeakerRole] = {}
         self.questions: dict[str, OpenQuestion] = {}
@@ -78,8 +81,19 @@ class FactStore:
     def add_entity(
         self, id: str, *, scope: str = "visited_property", label: str | None = None, aliases: Iterable[str] = ()
     ) -> Entity:
-        """Create or merge an entity. Use scope='other_property' for the neighbour's house, a rented house, etc."""
+        """Create or merge an entity. Use scope='other_property' for the neighbour's house, a rented house, etc.
+        `aliases` are other ids for the same thing (e.g. 'meter:attic' once its number shows it is 'meter:main'):
+        facts already recorded under an alias move to this entity, so nothing drops out of resolution."""
         canonical = self.canonical_entity(id)
+        aliases = [self.canonical_entity(a) for a in aliases]
+        aliases = list(dict.fromkeys(a for a in aliases if a != canonical))
+        for a in aliases:
+            if entity_type(a) != entity_type(canonical):
+                raise ValueError(f"cannot merge '{a}' into '{canonical}': different entity types")
+            merged = self.entities.get(a)
+            target_scope = self.entities[canonical].scope if canonical in self.entities else scope
+            if merged is not None and merged.scope != target_scope:
+                raise ValueError(f"cannot merge '{a}' ({merged.scope}) into '{canonical}' ({target_scope})")
         if canonical in self.entities:
             ent = self.entities[canonical]
             new_aliases = sorted(set(ent.aliases) | set(aliases))
@@ -90,8 +104,40 @@ class FactStore:
         self.entities[canonical] = ent
         for a in ent.aliases:
             self._alias[a] = canonical
+        for a in aliases:
+            self._merge_into(a, canonical)
         self._dirty |= {k for k in self._keys() if k[0] == canonical}
         return ent
+
+    def _merge_into(self, alias: str, canonical: str) -> None:
+        """Move everything recorded under `alias` to `canonical`. Fact ids stay (supersedes links keep working)."""
+        for prev, target in list(self._alias.items()):
+            if target == alias:
+                self._alias[prev] = canonical  # chains: an older alias of the alias points to the new entity
+        old = self.entities.pop(alias, None)
+        if old is not None and old.aliases:
+            ent = self.entities[canonical]
+            self.entities[canonical] = ent.model_copy(update={"aliases": sorted(set(ent.aliases) | set(old.aliases))})
+        for fid, f in list(self.facts.items()):
+            if f.entity == alias:
+                self.facts[fid] = f.model_copy(update={"entity": canonical})
+                self._dirty.add((canonical, f.topic))
+        for key in [k for k in self._claims if k[0] == alias]:
+            del self._claims[key]
+        for qid in [qid for qid, q in self.questions.items()
+                    if q.entity == alias and q.asked_by == "resolver" and q.status == "open"]:
+            del self.questions[qid]  # recomputed for the merged entity at the next resolve
+        self._dirty = {k for k in self._dirty if k[0] != alias}
+        self._index_merged_ids()
+
+    def _index_merged_ids(self) -> None:
+        """Facts moved by a merge keep their ids; map the id the same fact would get now to the kept id, so recording
+        it again (e.g. a rerun of the extractor) is a duplicate, not a second fact counted twice."""
+        self._merged_ids = {}
+        for fid, f in self.facts.items():
+            now = fact_id(f.entity, f.topic, f.value, f.kind, [e.dump() for e in f.evidence])
+            if now != fid:
+                self._merged_ids[now] = fid
 
     def canonical_entity(self, id: str) -> str:
         return self._alias.get(id, id)
@@ -134,6 +180,8 @@ class FactStore:
             fi = fact_in if isinstance(fact_in, FactIn) else FactIn.model_validate(fact_in)
         except ValidationError as exc:  # tell the agent what is wrong
             return WriteResult(ok=False, reasons=[f"invalid fact: {exc}"])
+        if fi.entity:  # an alias names the merged entity (also for the supersedes check in the gate)
+            fi = fi.model_copy(update={"entity": self.canonical_entity(fi.entity)})
 
         norm, errors = check_and_normalize(fi, self.catalog, self.context, self.facts, allow_user=allow_user)
         if errors or norm is None:
@@ -143,6 +191,7 @@ class FactStore:
         if entity_id not in self.entities:
             self.add_entity(entity_id)
         fid = fact_id(entity_id, fi.topic, norm["value"], fi.kind, [e.dump() for e in fi.evidence])
+        fid = self._merged_ids.get(fid, fid)
         if fid in self.facts:
             existing = self.facts[fid]
             return WriteResult(ok=existing.status != "rejected", fact_id=fid, status=existing.status, duplicate=True,
@@ -171,17 +220,17 @@ class FactStore:
         """Used by the Grounding Verifier or a human reviewer. The fact stays in history as rejected."""
         f = self.facts[fid]
         checks = (f.verification.checks if f.verification else []) + ["rejected_by_review"]
-        self.facts[fid] = f.model_copy(update={"status": "rejected", "verification": {"passed": False, "checks": checks, "reason": reason}})
-        if f.supersedes and f.status == "active" and self.facts.get(f.supersedes, f).status == "superseded":
-            self.facts[f.supersedes] = self.facts[f.supersedes].model_copy(update={"status": "active"})  # undo the correction
+        # a real Verification object: model_copy does not validate, and a dict here crashed a later reverify()
+        self.facts[fid] = f.model_copy(update={"status": "rejected",
+                                               "verification": Verification(passed=False, checks=checks, reason=reason)})
         self._dirty.add((f.entity, f.topic))
+        self._sync_supersedes()  # a rejected correction no longer replaces what it corrected
 
     def reverify(self) -> list[str]:
-        """Re-run fact verification (e.g. after the speaker map changed). Returns ids whose status changed."""
-        changed = []
+        """Re-run fact verification (e.g. after the speaker map changed). Returns ids whose status changed.
+        Superseded facts are re-verified too: if their correction is rejected now, they count again."""
+        before = {fid: (f.status, f.speaker_role) for fid, f in self.facts.items()}
         for fid, f in list(self.facts.items()):
-            if f.status == "superseded":
-                continue
             topic = self.catalog.get(f.topic)
             auto_role = f.verification is not None and "speaker_role_filled" in f.verification.checks
             base = f.model_copy(update={"speaker_role": None if auto_role else f.speaker_role})
@@ -191,11 +240,23 @@ class FactStore:
                 new.verification, new.status = f.verification, "rejected"
             else:
                 new.status = "active" if ver.passed else "rejected"
-            if new.status != f.status or new.speaker_role != f.speaker_role:
-                changed.append(fid)
-                self._dirty.add((f.entity, f.topic))
             self.facts[fid] = new
+        self._sync_supersedes()
+        changed = [fid for fid, f in self.facts.items() if before.get(fid) != (f.status, f.speaker_role)]
+        self._dirty |= {(self.facts[fid].entity, self.facts[fid].topic) for fid in changed}
         return changed
+
+    def _sync_supersedes(self) -> None:
+        """A fact is `superseded` exactly while a fact that is not rejected corrects it (in a chain A <- B <- C,
+        B still corrects A after C took its place). Rejected facts stay rejected."""
+        correcting = {f.supersedes for f in self.facts.values() if f.supersedes and f.status != "rejected"}
+        for fid, f in list(self.facts.items()):
+            if f.status == "rejected":
+                continue
+            want = "superseded" if fid in correcting else "active"
+            if f.status != want:
+                self.facts[fid] = f.model_copy(update={"status": want})
+                self._dirty.add((f.entity, f.topic))
 
     def fact(self, fid: str) -> Fact | None:
         return self.facts.get(fid)
@@ -371,7 +432,11 @@ class FactStore:
             return
         present = {c for cs in cats.values() for c in cs}
         for f in self.facts.values():
-            if f.topic != "evidence.photo_announced" or f.status != "active" or f.verification and not f.verification.passed:
+            if f.topic != "evidence.photo_announced":
+                continue
+            # same rules as any claim: active, verified, from a mapped speaker that is not a video or a neighbour
+            entity = self.entities.get(f.entity) or Entity(id=f.entity, type=entity_type(f.entity))
+            if not is_eligible(f, entity, self.catalog):
                 continue
             for cat in f.value if isinstance(f.value, list) else [f.value]:
                 if cat in present:
@@ -434,6 +499,7 @@ class FactStore:
         for q in data["questions"]:
             store.questions[q["id"]] = OpenQuestion.model_validate(q)
         store._dirty = store._keys()
+        store._index_merged_ids()
         return store
 
 

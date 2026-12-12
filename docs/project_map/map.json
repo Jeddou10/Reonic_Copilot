@@ -1213,80 +1213,228 @@
             "B4"
           ],
           "description": "Category-specific facts from photos, written with record_fact.",
-          "paths": [],
+          "paths": [
+            "backend/src/copilot/photos/inspect.py",
+            "backend/src/copilot/photos/prompts/inspect.md",
+            "backend/src/copilot/photos/prompts/digit_read.md",
+            "eval/inspect_eval.py"
+          ],
           "points": [
             {
               "id": "pf.tile",
               "title": "Tile type and roof covering",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "CATEGORY_TOPICS asks roof.tile_type on roof overview and close-up photos (sol). Measured on 48 catalog photos ($1.21), lone medium reads to a human: 7 of 16 tile hints filled and right, the rest (medium certainty, mostly distant roofs) go to a human.",
+              "detect": {
+                "grep": "roof_tile_closeup",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.obstacles",
               "title": "Roof obstacles: chimney, skylight, dormer, dish, shading",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "roof.obstacle asked on roof overview photos. Runs in the measured eval; the catalog has no labels for it.",
+              "detect": {
+                "grep": "roof.obstacle",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.asbestos",
               "title": "Asbestos-suspect corrugated roof",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "roof.asbestos_suspect asked on roof photos; the asbestos flag rule itself is C5. Runs in the measured eval; the catalog has no labels for it.",
+              "detect": {
+                "grep": "roof.asbestos_suspect",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.cabinet",
               "title": "Meter cabinet age signs: wooden board, screw fuses, no free space",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "Condition signs from sol; infer_cabinet_replacement: any old sign -> yes, 2+ modern signs -> no (kind inferred). Measured on 48 catalog photos ($1.21), lone medium reads to a human: 5 cabinet hints right, 1 rule answer where the catalog is unsure, 3 go to a human.",
+              "detect": {
+                "grep": "def infer_cabinet_replacement",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.meter",
               "title": "Meter number and readings (1.8.0 / 2.8.0)",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "meter.number and 1.8.0 / 2.8.0 readings asked on meter photos at 1536 px, detail high. Measured on 48 catalog photos ($1.21): 2 of 3 readings agree; the third (decimal point lost) was caught by the second read.",
+              "detect": {
+                "grep": "meter.reading_1_8_0",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.ocr",
               "title": "Separate OCR pass for digits (the second independent reading)",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "Second independent read by luna on a lossless crop of sol's region, recorded as ocr evidence; agree -> resolved, differ -> conflict, illegible -> needs_human. Measured on 48 catalog photos ($1.21): 4 second reads: 3 agree, 1 caught sol's lost decimal point (claim = conflict).",
+              "detect": {
+                "grep": "def _second_read",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.scb",
               "title": "Service connection box: cover closed, main fuse rating",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "scb.cover_closed, main fuse rating (digits read twice), PV sticker; a closed cover closes the question as unanswerable. Measured on 48 catalog photos ($1.21): Main fuse 3 x 35 A read by both models; closed cover answered as unanswerable.",
+              "detect": {
+                "grep": "scb.main_fuse_rating",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.nameplate",
               "title": "Heating nameplate: brand, year, power",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "heating type, brand/model, power, install year asked on nameplate photos. Measured on 48 catalog photos ($1.21): Heating type 4/4; no legible nameplate in the catalog photos.",
+              "detect": {
+                "grep": "heating.install_year",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.hotwater",
               "title": "Hot water tank, solar thermal and existing PV",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "hot_water.system / tank volume, solar_thermal.present / collector count, pv_existing.present. Measured on 48 catalog photos ($1.21): PV 4/6, solar thermal 3/4 (one PV roof read as solar thermal), hot water 2/4.",
+              "detect": {
+                "grep": "solar_thermal.collector_count",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.outdoor",
               "title": "Outdoor unit surroundings and distances",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "hp_outdoor.note and the neighbour distance as an estimated fact (never outranks a measurement). Measured on 48 catalog photos ($1.21), lone medium reads to a human: Distance: no answer filled (sol declines without a scale or reads at medium certainty); the planner confirms.",
+              "detect": {
+                "grep": "ESTIMATED_TOPICS",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.quality",
               "title": "Photo quality issues attached to every photo fact",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "photo_quality(): issues sol saw on the subject + code-measured dark/overexposed go into every photo fact; the store caps confidence.",
+              "detect": {
+                "grep": "def photo_quality",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.inspector",
               "title": "Inspector answers open questions (one at a time, capped rounds)",
-              "status": "todo",
-              "detail": "The store side is ready: open_questions, answer_question, mark_unanswerable.",
-              "task": "B4"
+              "status": "partial",
+              "detail": "close_unanswerable(): questions a photo says it cannot answer ('cover closed') become consultant follow-ups. Targeted one-question re-asks are not built.",
+              "task": "B4",
+              "detect": {
+                "grep": "def close_unanswerable",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             }
           ]
         },
@@ -1496,10 +1644,11 @@
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11",
-              "detail": "A same-speaker correction applies only when the later statement is at least as strong, so a guess no longer erases a measurement (PR #7).",
+              "updated": "2026-12-12",
+              "detail": "A same-speaker correction applies only when the later statement is at least as strong, so a guess no longer erases a measurement (PR #7). Explicit supersedes only within one speaker's talk (never talk over a photo); a fact is superseded exactly while an active fact corrects it, so a rejected correction gives the corrected value back.",
               "tests": [
-                "backend/tests/test_fact_store_gaps.py"
+                "backend/tests/test_fact_store_gaps.py",
+                "backend/tests/test_fact_store_rules.py"
               ]
             },
             {
@@ -1664,7 +1813,11 @@
                 "path": "backend/src/copilot/fusion/topics.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12",
+              "detail": "A planner edit in the UI also fills personal data.",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ]
             },
             {
               "id": "fs.floor",
@@ -1679,7 +1832,11 @@
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12",
+              "detail": "Kind caps: hedged 0.45 (a lone hedge -> needs_human), estimated 0.6; two independent sources still fill.",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ]
             },
             {
               "id": "fs.questions",
@@ -1709,7 +1866,11 @@
                 "path": "backend/src/copilot/fusion/store.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12",
+              "detail": "Counts only from an eligible speaker: mapped, not media, active and verified.",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ]
             },
             {
               "id": "fs.user",
@@ -1757,14 +1918,69 @@
               "updated": "2026-12-11"
             },
             {
+              "id": "fs.kindevidence",
+              "title": "Fact kind must fit its evidence (observed needs a photo, stated needs talk)",
+              "detail": "Write gate: observed/absent_observed need photo or OCR evidence; stated, estimated, hedged, wish, proposal, announced need transcript, voice-note or email evidence. A talk fact labelled observed used to outrank every statement.",
+              "files": [
+                "backend/src/copilot/fusion/gate.py"
+              ],
+              "detect": {
+                "grep": "def _check_kind_evidence",
+                "path": "backend/src/copilot/fusion/gate.py"
+              },
+              "status": "done",
+              "task": "C3",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.wishrank",
+              "title": "A consultant's wish ranks below the customer's own words",
+              "detail": "wish:consultant sits between stated:other_present and estimated: 'so ten kWh then' no longer beats the homeowner's 'fifteen'; a wish only the consultant reports still counts.",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "detect": {
+                "grep": "wish:consultant",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "status": "done",
+              "task": "C3",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.textnegation",
+              "title": "Free text that adds a negation does not agree by substring",
+              "detail": "'not in the basement' vs 'in the basement' disagree; 'Vaillant' vs 'Vaillant ecoTEC' still agree.",
+              "files": [
+                "backend/src/copilot/fusion/compare.py"
+              ],
+              "detect": {
+                "grep": "def _negates",
+                "path": "backend/src/copilot/fusion/compare.py"
+              },
+              "status": "done",
+              "task": "C3",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "updated": "2026-12-12"
+            },
+            {
               "id": "fs.tests",
               "title": "Unit tests incl. worked examples and review regressions",
               "status": "done",
               "task": "C0",
               "tests": [
                 "backend/tests/test_fact_store.py",
-                "backend/tests/test_fact_store_normalize.py",
                 "backend/tests/test_fact_store_gaps.py",
+                "backend/tests/test_fact_store_normalize.py",
+                "backend/tests/test_fact_store_rules.py",
                 "backend/tests/test_fact_store_scope_mapping.py"
               ],
               "detect": {
@@ -1772,7 +1988,7 @@
                 "min": 55
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12"
             },
             {
               "id": "fs.textjudge",
@@ -1784,9 +2000,100 @@
             {
               "id": "fs.aliases",
               "title": "Entity alias merging used by the extractors",
+              "status": "partial",
+              "detail": "add_entity(id, aliases=[...]) moves facts recorded under an alias to the merged entity and refuses merges across types or scopes. Missing: no extractor proposes merges yet (e.g. meter:attic is meter:main once the numbers match).",
+              "task": "C3",
+              "updated": "2026-12-12",
+              "files": [
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def _merge_into",
+                "path": "backend/src/copilot/fusion/store.py"
+              }
+            },
+            {
+              "id": "fs.units",
+              "title": "Unit words inside a value ('seventy centimetres' without unit)",
+              "detail": "'seventy centimetres' -> 0.7 m; the unit field wins; several different units are refused; a bare m/w/l counts only after a digit.",
+              "status": "done",
+              "task": "C3",
+              "updated": "2026-12-12",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py",
+                "backend/src/copilot/fusion/gate.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def unit_in_text",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              }
+            },
+            {
+              "id": "fs.multichains",
+              "title": "Replacements on multi-valued topics are marked with supersedes",
+              "detail": "The resolver cannot tell 'and also a tank' from 'no, sorry, a heater': the extractor sets supersedes on a replacement (skill fact-store rule 8), and the old value drops out (tested).",
+              "status": "done",
+              "task": "C3",
+              "updated": "2026-12-12",
+              "files": [
+                ".claude/skills/fact-store/SKILL.md"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "Multi-valued topics",
+                "path": ".claude/skills/fact-store/SKILL.md"
+              }
+            },
+            {
+              "id": "fs.roundtrip",
+              "title": "Number round-trip without arbitrary power-of-ten rescales",
+              "detail": "Rescale only by a real unit conversion into the topic's unit; a pitch of 4 no longer passes for 'forty degrees'.",
+              "status": "done",
+              "task": "C3",
+              "updated": "2026-12-12",
+              "files": [
+                "backend/src/copilot/fusion/verify.py",
+                "backend/src/copilot/fusion/normalize.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def conversion_factors",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              }
+            },
+            {
+              "id": "fs.ranges",
+              "title": "Ranges and lower bounds ('ten, twelve metres', 'at least 6')",
+              "detail": "Only one number per fact; photo distance bands do not fit a number topic.",
               "status": "todo",
-              "detail": "The store supports aliases. No extractor uses them yet.",
-              "task": "C3"
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.minpoint",
+              "title": "Several measurement points of one passage: the lowest wins",
+              "detail": "Transcript 3: beam 185 cm, then door 198 cm; the correction chain keeps the later 198.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.bands",
+              "title": "Number agreement on the active checklist's ranges",
+              "detail": "compare.py uses the topic's buckets copied from the example checklist; drafting already reads each checklist's ranges.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
             }
           ]
         },
@@ -2341,7 +2648,7 @@
               "title": "Run all stages in order for one visit",
               "status": "partial",
               "task": "A3",
-              "detail": "Stages 1-3 run for real; 4-8 (photo facts, transcript facts, item answering, grounding, flag rules) are listed as not_implemented in run.json, never faked. Only Image items are answered.",
+              "detail": "Stages 1-4 run for real (4 = photo facts, skipped in offline mode); 5-8 (transcript facts, item answering, grounding, flag rules) are listed as not_implemented in run.json, never faked. Only Image items are answered.",
               "detect": {
                 "grep": "NOT_IMPLEMENTED",
                 "path": "backend/src/copilot/pipeline.py"
@@ -2358,7 +2665,7 @@
               "id": "orc.outputs",
               "title": "Every stage output saved under out/runs/<visit>/<time>",
               "status": "done",
-              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, contract errors).",
+              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors).",
               "task": "A3",
               "files": [
                 "backend/src/copilot/pipeline.py"

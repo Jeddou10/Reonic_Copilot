@@ -1,0 +1,379 @@
+"""Fact Store rules from the second review (2026-12-12): each test reproduces a bug found on `main` before the fix.
+Plain fact lists, no model calls, no data files."""
+from __future__ import annotations
+
+from copilot.fusion import FactStore, Segment, VisitContext
+
+EX = {"stage": "test"}
+PHOTOS = {"tile.jpeg", "meter.jpeg"}
+
+
+def store_with(lines: list[tuple[str, str]], speakers: dict[str, str] | None = None, categories=None) -> FactStore:
+    segs = [Segment(index=i, time=float(i * 10), speaker=spk, text=text) for i, (spk, text) in enumerate(lines)]
+    store = FactStore(VisitContext(visit_id="rules", segments=segs, photos=set(PHOTOS), photo_categories=categories))
+    for label, role in (speakers or {}).items():
+        store.set_speaker(label, role)
+    return store
+
+
+def said(topic, value, kind, seg, quote, **kw):
+    return {"topic": topic, "value": value, "kind": kind, "extractedBy": EX,
+            "evidence": [{"type": "transcript", "segments": [seg], "quote": quote}], **kw}
+
+
+def seen(topic, value, file="tile.jpeg", kind="observed", **kw):
+    return {"topic": topic, "value": value, "kind": kind, "extractedBy": EX,
+            "evidence": [{"type": "photo", "file": file}], "confidence": 0.85, **kw}
+
+
+def ok(store: FactStore, fact: dict) -> str:
+    res = store.record_fact(fact)
+    assert res.ok, res.reasons
+    return res.fact_id
+
+
+# ------------------------------------------------------------------------------------------- kind fits evidence
+
+
+def test_talk_fact_cannot_claim_to_be_seen():
+    store = store_with([("Speaker 2", "They are beaver tails.")], {"Speaker 2": "homeowner"})
+    res = store.record_fact(said("roof.tile_type", "beaver_tail", "observed", 0, "They are beaver tails."))
+    assert not res.ok and "photo or ocr evidence" in " ".join(res.reasons)
+    ok(store, seen("roof.tile_type", "frankfurt_pan"))
+    ok(store, said("roof.tile_type", "beaver_tail", "stated", 0, "They are beaver tails."))
+    claim = store.claim("roof:main", "roof.tile_type")
+    assert claim.status == "resolved" and claim.value == "frankfurt_pan"  # the photo wins, no fake tie
+
+
+def test_photo_fact_cannot_claim_to_be_said():
+    store = store_with([])
+    res = store.record_fact(seen("roof.tile_type", "frankfurt_pan", kind="stated"))
+    assert not res.ok and "transcript, voice_note or email" in " ".join(res.reasons)
+
+
+def test_measured_may_come_from_talk_or_photo():
+    store = store_with([("Speaker 1", "Seven forty. To their back wall.")], {"Speaker 1": "consultant"})
+    ok(store, said("hp_outdoor.distance_to_neighbour_m", "seven forty", "measured", 0, "Seven forty."))
+
+
+def test_estimate_by_eye_from_a_photo_is_allowed_and_ranks_below_a_statement():
+    # The photo inspector records a distance judged by eye as 'estimated' (B4): never 'observed', never refused.
+    store = store_with([("Speaker 1", "About twelve metres to the neighbours.")], {"Speaker 1": "consultant"})
+    ok(store, seen("hp_outdoor.distance_to_neighbour_m", 3, file="meter.jpeg", kind="estimated"))
+    ok(store, said("hp_outdoor.distance_to_neighbour_m", 12, "stated", 0, "About twelve metres to the neighbours."))
+    claim = store.claim("hp_outdoor_site:main", "hp_outdoor.distance_to_neighbour_m")
+    assert claim.value == 12  # the consultant's statement outranks the photo estimate
+
+
+# ------------------------------------------------------------------------------------------- supersedes
+
+
+def test_talk_cannot_supersede_a_photo_fact():
+    store = store_with([("Speaker 2", "No, the tiles are beaver tails.")], {"Speaker 2": "homeowner"})
+    photo_id = ok(store, seen("roof.tile_type", "frankfurt_pan"))
+    res = store.record_fact(said("roof.tile_type", "beaver_tail", "stated", 0, "the tiles are beaver tails",
+                                 supersedes=photo_id))
+    assert not res.ok and "one speaker correcting their own statement" in " ".join(res.reasons)
+    assert store.fact(photo_id).status == "active"
+    assert store.claim("roof:main", "roof.tile_type").value == "frankfurt_pan"
+
+
+def test_rejected_correction_gives_the_corrected_value_back():
+    store = store_with([("Speaker 2", "The meter is in the cellar."), ("Speaker 2", "No wait, it is in the attic.")],
+                       {"Speaker 2": "homeowner"})
+    first = ok(store, said("meter.location", "cellar", "stated", 0, "The meter is in the cellar."))
+    fix = ok(store, said("meter.location", "attic", "stated", 1, "it is in the attic", supersedes=first,
+                         speaker_role="homeowner"))
+    assert store.fact(first).status == "superseded"
+    store.set_speaker("Speaker 2", "other_present")  # the correction's explicit role no longer matches: rejected
+    assert store.fact(fix).status == "rejected" and store.fact(first).status == "active"
+    assert store.claim("meter:main", "meter.location").status == "resolved"
+    store.set_speaker("Speaker 2", "homeowner")  # mapped back: the correction counts again
+    assert store.fact(fix).status == "active" and store.fact(first).status == "superseded"
+    assert store.claim("meter:main", "meter.location").value == "attic"
+
+
+def test_review_rejection_of_a_correction_still_restores():
+    store = store_with([("Speaker 2", "Forty degrees."), ("Speaker 2", "No, thirty-five degrees.")],
+                       {"Speaker 2": "homeowner"})
+    first = ok(store, said("roof.pitch_deg", 40, "stated", 0, "Forty degrees."))
+    fix = ok(store, said("roof.pitch_deg", 35, "stated", 1, "thirty-five degrees", supersedes=first))
+    store.reject_fact(fix, "reviewer: misheard")
+    assert store.fact(first).status == "active"
+    assert store.claim("roof:main", "roof.pitch_deg").value == 40
+    store.set_speaker("Speaker 2", "other_present")  # re-verification keeps the reviewer's rejection
+    assert store.fact(fix).status == "rejected"
+
+
+def test_rejecting_the_last_correction_of_a_chain_restores_only_the_step_before():
+    # gas -> no, a heater -> no, a tank; a reviewer rejects "tank". Only "heater" comes back: "combi boiler" was
+    # taken back by the speaker, so it stays superseded (on a multi-valued topic it would otherwise join the answer)
+    store = store_with([("Speaker 2", "Hot water comes from the combi boiler."),
+                        ("Speaker 2", "No, sorry, a small heater under the sink."),
+                        ("Speaker 2", "Actually it is a storage tank in the cellar.")], {"Speaker 2": "homeowner"})
+    first = ok(store, said("hot_water.system", "combi_boiler", "stated", 0, "the combi boiler"))
+    second = ok(store, said("hot_water.system", "instantaneous_heater", "stated", 1, "a small heater under the sink",
+                            supersedes=first))
+    third = ok(store, said("hot_water.system", "storage_tank", "stated", 2, "a storage tank in the cellar",
+                           supersedes=second))
+    store.reject_fact(third, "reviewer: misheard")
+    for _ in range(2):  # the same state right after the rejection and after a full re-verification
+        assert [store.fact(f).status for f in (first, second, third)] == ["superseded", "active", "rejected"]
+        assert store.claim("hot_water:main", "hot_water.system").value == ["instantaneous_heater"]
+        store.reverify()
+
+
+# ------------------------------------------------------------------------------------------- wishes
+
+
+def test_customer_wish_beats_the_consultants_paraphrase():
+    store = store_with([("Speaker 2", "Fifteen."), ("Speaker 1", "So ten kilowatt hours then.")],
+                       {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    ok(store, said("customer.battery_wish", "fifteen", "wish", 0, "Fifteen.", unit="kWh"))
+    ok(store, said("customer.battery_wish", "ten", "wish", 1, "So ten kilowatt hours then.", unit="kWh"))
+    claim = store.claim("customer:main", "customer.battery_wish")
+    assert claim.value == 15 and claim.rule.startswith("none:stated:homeowner")
+
+
+def test_a_wish_only_the_consultant_reports_still_counts():
+    store = store_with([("Speaker 1", "They want a fifteen kilowatt hour battery.")], {"Speaker 1": "consultant"})
+    ok(store, said("customer.battery_wish", "fifteen", "wish", 0, "a fifteen kilowatt hour battery", unit="kWh"))
+    assert store.claim("customer:main", "customer.battery_wish").value == 15
+
+
+# ------------------------------------------------------------------------------------------- personal data
+
+
+def test_planner_edit_fills_personal_data():
+    store = store_with([("Speaker 1", "hello")])
+    assert store.record_user_correction("person.date_of_birth", "1966-03-17", author="planner").ok
+    claim = store.claim("person:main", "person.date_of_birth")
+    assert claim.status == "resolved" and claim.value == "1966-03-17"
+
+
+# ------------------------------------------------------------------------------------------- hedges and estimates
+
+
+def test_lone_hedge_needs_a_human_but_two_hedges_fill():
+    lines = [("Speaker 2", "Built in nineteen ninety, I think."), ("Speaker 3", "Nineteen ninety, I believe.")]
+    store = store_with(lines, {"Speaker 2": "homeowner"})
+    ok(store, said("property.build_year", "nineteen ninety", "hedged", 0, "Built in nineteen ninety, I think."))
+    claim = store.claim("property:main", "property.build_year")
+    assert claim.status == "needs_human" and claim.confidence == 0.45
+    store.set_speaker("Speaker 3", "other_present")
+    ok(store, said("property.build_year", "nineteen ninety", "hedged", 1, "Nineteen ninety, I believe."))
+    assert store.claim("property:main", "property.build_year").status == "resolved"
+
+
+def test_lone_estimate_still_fills_with_low_confidence():
+    store = store_with([("Speaker 2", "Ten, twelve metres?")], {"Speaker 2": "homeowner"})
+    ok(store, said("hp_outdoor.distance_to_neighbour_m", 11, "estimated", 0, "Ten, twelve metres?"))
+    claim = store.claim("hp_outdoor_site:main", "hp_outdoor.distance_to_neighbour_m")
+    assert claim.status == "resolved" and claim.confidence == 0.6
+
+
+# ------------------------------------------------------------------------------------------- text compare
+
+
+def test_negated_text_disagrees():
+    store = store_with([("Speaker 2", "The meter is in the basement."),
+                        ("Speaker 1", "Not in the basement, it is in the garage.")],
+                       {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    ok(store, said("meter.location", "in the basement", "stated", 0, "The meter is in the basement."))
+    ok(store, said("meter.location", "not in the basement, in the garage", "stated", 1,
+                   "Not in the basement, it is in the garage."))
+    claim = store.claim("meter:main", "meter.location")
+    assert len(claim.opposing) == 1 and "garage" in claim.value
+
+
+def test_longer_text_without_negation_still_agrees():
+    store = store_with([("Speaker 2", "It is a Vaillant."), ("Speaker 1", "Vaillant ecoTEC plus.")],
+                       {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    ok(store, said("heating.brand_model", "Vaillant", "stated", 0, "It is a Vaillant."))
+    ok(store, said("heating.brand_model", "Vaillant ecoTEC plus", "stated", 1, "Vaillant ecoTEC plus."))
+    claim = store.claim("heating_system:main", "heating.brand_model")
+    assert not claim.opposing and claim.rule == "text:agree(2)"
+
+
+# ------------------------------------------------------------------------------------------- announced photos
+
+
+def test_announced_photo_counts_only_from_an_eligible_speaker():
+    store = store_with([("Speaker 4", "I'll take a photo of the nameplate.")], categories={"tile.jpeg": ["other"]})
+    ok(store, said("evidence.photo_announced", ["heating_nameplate"], "announced", 0, "I'll take a photo of the nameplate."))
+
+    def missing() -> int:
+        return len([q for q in store.open_questions() if q.reason == "announced_photo_missing"])
+
+    assert missing() == 0  # speaker not mapped yet: could be a video
+    store.set_speaker("Speaker 4", "media")
+    assert missing() == 0
+    store.set_speaker("Speaker 4", "consultant")
+    assert missing() == 1
+
+
+# ------------------------------------------------------------------------------------------- units in the value
+
+
+def test_unit_word_inside_the_value_is_converted():
+    store = store_with([("Speaker 1", "It is seventy centimetres to the fence.")], {"Speaker 1": "consultant"})
+    fid = ok(store, said("hp_outdoor.distance_to_neighbour_m", "seventy centimetres", "measured", 0, "seventy centimetres"))
+    assert store.fact(fid).value == 0.7 and store.fact(fid).unit == "m"
+
+
+def test_unit_field_still_wins_and_conflicting_units_are_refused():
+    store = store_with([("Speaker 1", "Seventy. And the hedge is two metres high, seventy centimetres wide.")],
+                       {"Speaker 1": "consultant"})
+    fid = ok(store, said("hp_outdoor.distance_to_neighbour_m", "seventy", "measured", 0, "Seventy.", unit="cm"))
+    assert store.fact(fid).value == 0.7
+    res = store.record_fact(said("roof.pitch_deg", "forty metres", "stated", 0, "Seventy."))
+    assert not res.ok and "cannot be converted" in " ".join(res.reasons)
+
+
+def test_bare_letter_is_not_a_unit_inside_words():
+    from copilot.fusion.normalize import unit_in_text
+
+    assert unit_in_text("I'm sure it's seventy") is None
+    assert unit_in_text("7.4 m") == "m" and unit_in_text("7.4m") == "m"
+    assert unit_in_text("four hundred watt") == "w" and unit_in_text("ten kilowatt hours") == "kwh"
+    assert unit_in_text("two metres and seventy centimetres") is None  # several units: do not guess
+
+
+def test_the_noun_meter_is_not_a_unit():
+    """Blocker 2 of the fast check on PR #24: "meter" as a noun was read as metres (60 -> 6000 cm)."""
+    from copilot.fusion.normalize import unit_in_text
+
+    assert unit_in_text("the meter is in the cellar") is None
+    assert unit_in_text("one metre ninety") == "m" and unit_in_text("one and a half metres") == "m"
+    # the device after a count, as said in our transcripts; distances there are spelled "metres"
+    for text in ("One meter for the whole house.", "You've got two meters in here.", "There are three meter slots.",
+                 "ten meter cabinets", "oh meter reading 48213"):
+        assert unit_in_text(text) is None, text
+    assert unit_in_text("About two metres wide.") == "m" and unit_in_text("7.4 meter") == "m"
+    assert unit_in_text("7 meters") == "m" and unit_in_text("seventy centimetres") == "cm"
+    store = store_with([("Speaker 1", "The meter cupboard door is sixty wide."), ("Speaker 1", "Meter reading 48213.")],
+                       {"Speaker 1": "consultant"})
+    fid = ok(store, said("hp_indoor.passage_width_cm", "meter cupboard door sixty", "measured", 0,
+                         "The meter cupboard door is sixty wide."))
+    assert store.fact(fid).value == 60
+    fid = ok(store, said("meter.reading_1_8_0", "meter reading 48213", "stated", 1, "Meter reading 48213."))
+    assert store.fact(fid).value == 48213
+
+
+# ------------------------------------------------------------------------------------------- number round-trip
+
+
+def test_round_trip_rescales_only_by_a_real_unit_conversion():
+    store = store_with([("Speaker 1", "The pitch is about forty degrees."), ("Speaker 1", "Seventy to the fence.")],
+                       {"Speaker 1": "consultant"})
+    res = store.record_fact(said("roof.pitch_deg", 4, "stated", 0, "The pitch is about forty degrees."))
+    assert res.status == "rejected" and "cannot be derived" in " ".join(res.reasons)
+    ok(store, said("roof.pitch_deg", 40, "stated", 0, "The pitch is about forty degrees."))
+    ok(store, said("hp_outdoor.distance_to_neighbour_m", 0.7, "measured", 1, "Seventy to the fence."))  # cm -> m
+
+
+# ------------------------------------------------------------------------------------------- entity merging
+
+
+def test_merging_entities_moves_facts_recorded_under_the_alias():
+    store = store_with([("Speaker 1", "x")])
+    ok(store, seen("meter.number", "1ESY1161", file="meter.jpeg", entity="meter:attic"))
+    ok(store, {**seen("meter.number", "1ESY1161", file="meter.jpeg", entity="meter:attic"),
+               "evidence": [{"type": "ocr", "file": "meter.jpeg"}]})
+    assert store.claim("meter:attic", "meter.number").status == "resolved"
+    store.add_entity("meter:main", aliases=["meter:attic"])
+    claim = store.claim("meter:main", "meter.number")
+    assert claim.status == "resolved" and claim.value == "1ESY1161"
+    assert {c.entity for c in store.claims(topic="meter.number")} == {"meter:main"}
+    assert "meter:attic" not in store.entities
+    # new facts that name the alias land on the merged entity
+    fid = ok(store, seen("meter.reading_1_8_0", 48312.7, file="meter.jpeg", entity="meter:attic"))
+    assert store.fact(fid).entity == "meter:main"
+
+
+def test_merging_refuses_other_types_and_other_scopes():
+    import pytest
+
+    store = store_with([])
+    store.add_entity("heating_system:rented_house", scope="other_property")
+    with pytest.raises(ValueError, match="different entity types"):
+        store.add_entity("meter:main", aliases=["roof:main"])
+    with pytest.raises(ValueError, match="other_property"):
+        store.add_entity("heating_system:main", aliases=["heating_system:rented_house"])
+
+
+# ------------------------------------------------------------------------------------------- multi-valued replacements
+
+
+def test_multi_valued_replacement_needs_supersedes():
+    lines = [("Speaker 2", "We have a storage tank for hot water."), ("Speaker 2", "No, sorry, it is an instantaneous heater.")]
+    store = store_with(lines, {"Speaker 2": "homeowner"})
+    first = ok(store, said("hot_water.system", ["storage_tank"], "stated", 0, "We have a storage tank for hot water."))
+    ok(store, said("hot_water.system", ["instantaneous_heater"], "stated", 1, "it is an instantaneous heater",
+                   supersedes=first))
+    assert store.claim("hot_water:main", "hot_water.system").value == ["instantaneous_heater"]
+
+
+# ------------------------------------------------------------------------------------------- fast check majors 3-5
+
+
+def test_lone_hedge_does_not_fill_a_multi_valued_topic():
+    """Major 3: a lone hedge filled roof.obstacle at 0.45 through the union, although single topics need a human."""
+    lines = [("Speaker 2", "There is a chimney, I think."), ("Speaker 3", "A chimney, I believe."),
+             ("Speaker 2", "And a dormer, I think.")]
+    store = store_with(lines, {"Speaker 2": "homeowner"})
+    ok(store, said("roof.obstacle", ["chimney"], "hedged", 0, "There is a chimney, I think."))
+    claim = store.claim("roof:main", "roof.obstacle")
+    assert claim.status == "needs_human" and claim.value == [] and claim.candidates == ["chimney"]
+    assert any(q.reason == "low_quality" and q.topic == "roof.obstacle" for q in store.open_questions())
+    store.set_speaker("Speaker 3", "other_present")  # a second, independent hedge fills it, as on single topics
+    ok(store, said("roof.obstacle", ["chimney"], "hedged", 1, "A chimney, I believe."))
+    assert store.claim("roof:main", "roof.obstacle").status == "resolved"
+    # a confident value fills; a lone hedged extra value stays a candidate and is asked about
+    ok(store, seen("roof.obstacle", ["chimney"]))
+    ok(store, said("roof.obstacle", ["dormer"], "hedged", 2, "And a dormer, I think."))
+    claim = store.claim("roof:main", "roof.obstacle")
+    assert claim.status == "resolved" and claim.value == ["chimney"] and claim.candidates == ["dormer"]
+
+
+def test_a_fact_recorded_again_after_a_merge_is_a_duplicate():
+    """Major 4: after add_entity(..., aliases=...) the same fact got a second id and its confidence counted twice."""
+    store = store_with([])
+    fact = {**seen("meter_cabinet.condition_sign", ["screw_fuses"], file="meter.jpeg"), "confidence": 0.45}
+    first = ok(store, {**fact, "entity": "meter_cabinet:attic"})
+    store.add_entity("meter_cabinet:main", aliases=["meter_cabinet:attic"])
+    res = store.record_fact({**fact, "entity": "meter_cabinet:main"})  # e.g. the extractor runs again
+    assert res.ok and res.duplicate and res.fact_id == first
+    assert len([f for f in store.facts.values() if f.topic == "meter_cabinet.condition_sign"]) == 1
+    assert store.claim("meter_cabinet:main", "meter_cabinet.condition_sign").status == "needs_human"  # still 0.45
+
+
+def test_a_fact_recorded_again_after_a_merge_and_a_reload_is_a_duplicate(tmp_path):
+    store = store_with([])
+    fact = seen("meter_cabinet.condition_sign", ["screw_fuses"], file="meter.jpeg")
+    first = ok(store, {**fact, "entity": "meter_cabinet:attic"})
+    store.add_entity("meter_cabinet:main", aliases=["meter_cabinet:attic"])
+    loaded = FactStore.load(store.save(tmp_path), context=store.context)
+    res = loaded.record_fact({**fact, "entity": "meter_cabinet:main"})
+    assert res.duplicate and res.fact_id == first
+
+
+def test_negations_and_negating_prefixes_disagree():
+    """Major 5: "cannot be in the garage" and "uninsulated" used to agree with their positive form."""
+    from copilot.fusion.compare import agree
+    from copilot.fusion.models import Fact
+    from copilot.fusion.topics import default_catalog
+
+    topic = default_catalog().get("meter.location")
+
+    def f(value: str) -> Fact:
+        return Fact(id="f_" + value, entity="meter:main", topic=topic.key, value=value, kind="stated", confidence=0.8,
+                    extracted_by=EX, evidence=[{"type": "transcript", "segments": [0], "quote": value}])
+
+    for a, b in [("in the garage", "cannot be in the garage"), ("in the garage", "it can't be in the garage"),
+                 ("insulated", "uninsulated"), ("in the garage", "neither in the garage nor outside"),
+                 ("im keller", "nicht im keller")]:
+        assert not agree(topic, f(a), f(b)), (a, b)
+    for a, b in [("Vaillant", "Vaillant ecoTEC plus"), ("not insulated", "not insulated at the top"),
+                 ("in the garage", "in the garage, left wall")]:
+        assert agree(topic, f(a), f(b)), (a, b)
