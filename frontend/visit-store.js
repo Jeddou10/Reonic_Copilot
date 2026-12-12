@@ -46,6 +46,7 @@ export function allVisits() {
       ...(changes.pipeline ? { pipeline: changes.pipeline, draftedAt: changes.draftedAt } : {}),
       ...(changes.uploads ? { uploads: changes.uploads } : {}),
       ...(changes.apiId ? { apiId: changes.apiId } : {}),
+      ...(changes.warnings ? { warnings: changes.warnings } : {}),
     };
   });
 }
@@ -65,6 +66,14 @@ export function savePipeline(id, fields, pipeline, draftedAt) {
   return update((state) => {
     state.visits ??= {};
     state.visits[id] = { ...state.visits[id], fields, pipeline, ...(draftedAt ? { draftedAt } : {}) };
+  });
+}
+
+// The API's current upload notes for a visit (files added later can clear "no photos").
+export function saveWarnings(id, warnings) {
+  return update((state) => {
+    state.visits ??= {};
+    state.visits[id] = { ...state.visits[id], warnings };
   });
 }
 

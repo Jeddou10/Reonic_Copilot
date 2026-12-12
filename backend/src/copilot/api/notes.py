@@ -65,6 +65,14 @@ def read_memo(folder: Path, note_id: str) -> MemoEvidence:
     return memo
 
 
+def headroom_usd() -> float:
+    """What the laptop's budget guards still allow (COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD minus the spend
+    logged so far), rounded down to cents: the voice-note allowance when API spending is open."""
+    limit = min(settings.copilot_budget_usd, settings.copilot_machine_budget_usd)
+    left = limit - LLM(settings).costs.total_usd()
+    return max(0.0, int(left * 100) / 100) if isfinite(left) else 0.0
+
+
 def note_llm(max_usd: float) -> LLM:
     # The API serializes this ledger across work on different visits. Cap only this new operation, not the v3 run.
     baseline = LLM(settings).costs.total_usd()

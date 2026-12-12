@@ -4,6 +4,8 @@
 //   3. photo URLs, fresh visit ids, and the requests the client sends (never maxUsd, the original File),
 //   4. installer evidence, the flags view (item-less flags too), and a result swapped in without a reset,
 //   5. "New visit": the upload form carries the original files, ids and records match the API.
+//   6. "Add to this visit": POST /inputs (original files, author, never maxUsd), what a visit has, an empty
+//      visit created without a run, the photo check and its badges, names for captured files.
 // Run: node test-api-client.mjs
 
 import { readFileSync } from 'node:fs';
@@ -11,8 +13,11 @@ import assert from 'node:assert/strict';
 import {
   AUTHOR, ApiError, apiVisitRecord, checkJsonFile, createClient, editBody, freshApiId, keepPolling, newVisitProblems, photoSrcFor,
   problemList, problemText, refineSummaryText, slotFilesBody, slotTarget, slugId, visitForm,
+  addedText, cameraToast, checkUnavailable, hasFiles, hasInputs, includeByDefault, inputsForm, inputsOf, inputsSummaryText, mergeInputs,
+  nothingToAnalyse, photoCheckState, sendPhotosLabel,
 } from './api-client.js';
-import { changedKeys, fieldsFromRun, flagsView, updatesFromRun } from './run-adapter.js';
+import { audioExtension, captureName, clock, isAudioFile, pickAudioMime, stamp } from './upload-files.js';
+import { changedKeys, conflictSides, dedupeItems, evidenceCounts, fieldsFromRun, flagsView, groupMissingPhotos, levelCounts, missingPhotoLabel, previewFollowUps, splitFlagText, stripRawKeys, updatesFromRun } from './run-adapter.js';
 import { itemSlots } from './checklist-model.js';
 import { applyUpdate } from './visit-updates.js';
 
@@ -218,7 +223,66 @@ await check('flags view: by level, linked to items and evidence, item-less flags
   // Ids the checklist does not know are kept, with no title.
   assert.deepEqual(conflict.items.map((item) => item.title), [null, null]);
   assert.deepEqual(view.followUps, [{ audience: 'homeowner', questions: [{ question: 'Have you received another offer for this system?', items: [{ itemId: 'b9ff8b42-c19f-4c29-977e-0a5eaaf41984', id8: 'b9ff8b42', title: items.get('b9ff8b42').title }] }] }]);
-  assert.deepEqual(flagsView({ items: {} }, template), { levels: [], count: 0, followUps: [], followUpCount: 0 });
+  assert.deepEqual(flagsView({ items: {} }, template), { levels: [], count: 0, counts: { all: 0, high: 0, medium: 0, low: 0 }, followUps: [], followUpCount: 0 });
+  assert.deepEqual(view.counts, { all: 3, high: 1, medium: 1, low: 1 });
+  assert.equal(conflict.headline, 'Sources disagree');
+  assert.deepEqual(view.levels[1].cards, [{ kind: 'flag', flag: conflict }]);
+});
+
+await check('compact flag rows and follow-ups: evidence counts, first questions before Show all', () => {
+  assert.deepEqual(evidenceCounts({ photos: ['a.jpg', 'b.jpg'], segments: [3, 99], voiceNotes: [{}] }, (index) => index < 10), { photos: 2, quotes: 1, voiceNotes: 1 });
+  assert.deepEqual(evidenceCounts({ photos: [], segments: [] }), { photos: 0, quotes: 0, voiceNotes: 0 });
+  const q = (n) => Array.from({ length: n }, (_, i) => ({ question: `Q${i + 1}?`, items: [] }));
+  const groups = [{ audience: 'consultant', questions: q(4) }, { audience: 'homeowner', questions: q(5) }, { audience: 'planner', questions: q(2) }];
+  const preview = previewFollowUps(groups, 6);
+  assert.deepEqual(preview.groups.map((group) => [group.audience, group.shown.length, group.questions.length]), [['consultant', 4, 4], ['homeowner', 2, 5]]);
+  assert.equal(preview.hidden, 5);
+  const all = previewFollowUps(groups, Infinity);
+  assert.deepEqual(all.groups.map((group) => group.shown.length), [4, 5, 2]);
+  assert.equal(all.hidden, 0);
+  assert.deepEqual(previewFollowUps([], 6), { groups: [], hidden: 0 });
+});
+
+await check('flags panel display: headline and detail, conflict sides, raw keys, item dedupe, missing photos, counts', () => {
+  assert.equal(stripRawKeys('Sources disagree on the heating type (heating.type): oil vs gas.'), 'Sources disagree on the heating type: oil vs gas.');
+  assert.equal(stripRawKeys('Meter reading (meter.reading_1_8_0) missing (not confirmed).'), 'Meter reading missing (not confirmed).');
+  assert.deepEqual(splitFlagText('Sources disagree on the heating type (heating.type): oil vs gas.'),
+    { headline: 'Sources disagree on the heating type', detail: '', sides: ['oil', 'gas'] });
+  assert.deepEqual(splitFlagText('Sources disagree on the tile type (roof.tile_type): corrugated_fibre_cement vs frankfurt_pan vs beaver_tail.').sides,
+    ['corrugated fibre cement', 'frankfurt pan', 'beaver tail']);
+  assert.deepEqual(splitFlagText('Meter cabinet replacement likely: din rail breakers, ferraris meter.'),
+    { headline: 'Meter cabinet replacement likely', detail: 'Din rail breakers, ferraris meter.', sides: [] });
+  // A colon inside parentheses does not split; a sentence end does.
+  assert.deepEqual(splitFlagText('Possible asbestos roof (not confirmed: unclear). Do not drill.'),
+    { headline: 'Possible asbestos roof (not confirmed: unclear)', detail: 'Do not drill.', sides: [] });
+  assert.deepEqual(splitFlagText('Passage not measured (width and height).'), { headline: 'Passage not measured (width and height)', detail: '', sides: [] });
+  assert.deepEqual(conflictSides('8 m estimated on a photo. Under 10 m vs 14 m'), []);
+  // The main fuse disagreement is one sentence, not "the readings disagree (35" vs "50)".
+  assert.deepEqual(splitFlagText('Main fuse rating unclear: the readings disagree (35 vs 50)'),
+    { headline: 'Main fuse rating unclear', detail: 'The readings disagree (35 vs 50)', sides: [] });
+  // Abbreviations and URLs do not end the headline.
+  assert.equal(splitFlagText('Fuse 35 A vs. 50 A: check on site.').headline, 'Fuse 35 A vs. 50 A');
+  assert.equal(splitFlagText('Check e.g. the chimney. Then the roof.').headline, 'Check e.g. the chimney');
+  assert.equal(splitFlagText('Distance approx. 8 m: measure it.').headline, 'Distance approx. 8 m');
+  assert.equal(splitFlagText('See https://x/a: the guide.').headline, 'See https://x/a');
+  // Two different linkable items with the same title both stay.
+  assert.deepEqual(dedupeItems([{ title: 'Meter number', linked: true, key: 'a' }, { title: 'Meter number', linked: true, key: 'b' }, { title: 'Meter number', linked: false }]).map((entry) => entry.key),
+    ['a', 'b']);
+  assert.deepEqual(dedupeItems([{ title: 'Photo of meter 1.8.0', linked: false, n: 1 }, { title: 'Tile type', linked: true }, { title: 'Photo of meter 1.8.0', linked: true, n: 2 }, { title: 'Tile type', linked: false }]),
+    [{ title: 'Photo of meter 1.8.0', linked: true, n: 2 }, { title: 'Tile type', linked: true }]);
+  assert.deepEqual(missingPhotoLabel('Required photo missing: Photos of the solar thermal system: Solar thermal system, outside view (double-checked with the strong model).'),
+    { section: 'Photos of the solar thermal system', item: 'Solar thermal system, outside view', doubleChecked: true });
+  const flags = [
+    { id: 'a', level: 'medium', text: 'Required photo missing: A: one.' },
+    { id: 'b', level: 'medium', text: 'Main fuse rating unknown.' },
+    { id: 'c', level: 'medium', text: 'Required photo missing: B: two.' },
+    { id: 'd', level: 'low', text: 'Passage not measured.' },
+  ];
+  const cards = groupMissingPhotos(flags.slice(0, 3));
+  assert.deepEqual(cards.map((card) => card.kind), ['missing-photos', 'flag']);
+  assert.deepEqual(cards[0].flags.map((flag) => [flag.id, flag.photo.item]), [['a', 'one'], ['c', 'two']]);
+  assert.deepEqual(groupMissingPhotos(flags.slice(0, 2)).map((card) => card.kind), ['flag', 'flag']);
+  assert.deepEqual(levelCounts(flags), { all: 4, high: 0, medium: 3, low: 1 });
 });
 
 await check('a refine result swaps in without a reset: only the edited keys change', () => {
@@ -274,10 +338,12 @@ await check('new visit form: original files, meta as JSON, optional checklist an
   assert.equal(minimal.get('voiceNotes'), null);
 });
 
-await check('new visit checks before sending: required fields, something to analyse, JSON files', async () => {
+await check('new visit checks before sending: only name and address are required, JSON files', async () => {
   assert.deepEqual(newVisitProblems({ name: '', address: '', photos: [], transcript: null, voiceNotes: [] }),
-    ['Add the homeowner’s name.', 'Add the address.', 'Add photos, the transcript JSON or a voice note: the copilot needs something to analyse.']);
-  assert.deepEqual(newVisitProblems({ name: 'A', address: 'B', photos: [], transcript: null, voiceNotes: [new File(['x'], 'n.m4a')] }), []);
+    ['Add the homeowner’s name.', 'Add the address.']);
+  assert.deepEqual(newVisitProblems({ name: 'A', address: 'B', photos: [], transcript: null, voiceNotes: [] }), []);
+  assert.equal(hasFiles({ photos: [], transcript: null, voiceNotes: [] }), false);
+  assert.equal(hasFiles({ voiceNotes: [new File(['x'], 'n.m4a')] }), true);
   assert.equal(await checkJsonFile(new File(['{"segments": []}'], 't.json'), 'transcript'), null);
   assert.equal(await checkJsonFile(new File(['Installer: hello'], 'talk.txt'), 'transcript'),
     'talk.txt is not JSON: the transcript must be the JSON file from Reonic.');
@@ -314,6 +380,135 @@ await check('new visit: 422 problems and warnings become a list; the API summary
   await client.list();
   assert.equal(api.calls[1].url, '/api/visits');
   assert.equal(api.calls[1].method, 'GET');
+});
+
+await check('add to this visit: POST /inputs carries the original files and the author, never maxUsd; 202 then the new result', async () => {
+  const photo = new File([new Uint8Array([255, 216, 255, 1, 2, 3])], 'IMG_0001.jpeg', { type: 'image/jpeg' });
+  const transcript = new File(['{"segments": []}'], 'transcript.json', { type: 'application/json' });
+  const note = new File(['ogg'], 'voice-note-20261212-101500.webm', { type: 'audio/webm' });
+  const form = inputsForm({ photos: [photo], transcript, voiceNotes: [note] });
+  assert.equal(form.getAll('photos')[0].name, 'IMG_0001.jpeg');
+  assert.equal(form.getAll('photos')[0].size, photo.size);
+  assert.equal(form.get('transcript').name, 'transcript.json');
+  assert.equal(form.getAll('voiceNotes')[0].name, note.name);
+  assert.equal(form.get('author'), AUTHOR);
+  assert.equal(form.get('maxUsd'), null);
+  const photosOnly = inputsForm({ photos: [photo] });
+  assert.equal(photosOnly.get('transcript'), null);
+  assert.equal(photosOnly.get('voiceNotes'), null);
+  const api = fakeApi([
+    [202, { visitId: 'v-1', status: 'queued', added: { photos: ['IMG_0001.jpeg'], transcript: null, voiceNotes: [] }, warnings: ['IMG_0002.jpeg is a copy of a visit photo: skipped'] }],
+    // The previous result is still answered while the new run is queued or running: keep polling.
+    [200, { visitId: 'v-1', status: 'queued', filled, costSafety: { complete: true } }],
+    [409, { detail: { message: 'no result yet', status: 'running' } }],
+    [200, { visitId: 'v-1', status: 'done', filled, costSafety: { complete: true, message: 'Complete: 3 model calls, 2 from the cache, new spend $0.01.' } }],
+  ]);
+  const seen = [];
+  const client = createClient({ fetchFn: api.fetchFn, wait: async () => {} });
+  const answer = await client.addInputs('v-1', { photos: [photo] });
+  assert.equal(api.calls[0].url, '/api/visits/v-1/inputs');
+  assert.equal(api.calls[0].method, 'POST');
+  assert.equal(api.calls[0].body.getAll('photos')[0].size, photo.size);
+  assert.equal(api.calls[0].body.get('maxUsd'), null);
+  assert.equal(answer.status, 'queued');
+  const result = await client.waitForResult('v-1', { onStatus: (state) => seen.push(state) });
+  assert.equal(result.status, 'done');
+  assert.deepEqual(seen, ['queued', 'running']);
+  assert.equal(addedText(answer.added), '1 photo');
+  assert.equal(addedText({ photos: ['a', 'b'], transcript: 't.json', voiceNotes: ['n.webm'] }), '2 photos, the transcript and 1 voice note');
+  assert.match(problemText(409, { detail: 'visit v-1 already has a transcript' }), /already has a transcript/);
+});
+
+await check('what a visit has: inputs from the summary (or the older fields), merged after a 202, as one line', () => {
+  const inputs = inputsOf({ inputs: { photos: ['a.jpeg', 'b.jpeg'], transcript: 'transcript.json', voiceNotes: ['n.webm'] } });
+  assert.deepEqual(inputs, { photos: ['a.jpeg', 'b.jpeg'], transcript: 'transcript.json', voiceNotes: ['n.webm'] });
+  assert.equal(inputsSummaryText(inputs), '2 photos · transcript · 1 voice note');
+  assert.deepEqual(inputsOf({ photos: ['x.jpeg'], hasTranscript: false, voiceNotes: [] }), { photos: ['x.jpeg'], transcript: null, voiceNotes: [] });
+  assert.equal(inputsOf({ photos: [], hasTranscript: true }).transcript, 'transcript');
+  const empty = inputsOf({ inputs: { photos: [], transcript: null, voiceNotes: [] } });
+  assert.equal(hasInputs(empty), false);
+  assert.equal(inputsSummaryText(empty), '');
+  assert.deepEqual(mergeInputs(empty, { photos: ['c.jpeg'], transcript: 't.json' }), { photos: ['c.jpeg'], transcript: 't.json', voiceNotes: [] });
+  assert.deepEqual(mergeInputs(inputs, { photos: ['a.jpeg', 'c.jpeg'] }).photos, ['a.jpeg', 'b.jpeg', 'c.jpeg']);
+});
+
+await check('an empty visit: created without a run; a run with nothing to analyse is a 422 the page shows as its empty state', async () => {
+  const api = fakeApi([
+    [201, { visitId: 'neu-1', status: 'created', source: 'upload', photos: [], meta: { name: 'Neu residence' }, inputs: { photos: [], transcript: null, voiceNotes: [] } }],
+    [422, { detail: { problems: ['nothing to analyse yet: add photos, a transcript or a voice note'], warnings: [] } }],
+  ]);
+  const client = createClient({ fetchFn: api.fetchFn });
+  const form = visitForm({ visitId: 'neu-1', meta: { name: 'Neu residence' } });
+  assert.equal(form.get('photos'), null);
+  const created = await client.createVisit(form);
+  assert.equal(api.calls.length, 1);
+  assert.equal(created.status, 'created');
+  assert.equal(hasInputs(inputsOf(created)), false);
+  const refused = await client.run('neu-1').catch((error) => error);
+  assert.equal(nothingToAnalyse(refused), true);
+  assert.equal(nothingToAnalyse(new ApiError(409, { detail: 'a run of visit neu-1 is already in progress' })), false);
+  assert.equal(nothingToAnalyse(new ApiError(422, { detail: { problems: ['photo.txt is not a photo'] } })), false);
+});
+
+await check('photo check: POST /photos/check with the original file per mode; results become badges; a missing endpoint is no badge', async () => {
+  const photo = new File([new Uint8Array([255, 216, 255, 9])], 'photo-20261212-101500.jpg', { type: 'image/jpeg' });
+  const api = fakeApi([
+    [200, { photos: [{ name: photo.name, usable: 'degraded', issues: ['blur'], problems: ['the photo is blurred'], tips: ['hold the phone still'], shows: null, checkedBy: 'code' }] }],
+    [404, { detail: 'Not Found' }],
+  ]);
+  const client = createClient({ fetchFn: api.fetchFn });
+  const answer = await client.checkPhotos('v-1', [photo], 'code');
+  assert.equal(api.calls[0].url, '/api/visits/v-1/photos/check?mode=code');
+  assert.equal(api.calls[0].method, 'POST');
+  assert.equal(api.calls[0].body.getAll('photos')[0].size, photo.size);
+  assert.equal(api.calls[0].body.get('maxUsd'), null);
+  const missing = await client.checkPhotos('v-1', [photo], 'full').catch((error) => error);
+  assert.equal(api.calls[1].url, '/api/visits/v-1/photos/check?mode=full');
+  assert.equal(checkUnavailable(missing), true);
+  assert.equal(checkUnavailable(new ApiError(0, null)), true);
+  assert.equal(checkUnavailable(new ApiError(422, null)), false);
+
+  const code = answer.photos[0];
+  const warn = photoCheckState(code, null);
+  assert.deepEqual([warn.tone, warn.label, warn.problems, warn.tips, warn.byModel], ['warn', 'Check this photo', ['The photo is blurred.'], ['Hold the phone still.'], false]);
+  assert.equal(cameraToast(code), 'Blurry — hold still and retake');
+  assert.equal(cameraToast({ usable: 'unusable', issues: ['too_dark'] }), 'Too dark — add light and retake');
+  assert.equal(cameraToast({ usable: 'good', issues: [] }), '');
+  const full = { name: photo.name, usable: 'good', issues: [], problems: [], tips: [], shows: 'Meter cabinet, open', checkedBy: 'model' };
+  const good = photoCheckState(code, full);
+  assert.deepEqual([good.tone, good.label, good.shows, good.byModel], ['good', 'Looks good', 'Meter cabinet, open', true]);
+  const bad = photoCheckState(null, { usable: 'unusable', issues: ['subject_cut_off'], problems: ['the meter is cut off'], tips: [], shows: 'Meter cabinet', checkedBy: 'model' });
+  assert.equal(bad.label, 'Not usable');
+  assert.equal(includeByDefault(bad), false);
+  assert.equal(includeByDefault(warn), true);
+  assert.equal(includeByDefault(null), true);
+  assert.equal(photoCheckState(null, null), null);
+  assert.equal(photoCheckState({ usable: 'what' }), null);
+
+  const entries = [{ include: true, state: good }, { include: true, state: warn }, { include: false, state: bad }, { include: true, state: null }, { include: true, state: warn, kept: true }];
+  assert.equal(sendPhotosLabel(entries), 'Add 4 photos (1 needs a retake)');
+  assert.equal(sendPhotosLabel([{ include: true, state: good }]), 'Add 1 photo');
+  assert.equal(sendPhotosLabel([{ include: false, state: bad }]), 'Tick a photo to add');
+});
+
+await check('captured files: names a person can sort, a recording format the API takes', () => {
+  const at = new Date(2026, 11, 12, 9, 5, 7);
+  assert.equal(stamp(at), '20261212-090507');
+  assert.equal(captureName('photo', 'jpg', at), 'photo-20261212-090507.jpg');
+  assert.equal(captureName('photo', 'jpg', at, ['photo-20261212-090507.jpg', 'photo-20261212-090507-2.jpg']), 'photo-20261212-090507-3.jpg');
+  assert.equal(captureName('voice-note', 'webm', at), 'voice-note-20261212-090507.webm');
+  assert.equal(pickAudioMime((type) => type === 'audio/webm;codecs=opus'), 'audio/webm;codecs=opus');
+  assert.equal(pickAudioMime((type) => type.startsWith('audio/ogg')), 'audio/ogg;codecs=opus');
+  assert.equal(pickAudioMime(() => false), '');
+  assert.equal(pickAudioMime(() => { throw new Error('no'); }), '');
+  assert.equal(audioExtension('audio/webm;codecs=opus'), 'webm');
+  assert.equal(audioExtension('audio/ogg;codecs=opus'), 'ogg');
+  assert.equal(audioExtension('audio/mp4'), 'm4a');
+  assert.equal(audioExtension(''), 'webm');
+  assert.equal(isAudioFile(new File(['x'], 'memo.m4a')), true);
+  assert.equal(isAudioFile(new File(['x'], 'a.webm', { type: 'audio/webm' })), true);
+  assert.equal(isAudioFile(new File(['x'], 'notes.txt', { type: 'text/plain' })), false);
+  assert.equal(clock(65.4), '1:05');
 });
 
 console.log(`\n${passed} checks passed`);

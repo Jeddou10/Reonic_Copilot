@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createClient } from './api-client.js';
 import { fieldsFromRun, flagsView } from './run-adapter.js';
-import { assistantActions, recordingExtension, recordingFormat, startCapture, startLocalPreview } from './site-assistant.js';
+import { assistantActions, assistantSummary, durationLabel, noteBadge, recordingExtension, recordingFormat, reviewKind, spendLabel,
+  startCapture, startLocalPreview } from './site-assistant.js';
 
 test('uses supported browser containers and stops every capture track on discard', () => {
   class Recorder {
@@ -118,4 +119,33 @@ test('meeting and two voice notes citing segment 0 stay separate on answers, bot
   const flag = flagsView(filled, template).levels[0].flags[0];
   assert.deepEqual(flag.segments, [0]);
   assert.deepEqual(flag.voiceNotes.map((one) => one.file), ['a.m4a', 'b.webm']);
+});
+
+test('panel wording: spend opt-in, durations, header chip and saved-note chips', () => {
+  assert.equal(spendLabel(0.1), 'Allow up to $0.10 for this note');
+  assert.equal(spendLabel(5.25), 'Allow up to $5.25 for this note');
+  assert.equal(durationLabel(6.4), '6 s');
+  assert.equal(durationLabel(75), '1:15 min');
+  assert.equal(durationLabel(undefined), '0 s');
+  assert.equal(assistantSummary(3, 1), '3 to review · 1 note');
+  assert.equal(assistantSummary(0, 2), 'Nothing to review · 2 notes');
+  assert.equal(assistantSummary(1, 0), '1 to review');
+  assert.deepEqual(noteBadge('not_analysed'), { text: 'Not analysed', tone: 'warning', icon: 'alert' });
+  assert.equal(noteBadge('applied').tone, 'done');
+  assert.equal(noteBadge('transcribing').text, 'Transcribing…');
+  assert.equal(noteBadge('odd_state').text, 'odd state');
+});
+
+test('review rows get an icon by kind and the open controls get field labels', () => {
+  assert.deepEqual(reviewKind({ flag: { level: 'high', category: 'safety' } }),
+    { kind: 'risk', tone: 'high', icon: 'alert', label: 'High priority · Safety' });
+  assert.equal(reviewKind({ flag: { level: 'medium', category: 'missing_photo' } }).icon, 'camera');
+  assert.equal(reviewKind({ flag: { level: 'odd' } }).label, 'Flag');
+  assert.deepEqual(reviewKind({ audience: 'consultant', photo: false }), { kind: 'question', tone: 'info', icon: 'help', label: 'Ask the consultant' });
+  assert.equal(reviewKind({ audience: 'consultant', photo: true }).icon, 'camera');
+  const entries = [{ item: { id: 'a', required: true }, field: { status: 'Missing' }, kind: 'photo', component: 'roof', label: 'Roof photo', short: 'Roof' },
+    { item: { id: 'b', required: true }, field: { status: 'Missing' }, kind: 'answer', component: 'roof', label: 'Pitch' }];
+  const [row] = assistantActions({ flags: [{ id: 'f', text: 'Check', level: 'high', itemIds: ['a', 'b'] }] }, entries, 'roof');
+  assert.deepEqual(row.labels, ['Roof', 'Pitch']);
+  assert.equal(row.photo, true);
 });

@@ -241,7 +241,10 @@ Open http://localhost:3000 (use `localhost`, not `127.0.0.1`). Other ports:
    and the homeowner-vs-installer tile conflict. A planner edit resolves the conflict, and "Changes" shows the old
    draft. Becker's asbestos flag is the known false alarm (see limitations).
 
-Click an item to see its photo or quote. Without the API, the page shows a recorded sample visit. API endpoints,
+**New visit** needs only the homeowner and the address: photos, a voice note or the transcript can be added later on the
+visit page with **Add to this visit** (take a photo with the camera, upload photos, record a voice note, add the
+transcript). Each photo is checked right after it is taken or picked, so a blurred or cut-off shot can be retaken on
+the spot. Click an item to see its photo or quote. Without the API, the page shows a recorded sample visit. API endpoints,
 voice notes and more: [docs/DEVELOPER.md](docs/DEVELOPER.md).
 
 ## Known limitations

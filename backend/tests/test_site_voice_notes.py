@@ -241,3 +241,33 @@ def test_note_only_allowance_needs_models_and_does_not_enable_general_spend(tmp_
         assert health["voiceNotes"]["maxUsd"] == 0.08
         assert health["voiceNotes"]["analysisUnavailable"] is None
         assert client.post("/api/visits/demo/run", json={"maxUsd": 0.01}).status_code == 403
+
+def test_note_allowance_follows_open_spending(tmp_path, monkeypatch):
+    """User decision 12 Dec: API spending open = no fixed per-note cap, only the laptop's budget guards."""
+    from copilot.api import settings
+
+    for key, value in {"openai_api_key": "test-not-a-key", "copilot_stt_model": "fake-stt",
+                       "copilot_text_model": "fake-text", "copilot_stt_price_per_min": 0.0045,
+                       "copilot_text_price_in_per_m": 0.1, "copilot_text_price_out_per_m": 0.5}.items():
+        monkeypatch.setattr(settings, key, value)
+    monkeypatch.setattr(notes, "headroom_usd", lambda: 5.25)
+    open_api = TestClient(create_app(out_root=tmp_path / "open", mode="model", spend_allowed_usd=None))
+    assert open_api.get("/api/health").json()["voiceNotes"]["maxUsd"] == 5.25
+    capped = TestClient(create_app(out_root=tmp_path / "capped", mode="model", spend_allowed_usd=1.0))
+    assert capped.get("/api/health").json()["voiceNotes"]["maxUsd"] == notes.NOTE_MAX_USD
+    base = "/api/visits/missing/voice-notes"
+    # open: a note may ask for more than NOTE_MAX_USD (then 404: the visit does not exist, the spend check passed)
+    assert open_api.post(base, files={"audio": ("n.wav", wave_bytes())}, data={"maxUsd": 0.5}).status_code == 404
+    # capped: still at most NOTE_MAX_USD per note
+    assert capped.post(base, files={"audio": ("n.wav", wave_bytes())}, data={"maxUsd": 0.5}).status_code == 422
+    offline = TestClient(create_app(out_root=tmp_path / "off", mode="offline", spend_allowed_usd=None))
+    assert offline.get("/api/health").json()["voiceNotes"]["maxUsd"] == 0.0
+
+
+def test_headroom_is_what_the_budget_guards_leave(tmp_path, monkeypatch):
+    cfg = Settings(_env_file=None, copilot_cache_dir=tmp_path / "cache", copilot_budget_usd=60.0,
+                   copilot_machine_budget_usd=22.0)
+    monkeypatch.setattr(notes, "settings", cfg)
+    assert notes.headroom_usd() == 22.0
+    LLM(cfg).costs.append({"usd": 16.759, "cacheHit": False})
+    assert notes.headroom_usd() == 5.24
