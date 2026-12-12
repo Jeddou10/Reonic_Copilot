@@ -115,4 +115,4 @@ metadata is not a speaker assignment, a per-segment language label, or a fact; m
 - `Fact`, `Claim`, `OpenQuestion`, `Entity`, `SpeakerRole`, `ItemTopicLink`: defined in `contracts/fact_store.schema.json` and mirrored by `backend/src/copilot/fusion/models.py` (a parity test keeps them equal). Extractors hand a `FactIn` to `FactStore.record_fact`; the store sets id, status and verification. Planner edits use `FactStore.record_user_correction`. Fact evidence of type `ocr` is rendered as `photo` evidence in the FilledChecklist.
 - `ItemAnswer`: one entry of `items` above.
 
-Fact, claim and open-question shapes are defined in `contracts/fact_store.schema.json`; topic names in `contracts/topics.json`. Design: `docs/FACT_STORE.md`. Keep topics generic, never tied to item ids.
+Fact, claim and open-question shapes are defined in `contracts/fact_store.schema.json`; topic names in `contracts/topics.json`. Topic attribute `absenceIsLocal` (boolean, additive, presence topics only): photos that did not see the system do not dispute a stated one (`docs/FACT_STORE.md` section 5). Design: `docs/FACT_STORE.md`. Keep topics generic, never tied to item ids.
