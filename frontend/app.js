@@ -1,6 +1,6 @@
 import { visitAreas as beckerAreas } from './visit-data.js';
 import { addVisit, findVisit, saveApi, saveFields, savePipeline, saveUploads } from './visit-store.js';
-import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf } from './checklist-model.js';
+import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf, describeField as describe } from './checklist-model.js';
 import { checklistLayout } from './checklist-layout.js';
 import { mountHouse } from './house-model.js';
 import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
@@ -452,12 +452,6 @@ function confidence(field) {
   if (field.status === 'Needs review') return 'Medium';
   const sources = (field.image ? 1 : 0) + (field.excerpts?.length ?? 0);
   return sources >= 2 ? 'High' : sources === 1 ? 'Medium' : 'Low';
-}
-
-function describe(field) {
-  const value = formatValue(field.value) || (field.image ? 'Photo' : '');
-  if (!field.status) return value || 'Answered';
-  return value ? `${field.status}: ${value}` : field.status;
 }
 
 function emptyText(entry) {

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { updatesFromRun, STATUS_MAP, installerEdits } from './run-adapter.js';
 import { applyUpdate, checkUpdate } from './visit-updates.js';
-import { buildModel, checklistStats, itemSlots } from './checklist-model.js';
+import { buildModel, checklistStats, describeField, itemSlots } from './checklist-model.js';
 
 const readJson = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const template = readJson('../data/raw/checklist/checklist.example.en.json');
@@ -98,6 +98,27 @@ check('a reload rebuilds the installer edits from the history: the draft is the 
   assert.deepEqual(draft.items[id].value, answer.value);
   assert.deepEqual(draft.items[id].evidence, answer.evidence);
   assert.equal(installerEdits(filled).edits.length, 0);
+});
+
+check('after a reload the drafted conflict gets its sides back from history', () => {
+  const [id, answer] = Object.entries(filled.items).find(([key]) => key.startsWith('d9a11fbf'));
+  const edited = { ...answer, status: 'filled', alternatives: undefined, evidence: [{ type: 'user', author: 'Planner', at: '2026-12-12T16:00:00Z' }],
+    history: [{ status: answer.status, value: answer.value, evidence: answer.evidence, note: answer.note ?? null, alternatives: answer.alternatives }] };
+  const { draft } = installerEdits({ ...filled, items: { ...filled.items, [id]: edited } });
+  const redrafted = {};
+  for (const update of updatesFromRun(draft, template).updates) applyUpdate(redrafted, update, slots);
+  assert.deepEqual(redrafted.d9a11fbf.options.map((option) => option.value), fields.d9a11fbf.options.map((option) => option.value));
+  assert.equal(describeField(redrafted.d9a11fbf), describeField(fields.d9a11fbf));
+});
+
+check('a conflict reads as its sides in "Changes", never as just "Photo"', () => {
+  const conflict = fields.d9a11fbf;
+  assert.equal(describeField(conflict), 'Conflicting: Frankfurt pan tile');
+  // No chosen value, a photo, and the same side twice (photo and talk), as on the Becker run.
+  const open = { ...conflict, value: undefined, options: [{ value: 'Other' }, { value: 'Frankfurt pan tile' }, { value: 'Frankfurt pan tile' }, { value: 'Beaver tail' }] };
+  assert.equal(describeField(open), 'Conflicting: Other vs Frankfurt pan tile vs Beaver tail');
+  assert.equal(describeField({ status: 'Missing' }), 'Missing');
+  assert.equal(describeField({ image: { src: 'x.jpg' } }), 'Photo');
 });
 
 console.log(`\n${passed} checks passed`);
