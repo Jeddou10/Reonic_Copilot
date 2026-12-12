@@ -1,5 +1,5 @@
 import { visitAreas as beckerAreas } from './visit-data.js';
-import { addVisit, findVisit, saveApi, saveFields, savePipeline, saveUploads } from './visit-store.js';
+import { addVisit, findVisit, saveApi, saveFields, savePipeline, saveUploads, saveWarnings } from './visit-store.js';
 import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf, describeField as describe } from './checklist-model.js';
 import { checklistLayout } from './checklist-layout.js';
 import { mountHouse } from './house-model.js';
@@ -1860,6 +1860,13 @@ async function runCopilot() {
     saveApi(visit.id, { apiId: api.id });
     replayMessage.textContent = `Reading the photos and the conversation${cacheNote(', with cached model answers only ($0)')}. The page fills when the run is done.`;
     const result = await client.waitForResult(api.id, { onStatus: (state) => status(`${state} · ${seconds(started)}`) });
+    if (result?.status === 'failed') {
+      // The new files were not analysed: the API still answers with the previous result.
+      const summary = await client.summary(api.id).catch(() => null);
+      status('run failed');
+      say(`${addedLine} The new run failed${summary?.error ? ` (${summary.error})` : ''}. The page still shows the previous result.`);
+      return;
+    }
     status(`loading the result · ${seconds(started)}`);
     await useApiSources(api.id);
     const { updates, warnings } = updatesFromRun(result.filled, template, { photoSrc: apiPhotoSrc(), stage: 'Copilot run' });
@@ -2273,6 +2280,12 @@ async function refreshInputs() {
     const summary = await client.summary(api.id);
     api.inputs = inputsOf(summary);
     summaryStatus = summary.status;
+    // Files added later can clear an upload note such as "no photos": show the API's current notes.
+    if (Array.isArray(summary.warnings) && summary.warnings.join('\n') !== (visit.warnings ?? []).join('\n')) {
+      visit.warnings = summary.warnings;
+      saveWarnings(visit.id, summary.warnings);
+      showVisit();
+    }
   } catch (error) {
     console.warn('VisitLens could not read what this visit has:', error.message);
   }
@@ -2436,8 +2449,9 @@ async function stagePhotos(files, { replace = null } = {}) {
 
 function checkStagedPhoto(entry) {
   if (!api.id) return;
+  entry.checking += 2;
+  renderStaged(); // the "Checking…" badge shows from the start
   for (const mode of ['code', 'full']) {
-    entry.checking += 1;
     client.checkPhotos(api.id, [entry.file], mode).then((answer) => {
       const check = answer?.photos?.find((photo) => photo.name === entry.file.name) ?? answer?.photos?.[0] ?? null;
       entry[mode] = check;
