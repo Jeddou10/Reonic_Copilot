@@ -2,7 +2,7 @@
   "visitId": "c-001-hoffmann-heatpump",
   "kind": "composed",
   "heldOut": false,
-  "description": "Heat pump visit at the Hoffmann mid-terrace house (transcript 3) with 12 catalog photos chosen to fit it: oil boiler, basement indoor spot, solar thermal roof, wall penetrations, outdoor spot near the boundary, Ferraris meter, service connection box. Traps: the roof photos show 2 collectors while the homeowner says 3; no nameplate photo; one unusable photo (finger, blur, flare).",
+  "description": "Heat pump visit at the Hoffmann mid-terrace house (transcript 3) with 12 catalog photos chosen to fit it: oil boiler, basement indoor spot, solar thermal roof, wall penetrations, outdoor spot near the boundary, Ferraris meter, service connection box. Traps: the roof photos show 2 collectors while the homeowner says 3; the nameplate is on the boiler photos but too small to read (retake); one unusable photo (finger, blur, flare).",
   "checklist": "data/raw/checklist/checklist.example.en.json",
   "transcript": "data/raw/transcripts/transcript-3.json",
   "photos": [
