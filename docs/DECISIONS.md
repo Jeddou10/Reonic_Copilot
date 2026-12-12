@@ -2,6 +2,21 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Transcript grounding keeps true facts: one-of entities, spelled-out meter ids, topic question in reach (C2)
+
+- **Decided:** four changes to the checks after the model call in `copilot/transcript/analyst.py` (`_ground`, `_locally_supported`, `_commit`). The prompts are unchanged, so the transcript cache stays valid ($0).
+  1. A visited-property fact without an object key is about `main` when the entity exists once per visit (customer, property, visit, grid). Meters and other countable objects still need a key, and other properties stay refused.
+  2. A meter number is cued by "meter number", "read the numbers", or a turn up to 8 segments before. A value in the meter-id shape (`1ESY1161204937`), spelled out in the turn next to the word "meter", also counts.
+  3. An id spelled out character by character ("One E S Y, one one six one, ...") is supported when it reads back exactly once in the turn. "One" is the digit 1, so the misread `IESY...` stays refused.
+  4. The context turn may be up to 8 segments away (was 3). Two readings of one span with the same value but different kinds are one fact with the more cautious kind, not a dispute.
+- **Why:** the eval with transcript facts lost true facts at these checks, for example c-002's meter numbers and smart-energy wish, c-001's 300 l tank and s-001's meter cabinet replacement. The topic question ("And the meter cabinet?") was 4–7 short turns before the answer. Cache-only eval (main 461c65a, $0): answered items fully right 188 → 203 of 287, status right 216 → 225, Freetext match 8 → 20 of 52, 0 inventions, evidence 653/653, flags 26/40.
+- **Rejected:**
+  - Keeping a fact and dropping its out-of-reach context: "That has to be replaced" has no subject without it.
+  - Defaulting every missing object key to `main`: a visit can have two meters.
+  - Accepting any number near the word "meter": short codes are not meter ids.
+- **Left open:** s-002's meter number (its turn trips the correction check, and the second id uses a spelling alphabet, "O, like Otto"). The `id` cue rule also applies to `scb.main_fuse_rating`, which is outside this change. The date of birth has no topic because personal-data topics are excluded; that is a team decision.
+- Owner: C2 grounding fixes, reported by C4 (Cross-Check).
+
 ## 2026-12-12 — Text model for the transcript analyst (stage 5) is sol; a declined product keeps hiding items with own facts
 
 - **Decided:** `COPILOT_TEXT_MODEL` is the strong model (sol, same price settings as the vision strong model, set in each local `.env`). One paid fill of the transcript cache for all 10 test visits cost **$6.89** (user-approved, cap $10): every window read, 0 errors, 0 contract errors, 9–49 facts per visit. Eval reruns are cache only, $0.

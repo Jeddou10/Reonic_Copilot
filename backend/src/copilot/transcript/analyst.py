@@ -55,12 +55,24 @@ CORRECTED_AFTER = re.compile(r"(?:\b(?:correction|sorry|i mean|actually|make tha
                              r"je veux dire|plutôt)\b|\bno[,!.]|" + LOCAL_CORRECTION + r").*?\d",
                              re.IGNORECASE | re.DOTALL)
 HEDGE_WINDOW = 60
-CONTEXT_MAX_SEGMENTS = 3
-"""A context turn further than this many segments from the evidence is not about the same moment."""
+CONTEXT_MAX_SEGMENTS = 8
+"""A context turn further than this many segments from the evidence is not about the same moment. On a walk-through
+the turn that sets the topic ("And the meter cabinet?") is often 4-7 short turns before the answer."""
 MEASURE_CUE = re.compile(r"\b(?:measur\w*|laser|tape|ruler|gemessen|messe\w*|mess\w*|zollstock|maßband|massband|"
                          r"mesur\w*|mètre ruban|قياس|قست|قسنا|بالمتر)", re.IGNORECASE)
-METER_ID_CUE = re.compile(r"\b(?:meter\s+(?:cabinet\s+)?(?:number|id)|zählernummer|zählerschranknummer)\b",
+METER_ID_CUE = re.compile(r"\b(?:meter\s+(?:cabinet\s+)?(?:number|id)|zählernummer|zählerschranknummer|"
+                          r"read\s+(?:out\s+)?(?:the\s+)?(?:meter\s+)?numbers?|nummern?\s+(?:vor)?lesen)\b",
                           re.IGNORECASE)
+METER_WORD = re.compile(r"\b(?:meters?|zähler\w*)\b", re.IGNORECASE)
+METER_ID_SHAPE = re.compile(r"\d[A-Z]{3}\d{8,10}")
+"""A meter id as printed on German meters (DIN 43863-5: '1ESY1161204937'), spelled out next to the word 'meter'."""
+KIND_CAUTION = {"hedged": 0, "estimated": 1, "stated": 2, "observed": 3, "measured": 4}
+"""Two readings of one span that differ only in kind keep the more cautious kind."""
+SINGLE_ENTITIES = {"customer", "property", "visit", "grid"}
+"""Entities a visit has exactly one of: a fact on them without an object key is about `main`."""
+DIGIT_WORDS = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7",
+               "eight": "8", "nine": "9", "null": "0", "eins": "1", "zwei": "2", "drei": "3", "vier": "4",
+               "fünf": "5", "sechs": "6", "sieben": "7", "acht": "8", "neun": "9"}
 LIGHTING = re.compile(r"\b(?:beleuchtung\w*|leuchten?|lighting|lux|éclairage|إضاءة|الإضاءة|لوكس)\b", re.IGNORECASE)
 
 
@@ -153,6 +165,8 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
     context = locate(c.context, allowed) if c.context else None
     old = locate(c.replaces, allowed) if c.replaces else None
     topic = topics.get(c.topic)
+    if topic is not None and not c.object_key and c.scope == "visited_property" and topic["entity"] in SINGLE_ENTITIES:
+        c = c.model_copy(update={"object_key": "main"})  # the customer, the house: there is only one
     if topic is None:
         report.refused["unsupported_topic"] += 1
     elif c.scope != "visited_property" or not c.object_key or not OBJECT_KEY.fullmatch(c.object_key):
@@ -182,8 +196,7 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
             report.refused["hedge_needs_review"] += 1
         elif topic["type"] == "number" and CORRECTED_AFTER.search(turn.text[offset + len(c.evidence.quote):]):
             report.refused["corrected_in_turn"] += 1
-        elif topic["type"] == "id" and not (METER_ID_CUE.search(turn.text)
-                                            or (context and METER_ID_CUE.search(context[0].text))):
+        elif topic["type"] == "id" and not _id_cued(turn, context, allowed, c.value):
             report.refused["identifier_needs_context"] += 1
         elif _needs_locale_review(topic["type"], turn.text, c.value):
             report.refused["quantity_needs_locale_review"] += 1
@@ -200,6 +213,36 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
             return Grounded(c, f"{topic['entity']}:{c.object_key}", turn, offset, old, model,
                             context[0] if context else None)
     return None
+
+
+def _id_cued(turn: Turn, context: tuple[Turn, int] | None, allowed: dict[str, Turn], value: object) -> bool:
+    """Someone said they are reading a meter number: in the turn, its context turn, or a turn shortly before it
+    ("Let me read the numbers. This is the main one." / "One E S Y, one one six one, ..."). Or the value has the
+    shape of a meter id, is spelled out in the turn, and the word 'meter' is there ("Main meter... one E S Y, ...")."""
+    near = [t for t in allowed.values() if turn.index - CONTEXT_MAX_SEGMENTS <= t.index < turn.index]
+    talk = [turn, *(context[:1] if context else []), *near]
+    if any(METER_ID_CUE.search(t.text) for t in talk):
+        return True
+    spoken = re.sub(r"\s+", "", value).upper() if isinstance(value, str) else ""
+    return (bool(METER_ID_SHAPE.fullmatch(spoken)) and spoken in spoken_ids(turn.text)
+            and any(METER_WORD.search(t.text) for t in talk))
+
+
+def spoken_ids(text: str) -> list[str]:
+    """Identifiers spelled out character by character ("One E S Y, one one six one" -> "1ESY1161"): runs of digit
+    words, digits and single letters within one sentence, at least 6 characters with a digit."""
+    runs, run = [], ""
+    for tok in [*re.findall(r"[^\W_]+|[.;:!?]", text), "."]:
+        low = tok.lower()
+        if low in DIGIT_WORDS:
+            run += DIGIT_WORDS[low]
+        elif tok.isdigit() or (len(tok) == 1 and tok.isalpha()):
+            run += tok.upper()
+        else:
+            if len(run) >= 6 and any(ch.isdigit() for ch in run):
+                runs.append(run)
+            run = ""
+    return runs
 
 
 def _about_neighbours(topic) -> bool:
@@ -247,7 +290,11 @@ def _locally_supported(g: Grounded, store: FactStore) -> bool:
         if not isinstance(c.value, str) or not c.value.strip() or CORRECTION.search(g.turn.text):
             return False
         pattern = r"(?<!\w)" + re.escape(c.value.strip()) + r"(?!\w)"
-        return bool(re.search(pattern, c.evidence.quote)) and len(re.findall(pattern, g.turn.text)) == 1
+        if re.search(pattern, c.evidence.quote):
+            return len(re.findall(pattern, g.turn.text)) == 1
+        # spelled out: the quote reads back as exactly this id, and the turn says it once
+        spoken = re.sub(r"\s+", "", c.value).upper()
+        return spoken in spoken_ids(c.evidence.quote) and spoken_ids(g.turn.text).count(spoken) == 1
     if not isinstance(normalized, (int, float)):
         return normalized in (topic.special or [])
 
@@ -294,7 +341,7 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             continue
         topic = store.catalog.topics[c.topic]
         key = (fact.turn.index, fact.turn.start, fact.entity, c.topic, fact.offset if topic.multi else 0)
-        groups[key][(c.kind, type(c.value), c.value, c.unit)].append(fact)
+        groups[key][(type(c.value), c.value, c.unit)].append(fact)  # kinds may differ: see KIND_CAUTION
 
     # One quoted span read as two different objects (main roof and garage roof) is not two facts.
     span_entities: dict[tuple, set[str]] = defaultdict(set)
@@ -325,7 +372,8 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             report.refused["disputed_correction"] += 1
             held.add((key[2], key[3]))
             continue
-        selected.append(next(iter(linked.values())) if linked else variants[0])
+        selected.append(next(iter(linked.values())) if linked
+                        else min(variants, key=lambda g: KIND_CAUTION.get(g.candidate.kind, 2)))
 
     mentions: dict[tuple[str, str, str], list[Grounded]] = defaultdict(list)
     for g in selected:
