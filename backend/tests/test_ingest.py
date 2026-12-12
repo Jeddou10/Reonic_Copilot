@@ -1,16 +1,31 @@
 """Stage 1 ingest (A3, copilot.ingest): loaders collect problems instead of raising, normalise the transcript's form
-(never its text), validate the checklist, slug the visit id, and build the visit's Fact Store. Offline, no model."""
+(never its text), validate the checklist, slug the visit id, check photos by content and give every photo a unique
+safe evidence name, and build the visit's Fact Store. Offline, no model."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
+from PIL import Image
 
 from copilot import ingest, pipeline
 from copilot.config import REPO_ROOT
-from copilot.ingest import VisitInput, create_store, load_paths, load_visit_json, slug_visit_id
+from copilot.ingest import (
+    VisitInput,
+    create_store,
+    from_uploads,
+    load_folder,
+    load_paths,
+    load_visit_json,
+    slug_visit_id,
+)
+from copilot.ingest import load as load_mod
+from copilot.ingest import photos as photos_mod
 from copilot.ingest.checklist import check_checklist
+from copilot.ingest.photos import evidence_names
 
 CHECKLIST = REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json"
 needs_raw = pytest.mark.skipif(not CHECKLIST.exists(), reason="run scripts/setup_data.py first")
@@ -45,6 +60,13 @@ def problems_of(vin: VisitInput) -> str:
     return " | ".join(vin.problems())
 
 
+@pytest.fixture(autouse=True)
+def visits_dir(tmp_path, monkeypatch) -> Path:
+    """Copies made by the loaders land in tmp_path, never in the repo's out/."""
+    monkeypatch.setattr(load_mod, "OUT_VISITS", tmp_path / "visits")
+    return tmp_path / "visits"
+
+
 # ------------------------------------------------------------------------------------------------ module seams
 
 def test_visitinput_is_reexported():
@@ -54,7 +76,7 @@ def test_visitinput_is_reexported():
 
 def test_direct_keyword_construction_still_works(tmp_path):
     # refine and many tests build VisitInput directly; the new fields are defaulted and nothing is normalised there
-    v = VisitInput("t1", {"type": "h360Offer", "blocks": []}, [], None)
+    v = VisitInput("t1", {"type": "h360Offer", "blocks": []}, [], Path(__file__))
     assert v.warnings == [] and v.photo_sources == {} and v.problems() == []
 
 
@@ -143,7 +165,8 @@ def test_checklist_none_keeps_the_transcript_only_placeholder(tmp_path):
 
 
 def test_valid_checklist_loads(tmp_path):
-    vin = load(tmp_path, None, write(tmp_path / "c.json", small_checklist(), bom=True))
+    vin = load(tmp_path, write(tmp_path / "t.json", {"segments": SEGMENTS}),
+               write(tmp_path / "c.json", small_checklist(), bom=True))
     assert vin.problems() == [] and vin.checklist == small_checklist()
 
 
@@ -285,6 +308,7 @@ def test_testcase_manifests_load_unchanged(path):
     assert (new.visit_id, new.checklist, new.photos, new.transcript, new.voice_notes) == (
         old.visit_id, old.checklist, old.photos, old.transcript, old.voice_notes)
     assert [p.name for p in new.photos] == [p.name for p in old.photos]
+    assert new.photo_sources == {}  # every test-case photo keeps its name and is used in place, no copy
 
 
 @needs_raw
@@ -351,3 +375,293 @@ def test_cli_keeps_voice_notes_listed_in_visit_json(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         pipeline.main([str(v), "--mode", "offline"])
     assert [p.name for p in seen["notes"]] == ["memo.m4a"]
+
+
+# ------------------------------------------------------------------------------------------------ PR 2: any photos
+
+def img(path: Path, mode: str = "RGB", fmt: str | None = None, seed: int = 0, size=(64, 48)) -> Path:
+    """A small noisy image (noise makes different seeds give different bytes)."""
+    rng = np.random.default_rng(seed)
+    arr = rng.integers(0, 255, (size[1], size[0], 4 if mode in ("RGBA", "CMYK") else 3), dtype=np.uint8)
+    im = Image.fromarray(arr[..., :3]).convert(mode) if mode != "RGBA" else Image.fromarray(arr, "RGBA")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path, format=fmt or {".png": "PNG", ".webp": "WEBP"}.get(path.suffix.lower(), "JPEG"))
+    return path
+
+
+HEIC_BYTES = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic" + b"\x00" * 64
+
+
+def names(vin: VisitInput) -> list[str]:
+    return [p.name for p in vin.photos]
+
+
+def photos_only(tmp_path: Path, sources: list[Path], visit_id: str = "v1") -> VisitInput:
+    return load_paths(visit_id, None, sources, None)
+
+
+def test_same_name_in_two_folders_is_renamed_and_copied_byte_for_byte(tmp_path, visits_dir):  # P1
+    a = img(tmp_path / "dayA" / "IMG_0001.jpeg", seed=1)
+    b = img(tmp_path / "dayB" / "IMG_0001.jpeg", seed=2)
+    vin = photos_only(tmp_path, [tmp_path / "dayA", tmp_path / "dayB"])
+    assert vin.problems() == [] and names(vin) == ["IMG_0001.jpeg", "IMG_0001_2.jpeg"]
+    assert vin.photos[0] == a  # a name that is already fine is used in place
+    copy = vin.photos[1]
+    assert copy.is_relative_to(visits_dir / "v1" / "inputs") and copy.read_bytes() == b.read_bytes()
+    assert vin.photo_sources == {"IMG_0001_2.jpeg": str(b)}
+    assert any("dayB/IMG_0001.jpeg" in w and "IMG_0001_2.jpeg" in w for w in vin.warnings)
+
+
+def test_same_path_twice_gives_one_photo(tmp_path):  # P2
+    a = img(tmp_path / "f" / "a.jpg")
+    vin = photos_only(tmp_path, [a, a, tmp_path / "f"])
+    assert vin.problems() == [] and vin.photos == [a]
+    assert any("listed twice" in w for w in vin.warnings)
+
+
+def test_byte_identical_copy_is_dropped_with_a_warning(tmp_path):  # P3
+    a = img(tmp_path / "a.jpeg", seed=3)
+    b = tmp_path / "b.jpeg"
+    b.write_bytes(a.read_bytes())
+    vin = photos_only(tmp_path, [a, b])
+    assert vin.photos == [a] and any("b.jpeg is an exact copy of" in w and "a.jpeg" in w for w in vin.warnings)
+
+
+def test_case_only_collision_gets_a_suffix(tmp_path):  # P4
+    img(tmp_path / "x" / "img_7.jpg", seed=1)
+    img(tmp_path / "y" / "IMG_7.JPG", seed=2)
+    assert names(photos_only(tmp_path, [tmp_path / "x", tmp_path / "y"])) == ["img_7.jpg", "IMG_7_2.JPG"]
+
+
+def test_two_pass_naming_keeps_a_name_that_is_already_free():
+    got = evidence_names([("IMG_0001.jpeg", "jpeg"), ("IMG_0001.jpeg", "jpeg"), ("img_0001.jpeg", "jpeg"),
+                          ("IMG_0001_2.jpeg", "jpeg")])
+    assert got[0] == "IMG_0001.jpeg" and got[3] == "IMG_0001_2.jpeg"
+    assert len({n.casefold() for n in got}) == 4
+
+
+@pytest.mark.parametrize("name, fmt, want", [
+    ("photo.jpe", "jpeg", "photo.jpg"), ("photo.jfif", "jpeg", "photo.jpg"), ("x.heic", "jpeg", "x.jpg"),
+    ("Küche Foto 1.jpeg", "jpeg", "Kuche Foto 1.jpeg"), ("Za\u0308hler.jpeg", "jpeg", "Zahler.jpeg"),
+    ("IMG_0002.JPG", "jpeg", "IMG_0002.JPG"), ("a.png", "jpeg", "a.jpg"), ("_x?.webp", "webp", "x_.webp"),
+    ("", "png", "photo.png"), ("..jpg", "jpeg", "jpg.jpg")])
+def test_safe_names(name, fmt, want):  # P5, P6, P14, P20
+    assert evidence_names([(name, fmt)]) == [want]
+
+
+def test_messy_folder_runs_offline_end_to_end(tmp_path):  # P5-P12, P14, P15
+    d = tmp_path / "export"
+    img(d / "IMG_0002.JPG", seed=1)
+    img(d / "alpha.png", mode="RGBA", seed=2)
+    img(d / "cmyk.jpg", mode="CMYK", seed=3)
+    img(d / "gray.jpg", mode="L", seed=4)
+    img(d / "photo.webp", seed=5)
+    img(d / "photo.jpe", seed=6, fmt="JPEG")
+    img(d / "photo.jfif", seed=7, fmt="JPEG")
+    img(d / "jpeg_named.heic", seed=8, fmt="JPEG")
+    img(d / "day 2" / "Küche Foto 1.jpeg", seed=9)
+    img(d / "._IMG_0002.JPG", seed=10)
+    (d / "._IMG_0002.JPG").write_bytes(b"\x00\x05\x16\x07AppleDouble")
+    (d / ".DS_Store").write_bytes(b"\0\0")
+    (d / "Thumbs.db").write_bytes(b"\0\0")
+    (d / ".hidden").mkdir()
+    img(d / ".hidden" / "secret.jpg", seed=11)
+    (d / "notes.txt").write_text("hello", encoding="utf-8")
+    (d / "empty.jpg").write_bytes(b"")
+    full = img(tmp_path / "big.jpg", seed=12, size=(400, 300)).read_bytes()
+    (d / "truncated.jpg").write_bytes(full[: len(full) // 2])
+    (d / "fake.heic").write_bytes(HEIC_BYTES)
+    img(d / "photo.gif", fmt="GIF", seed=13)
+    img(d / "photo.tif", fmt="TIFF", seed=14)
+
+    vin = load_paths("messy", CHECKLIST if CHECKLIST.exists() else None, [d],
+                     write(tmp_path / "t.json", {"segments": SEGMENTS}))
+    assert vin.problems() == []
+    assert sorted(names(vin)) == sorted(["IMG_0002.JPG", "alpha.png", "cmyk.jpg", "gray.jpg", "photo.webp",
+                                         "photo.jpg", "photo_2.jpg", "jpeg_named.jpg", "Kuche Foto 1.jpeg"])
+    text = " | ".join(vin.warnings)
+    for skipped in ("notes.txt", "empty.jpg", "truncated.jpg", "fake.heic", "photo.gif", "photo.tif"):
+        assert skipped in text
+    assert "export it as JPEG" in text and "is empty" in text and "cut off" in text
+    for quiet in ("._IMG_0002", ".DS_Store", "Thumbs.db", "secret.jpg"):
+        assert quiet not in text
+    res = pipeline.run_visit(vin, mode="offline", out_root=tmp_path / "runs")
+    assert len(res.analyses) == 9 and set(names(vin)) == {a.file for a in res.analyses}
+    assert any("Kuche Foto 1.jpeg" in w for w in res.run["warnings"])
+
+
+def test_explicit_bad_files_are_problems(tmp_path):  # P7, P10
+    heic = tmp_path / "IMG_1234.HEIC"
+    heic.write_bytes(HEIC_BYTES)
+    empty = tmp_path / "empty.jpg"
+    empty.write_bytes(b"")
+    text = tmp_path / "notes.jpg"
+    text.write_text("not a photo", encoding="utf-8")
+    vin = photos_only(tmp_path, [heic, empty, text, tmp_path / "gone.jpg"])
+    p = problems_of(vin)
+    assert "IMG_1234.HEIC is a HEIC photo; export it as JPEG" in p
+    assert "empty.jpg is empty" in p and "notes.jpg is not a photo" in p
+    assert f"photo not found: {tmp_path / 'gone.jpg'}" in p
+    assert vin.photos == []
+
+
+def test_zero_photos_is_a_warning_and_nothing_at_all_is_a_problem(tmp_path):  # P16, P17
+    c = write(tmp_path / "c.json", small_checklist(id="i1", type="Image", title="Roof photo"))
+    vin = load_paths("v1", c, [], write(tmp_path / "t.json", {"segments": SEGMENTS}))
+    assert vin.problems() == [] and any("no photos" in w for w in vin.warnings)
+    assert "nothing to analyse" in problems_of(load_paths("v1", c, [], None))
+
+
+def test_too_many_photos_is_a_problem(tmp_path, monkeypatch):  # P18
+    monkeypatch.setattr(photos_mod, "MAX_PHOTOS", 3)
+    for i in range(4):
+        img(tmp_path / "f" / f"p{i}.jpg", seed=i)
+    assert "more than 3 photos; at most 3" in problems_of(photos_only(tmp_path, [tmp_path / "f"]))
+
+
+def test_visit_json_may_list_a_folder(tmp_path):  # P19
+    img(tmp_path / "pics" / "a.jpg", seed=1)
+    img(tmp_path / "pics" / "b.jpg", seed=2)
+    c = write(tmp_path / "c.json", small_checklist())
+    v = write(tmp_path / "visit.json", {"visitId": "v1", "checklist": str(c), "photos": [str(tmp_path / "pics")]})
+    vin = load_visit_json(v)
+    assert vin.problems() == [] and names(vin) == ["a.jpg", "b.jpg"]
+
+
+def test_two_loads_with_the_same_visit_id_never_share_copies(tmp_path, visits_dir):
+    img(tmp_path / "A" / "x.jpg", seed=1)
+    img(tmp_path / "B" / "x.jpg", seed=2)
+    first = photos_only(tmp_path, [tmp_path / "A", tmp_path / "B"], "adhoc")
+    img(tmp_path / "B" / "x.jpg", seed=3)  # the user changes the photo and loads again
+    second = photos_only(tmp_path, [tmp_path / "A", tmp_path / "B"], "adhoc")
+    assert first.photos[1] != second.photos[1]
+    assert hashlib.sha256(first.photos[1].read_bytes()).digest() != hashlib.sha256(
+        second.photos[1].read_bytes()).digest()
+
+
+def test_from_uploads_writes_only_inside_dest_with_safe_names(tmp_path):  # P20
+    dest = tmp_path / "dest"
+    data = [img(tmp_path / f"src{i}.jpg", seed=i).read_bytes() for i in range(4)]
+    vin = from_uploads("Visit 1", [("../../x.jpg", data[0]), ("C:\\Users\\me\\x.jpg", data[1]), ("", data[2]),
+                                   ("Zähler.JPG", data[3])],
+                       transcript=("t.json", json.dumps({"segments": SEGMENTS}).encode()),
+                       checklist=("c.json", json.dumps(small_checklist()).encode()), dest=dest)
+    assert vin.problems() == [] and vin.visit_id == "visit-1"
+    assert names(vin) == ["x.jpg", "x_2.jpg", "photo.jpg", "Zahler.JPG"]
+    written = [p for p in tmp_path.rglob("*") if p.is_file() and not p.name.startswith("src")]
+    assert written and all(p.resolve().is_relative_to(dest.resolve()) for p in written)
+    assert [p.read_bytes() for p in vin.photos] == data
+    assert vin.transcript.is_relative_to(dest) and vin.checklist == small_checklist()
+
+
+def test_from_uploads_refuses_a_bad_upload(tmp_path):
+    vin = from_uploads("v1", [("a.heic", HEIC_BYTES), ("b.jpg", b"")], dest=tmp_path / "d")
+    p = problems_of(vin)
+    assert "a.heic is a HEIC photo" in p and "b.jpg is empty" in p
+
+
+def test_load_folder_classifies_by_content(tmp_path):
+    d = tmp_path / "Visit Müller"
+    img(d / "roof" / "IMG_1.jpg", seed=1)
+    img(d / "meter" / "IMG_1.jpg", seed=2)
+    write(d / "my checklist.json", small_checklist())
+    write(d / "talk.json", {"segments": SEGMENTS})
+    (d / "memo.m4a").write_bytes(b"\0")
+    write(d / "memo.m4a.json", {"segments": [{"timeSeconds": 0, "text": "Roof is slate."}]})
+    (d / "voice2.wav").write_bytes(b"\0")
+    (d / "readme.md").write_text("x", encoding="utf-8")
+    vin = load_folder(d)
+    assert vin.problems() == [] and vin.visit_id == "visit-muller"
+    assert vin.checklist == small_checklist() and vin.transcript.name == "talk.json"
+    assert sorted(names(vin)) == ["IMG_1.jpg", "IMG_1_2.jpg"]
+    assert {a.name: s.name for a, s in vin.voice_notes.items()} == {"memo.m4a": "memo.m4a.json"}
+    assert [p.name for p in vin.raw_voice_notes] == ["voice2.wav"]
+    assert any("readme.md" in w for w in vin.warnings)
+
+
+def test_load_folder_needs_one_checklist_and_at_most_one_transcript(tmp_path):
+    d = tmp_path / "v"
+    write(d / "a.json", {"segments": SEGMENTS})
+    write(d / "b.json", {"segments": SEGMENTS})
+    p = problems_of(load_folder(d))
+    assert "two transcripts" in p and "a.json" in p and "b.json" in p and "no checklist" in p
+    write(d / "c1.json", small_checklist())
+    write(d / "c2.json", small_checklist())
+    assert "two checklists" in problems_of(load_folder(d))
+    ok = load_folder(d, checklist=d / "c1.json")
+    assert "two checklists" not in problems_of(ok)
+
+
+@needs_raw
+def test_raw_photos_keep_their_names_and_are_not_copied(visits_dir):
+    folder = REPO_ROOT / "data" / "raw" / "images"
+    vin = load_paths("raw", None, [folder], None)
+    assert vin.problems() == [] and len(vin.photos) == 48 and vin.warnings == []
+    assert all(p.parent == folder for p in vin.photos) and vin.photo_sources == {}
+    assert not visits_dir.exists()
+
+
+# ------------------------------------------------------------------ review of PR 2 (minor findings)
+
+
+def test_folder_of_only_heic_shows_the_export_hint_in_the_refusal(tmp_path):
+    d = tmp_path / "iphone"
+    d.mkdir()
+    for i in range(2):
+        (d / f"IMG_{i}.HEIC").write_bytes(HEIC_BYTES)
+    p = problems_of(photos_only(tmp_path, [d]))
+    assert "nothing to analyse" in p and "HEIC" in p
+
+
+def test_photo_limit_stops_decoding_early(tmp_path, monkeypatch):
+    monkeypatch.setattr(photos_mod, "MAX_PHOTOS", 2)
+    for i in range(6):
+        img(tmp_path / "f" / f"p{i}.jpg", seed=i)
+    calls = []
+    real = photos_mod.check_bytes
+    monkeypatch.setattr(photos_mod, "check_bytes", lambda data, name: calls.append(name) or real(data, name))
+    assert "more than 2 photos" in problems_of(photos_only(tmp_path, [tmp_path / "f"]))
+    assert len(calls) == 3
+
+
+def test_long_safe_upload_name_is_shortened_not_refused(tmp_path):
+    data = img(tmp_path / "src.jpg").read_bytes()
+    vin = from_uploads("v1", [("a" * 300 + ".jpg", data)], dest=tmp_path / "d")
+    assert vin.problems() == [] and len(names(vin)[0]) <= photos_mod.MAX_NAME
+
+
+def test_folder_loop_is_read_once(tmp_path):
+    import os
+    import subprocess
+
+    d = tmp_path / "f"
+    img(d / "real" / "a.jpg")
+    link = d / "real" / "back"
+    if os.name == "nt":
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(d)], capture_output=True, check=False).returncode == 0
+    else:
+        link.symlink_to(d, target_is_directory=True)
+        made = True
+    if not made:
+        pytest.skip("cannot create a junction here")
+    try:
+        vin = photos_only(tmp_path, [d])
+        assert names(vin) == ["a.jpg"] and vin.problems() == []
+    finally:
+        os.rmdir(link) if os.name == "nt" else link.unlink()
+
+
+def test_decompression_bomb_sized_image_is_refused(tmp_path):
+    big = tmp_path / "big.png"
+    Image.new("1", (13000, 13000)).save(big)
+    fmt, why = photos_mod.check_photo(big)
+    assert fmt is None and "too large" in why
+
+
+def test_videos_in_a_visit_folder_are_not_voice_notes(tmp_path):
+    d = tmp_path / "visit"
+    img(d / "a.jpg")
+    write(d / "c.json", small_checklist())
+    (d / "clip.mp4").write_bytes(b"\0" * 16)
+    vin = load_folder(d, inputs_dir=tmp_path / "in")
+    assert vin.raw_voice_notes == [] and any("clip.mp4 looks like a video" in w for w in vin.warnings)
