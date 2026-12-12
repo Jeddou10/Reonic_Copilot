@@ -233,7 +233,11 @@ class EmailIntake:
                 password = password.replace(" ", "")  # Google shows app passwords in groups of four
             imap.login(self.settings.email_imap_user, password)
             imap.select(self.settings.email_imap_folder, readonly=True)
-            _, found = imap.uid("SEARCH", None, "SINCE", self.since.strftime("%d-%b-%Y"))
+            criteria = ["SINCE", self.since.strftime("%d-%b-%Y")]
+            if subject := self.settings.email_subject_filter.strip():
+                # Gmail filters by subject itself, so other emails are never downloaded.
+                criteria += ["SUBJECT", '"' + subject.replace('"', "") + '"']
+            _, found = imap.uid("SEARCH", None, *criteria)
             for uid in (found[0] or b"").split():
                 _, header = imap.uid("FETCH", uid, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
                 message_id = _header_value(header)
@@ -254,6 +258,10 @@ class EmailIntake:
         """Store and analyse one email. Returns its submission ids ([] if it was stored before)."""
         parsed = parse_email(raw)
         if self.store.email_seen(parsed.message_id):
+            return []
+        wanted = self.settings.email_subject_filter.strip()
+        if wanted and normalize(wanted) not in normalize(parsed.subject):
+            self.store.ignore_email(parsed.message_id)
             return []
         parts = email_parts(parsed)
         if not parts:

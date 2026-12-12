@@ -98,6 +98,8 @@ class Settings(BaseSettings):
     # Off (default): an email that names no visit is ignored, not stored, never sent to a model, so a normal
     # inbox can be read. On: such emails go to the text model, then wait under "Unassigned emails".
     email_review_unmatched: bool = False
+    # Only emails whose subject contains this text (any case) are read, e.g. "Reonic inquiry". Empty = all.
+    email_subject_filter: str = ""
     public_base_url: str = ""
 
     @property

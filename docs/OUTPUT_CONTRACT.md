@@ -145,7 +145,8 @@ or `.txt` attachment. Email submissions have no browser session: every session s
 An email goes to a visit only when exactly one visit's family name or street appears in it. By default any other
 email is ignored: not stored and never sent to a model, so a normal inbox can be read. With
 `EMAIL_REVIEW_UNMATCHED=true`, the text model may name a visit with quotes that code finds in the email and that
-name that visit; otherwise the email waits for a person:
+name that visit; otherwise the email waits for a person. `EMAIL_SUBJECT_FILTER` (for example `Reonic inquiry`)
+limits all of this to emails whose subject contains that text; Gmail filters, so other emails are never downloaded:
 
 - `POST /api/input/visits/{page_id}/profile` with `{name, address}` tells the server a visit exists (the website
   sends it for every visit it lists). Matching only knows visits sent this way.

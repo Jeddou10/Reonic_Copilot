@@ -136,7 +136,7 @@ class FakeImap:
 
     def uid(self, command, *args):
         if command == "SEARCH":
-            self.calls.append(("search", args[-1]))
+            self.calls.append(("search", *args[1:]))
             return "OK", [b" ".join(self.messages)]
         uid, what = args
         raw = self.messages[uid]
@@ -162,7 +162,7 @@ def test_poll_reads_the_mailbox_read_only_and_stores_each_email_once(tmp_path):
     assert intake.enabled
     assert intake.poll_once() == 2
     assert intake.poll_once() == 0
-    assert ("select", "INBOX", True) in imap.calls and ("search", "12-Dec-2026") in imap.calls
+    assert ("select", "INBOX", True) in imap.calls and ("search", "SINCE", "12-Dec-2026") in imap.calls
     assert len(analysed) == 2
     assert len(store.list("x" * 43, "becker")) == 1 and len(store.unassigned_emails()) == 1
 
@@ -203,3 +203,17 @@ def test_default_ignores_emails_that_name_no_visit_and_never_asks_the_model(tmp_
     with store.database() as db:
         ignored = db.execute("SELECT * FROM emails WHERE message_id='<bank@example.test>'").fetchone()
     assert ignored["sender"] == "" and ignored["subject"] == ""  # nothing about it is kept
+
+
+def test_subject_filter_reads_only_reonic_inquiries(tmp_path):
+    store = Submissions(tmp_path)
+    store.save_profile("becker", "Becker residence", "Lindenweg 24, Munich")
+    imap = FakeImap({b"1": make_email("Lindenweg 24: meter photo.", subject="Reonic inquiry - meter"),
+                     b"2": make_email("Lindenweg 24 party on Friday!", subject="Party", message_id="<p@example.test>")})
+    intake = EmailIntake(settings(tmp_path, email_imap_user="me@example.test", email_imap_password="app-password",
+                                  email_subject_filter="Reonic inquiry"), store, lambda submission: None, None,
+                         imap_factory=imap)
+    # The fake server ignores the search filter, so this also checks the code's own subject check.
+    assert intake.poll_once() == 1
+    assert ("search", "SINCE", intake.since.strftime("%d-%b-%Y"), "SUBJECT", '"Reonic inquiry"') in imap.calls
+    assert [row["text"].split("\n")[0] for row in store.list("x" * 43, "becker")] == ["Reonic inquiry - meter"]
