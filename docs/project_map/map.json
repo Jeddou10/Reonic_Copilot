@@ -1213,80 +1213,228 @@
             "B4"
           ],
           "description": "Category-specific facts from photos, written with record_fact.",
-          "paths": [],
+          "paths": [
+            "backend/src/copilot/photos/inspect.py",
+            "backend/src/copilot/photos/prompts/inspect.md",
+            "backend/src/copilot/photos/prompts/digit_read.md",
+            "eval/inspect_eval.py"
+          ],
           "points": [
             {
               "id": "pf.tile",
               "title": "Tile type and roof covering",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "CATEGORY_TOPICS asks roof.tile_type on roof overview and close-up photos (sol). Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "roof_tile_closeup",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.obstacles",
               "title": "Roof obstacles: chimney, skylight, dormer, dish, shading",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "roof.obstacle asked on roof overview photos. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "roof.obstacle",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.asbestos",
               "title": "Asbestos-suspect corrugated roof",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "roof.asbestos_suspect asked on roof photos; the asbestos flag rule itself is C5. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "roof.asbestos_suspect",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.cabinet",
               "title": "Meter cabinet age signs: wooden board, screw fuses, no free space",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "Condition signs from sol; infer_cabinet_replacement: any old sign -> yes, 2+ modern signs -> no (kind inferred). Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "def infer_cabinet_replacement",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.meter",
               "title": "Meter number and readings (1.8.0 / 2.8.0)",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "meter.number and 1.8.0 / 2.8.0 readings asked on meter photos at 1536 px, detail high. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "meter.reading_1_8_0",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.ocr",
               "title": "Separate OCR pass for digits (the second independent reading)",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "Second independent read by luna on a lossless crop of sol's region, recorded as ocr evidence; agree -> resolved, differ -> conflict, illegible -> needs_human. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "def _second_read",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.scb",
               "title": "Service connection box: cover closed, main fuse rating",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "scb.cover_closed, main fuse rating (digits read twice), PV sticker; a closed cover closes the question as unanswerable. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "scb.main_fuse_rating",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.nameplate",
               "title": "Heating nameplate: brand, year, power",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "heating type, brand/model, power, install year asked on nameplate photos. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "heating.install_year",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.hotwater",
               "title": "Hot water tank, solar thermal and existing PV",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "hot_water.system / tank volume, solar_thermal.present / collector count, pv_existing.present. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "solar_thermal.collector_count",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.outdoor",
               "title": "Outdoor unit surroundings and distances",
-              "status": "todo",
-              "task": "B4"
+              "status": "partial",
+              "task": "B4",
+              "detail": "hp_outdoor.note and the neighbour distance as an estimated fact (never outranks a measurement). Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detect": {
+                "grep": "ESTIMATED_TOPICS",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.quality",
               "title": "Photo quality issues attached to every photo fact",
-              "status": "todo",
-              "task": "B4"
+              "status": "done",
+              "task": "B4",
+              "detail": "photo_quality(): issues sol saw on the subject + code-measured dark/overexposed go into every photo fact; the store caps confidence.",
+              "detect": {
+                "grep": "def photo_quality",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "pf.inspector",
               "title": "Inspector answers open questions (one at a time, capped rounds)",
-              "status": "todo",
-              "detail": "The store side is ready: open_questions, answer_question, mark_unanswerable.",
-              "task": "B4"
+              "status": "partial",
+              "detail": "close_unanswerable(): questions a photo says it cannot answer ('cover closed') become consultant follow-ups. Targeted one-question re-asks are not built.",
+              "task": "B4",
+              "detect": {
+                "grep": "def close_unanswerable",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_inspect.py"
+              ],
+              "updated": "2026-12-12"
             }
           ]
         },
@@ -2341,7 +2489,7 @@
               "title": "Run all stages in order for one visit",
               "status": "partial",
               "task": "A3",
-              "detail": "Stages 1-3 run for real; 4-8 (photo facts, transcript facts, item answering, grounding, flag rules) are listed as not_implemented in run.json, never faked. Only Image items are answered.",
+              "detail": "Stages 1-4 run for real (4 = photo facts, skipped in offline mode); 5-8 (transcript facts, item answering, grounding, flag rules) are listed as not_implemented in run.json, never faked. Only Image items are answered.",
               "detect": {
                 "grep": "NOT_IMPLEMENTED",
                 "path": "backend/src/copilot/pipeline.py"
@@ -2358,7 +2506,7 @@
               "id": "orc.outputs",
               "title": "Every stage output saved under out/runs/<visit>/<time>",
               "status": "done",
-              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, contract errors).",
+              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors).",
               "task": "A3",
               "files": [
                 "backend/src/copilot/pipeline.py"
