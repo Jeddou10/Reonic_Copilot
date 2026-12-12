@@ -63,7 +63,10 @@ class CostLog:
     def total_usd(self) -> float:
         return sum(float(r.get("usd", 0.0)) for r in self.records() if not r.get("cacheHit"))
 
-    def check_budget(self, limit_usd: float, *, estimated_usd: float = 0.0) -> None:
+    def check_budget(self, limit_usd: float | None, *, estimated_usd: float = 0.0) -> None:
+        """Raise BudgetExceeded if the next call would pass the limit. None = no limit (the default since 12 Dec)."""
+        if limit_usd is None:
+            return
         spent = self.total_usd()
         if not all(isfinite(x) for x in (spent, limit_usd, estimated_usd)):  # NaN would pass every check below
             raise BudgetExceeded(f"Budget guard got a non-finite number (spent {spent}, limit {limit_usd}, next call "

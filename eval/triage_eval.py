@@ -17,7 +17,7 @@ from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from copilot.config import REPO_ROOT, settings
+from copilot.config import REPO_ROOT, lowered, settings
 from copilot.llm.cost import max_usd_arg
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis
@@ -103,7 +103,7 @@ def main() -> int:
         }.items() if v is not None}
         cfg = settings.model_copy(update=update)
         spent = CostLog(cfg.copilot_cache_dir / "cost_log.jsonl").total_usd()
-        cfg = cfg.model_copy(update={"copilot_machine_budget_usd": min(cfg.copilot_machine_budget_usd,
+        cfg = cfg.model_copy(update={"copilot_machine_budget_usd": lowered(cfg.copilot_machine_budget_usd,
                                                                        spent + args.max_usd)})
         inner = cascade_classifier(LLM(cfg)) if args.cascade else model_classifier(LLM(cfg), detail=args.detail)
 
