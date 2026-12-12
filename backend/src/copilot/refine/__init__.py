@@ -173,8 +173,9 @@ def topic_value(store: Any, link: Any, item: dict, value: dict | None) -> tuple[
     """(topic, value) when the edit names exactly one value of the item's single topic, else None."""
     if link is None or len(link.topics) != 1 or not value:
         return None
-    if link.entity_selector and link.entity_selector.startswith("all "):
-        return None  # the item covers every entity of a type (e.g. both meter numbers): no single value to record
+    if link.entity_selector and link.entity_selector.startswith("all ") and "text" in value:
+        return None  # text over every entity of a type (e.g. both meter numbers): no single value to record
+    # an option over every entity of a type (the distance to the neighbours) is recorded on the main one
     topic = store.catalog.get(link.topics[0])
     if topic is None:
         return None
