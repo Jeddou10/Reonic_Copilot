@@ -28,7 +28,7 @@ def load_categories(path: Path = CATEGORIES_PATH) -> tuple[Category, ...]:
 
 
 def presence_topics(path: Path = CATEGORIES_PATH) -> dict[str, str]:
-    """Category id -> its presence topic, for the categories that have one (solar thermal, existing PV, wallbox)."""
+    """Category id -> its presence topic, for the categories that have one (solar thermal, existing PV)."""
     return {c.id: c.presence_topic for c in load_categories(path) if c.presence_topic}
 
 

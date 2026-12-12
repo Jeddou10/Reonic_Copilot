@@ -36,7 +36,9 @@ LINES = [(0.0, "Speaker 2", "They're beaver tails, I think."),
          (32.0, "Speaker 2", "The house is a listed building."),
          (36.0, "Speaker 2", "I think there is a small panel on the balcony."),
          (40.0, "Speaker 2", "We have solar thermal collectors on the back roof."),
-         (44.0, "Speaker 2", "There is no solar thermal system on the house.")]
+         (44.0, "Speaker 2", "There is no solar thermal system on the house."),
+         (48.0, "Speaker 3", "There is no solar thermal system here."),
+         (52.0, "Speaker 2", "I don't think we have solar thermal, no.")]
 ALL = {"photo", "talk"}
 
 

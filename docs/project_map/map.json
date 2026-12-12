@@ -2481,7 +2481,7 @@
             },
             {
               "id": "ans.slotrecheck",
-              "title": "Required photo slot for an absent system becomes a suggested not_applicable",
+              "title": "Required photo slot for a system someone said is absent becomes not_applicable",
               "status": "done",
               "task": "C4",
               "files": [
@@ -2496,7 +2496,7 @@
                 "path": "backend/src/copilot/answering/*.py"
               },
               "updated": "2026-12-12",
-              "detail": "Category presenceTopic (solar thermal, existing PV, wallbox) resolved False and undisputed -> slot not_applicable with the facts as evidence, no missing flag; photo-only -> 'Confirm there is no ...' follow-up. On a copy, before the planner's photos (planner wins). c-002 solar thermal."
+              "detail": "Category presenceTopic (solar thermal, existing PV; not wallbox) -> slot not_applicable only when the planner or a clear statement says False and every claim of the topic is an undisputed False with nothing opposing and no speaker waiting. Photos that saw nothing keep the slot missing with a confirm note. On a copy, before the planner's photos (planner wins)."
             },
             {
               "id": "ans.segment",

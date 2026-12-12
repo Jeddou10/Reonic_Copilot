@@ -224,20 +224,18 @@ def apply_planner_photos(slot_results: list[slotmod.SlotResult],
 def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store: FactStore,
                      analyses: list[PhotoAnalysis], slot_results: list[slotmod.SlotResult], timer: _Timer,
                      user_answers: dict[str, dict] | None = None, analysed: set[str] | None = None) -> Checked:
-    """Stages 7-9 on what the earlier stages produced: Image answers (a required photo slot for a system the facts say
-    is not there becomes a suggested not_applicable, copilot.answering.slots_recheck), Radio/Checkbox/Freetext answers from the Fact
+    """Stages 7-9 on what the earlier stages produced: Image answers (a required photo slot for a system someone said
+    is not there becomes not_applicable, copilot.answering.slots_recheck), Radio/Checkbox/Freetext answers from the Fact
     Store (copilot.answering; `analysed` = sources whose facts were extracted), photo flags, flag rules, the planner's answers
     (they replace computed ones; photo flags and follow-ups about an item the planner answered are dropped),
     grounding, assembly. Code only, no model calls: Refine (stage 10) reruns it after every edit."""
     user_answers = user_answers or {}
-    # 7 slot re-check: a required photo slot for a system the facts say the house does not have becomes a suggested
-    # not_applicable (on a copy; the planner's photos below still win)
+    # 7 slot re-check: a required photo slot for a system someone said the house does not have becomes
+    # not_applicable (on a copy; the planner's photos below still win). Photos that saw nothing never do.
     rechecked = recheck_slots(slot_results, store)
     slot_results = apply_planner_photos(rechecked.results, user_answers)
-    still_na = {r.slot.item_id for r in slot_results if r.status == "not_applicable"}
     answers = slotmod.image_answers(slot_results, items)
     flags, followups = slotmod.flags_and_followups(slot_results)
-    followups += [q for q in rechecked.followups if set(q["itemIds"]) <= still_na]
     # 7 item answering: Radio, Checkbox and Freetext items from the Fact Store's claims, with evidence
     answered = timer.stage("item_answering", lambda: answer_items(items, item_map, store, analysed))
     timer.stages[-1].update({**answered.report.summary(), "slotsNotApplicable": len(rechecked.not_applicable)})
