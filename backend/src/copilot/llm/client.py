@@ -70,12 +70,14 @@ class LLMResult(Generic[T]):
 
 
 class LLM:
-    def __init__(self, cfg: Settings | None = None, client: Any = None, tracer: Tracer | None = None):
+    def __init__(self, cfg: Settings | None = None, client: Any = None, tracer: Tracer | None = None, *,
+                 reserve_text: bool = False):
         self.cfg = cfg or default_settings
         self._client = client  # injected in tests; created lazily otherwise
         self.cache = DiskCache(self.cfg.copilot_cache_dir)
         self.costs = CostLog(self.cfg.copilot_cache_dir / "cost_log.jsonl")
         self.tracer = tracer or Tracer(self.cfg)
+        self.reserve_text = reserve_text
 
     # ------------------------------------------------------------------ public
 
@@ -200,21 +202,29 @@ class LLM:
         pin, pout = self.cfg.copilot_text_price_in_per_m, self.cfg.copilot_text_price_out_per_m
         if not all(isfinite(p) and p > 0 for p in (pin, pout)):
             raise LLMConfigError("Set COPILOT_TEXT_PRICE_IN_PER_M and COPILOT_TEXT_PRICE_OUT_PER_M in .env")
-        self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd))
+        reserve = 0.0
+        if self.reserve_text:
+            request = prompt.text + json.dumps(payload, ensure_ascii=False) + json.dumps(schema.model_json_schema())
+            reserve = estimate_usd(len(request.encode()) + 2048, max_output_tokens, pin, pout)
+        self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd), estimated_usd=reserve)
         with self.tracer.generation(**trace) as gen:  # an exception marks it ERROR
-            return self._text_call(gen, model, prompt, payload, schema, max_output_tokens, key, log, pin, pout)
+            return self._text_call(gen, model, prompt, payload, schema, max_output_tokens, key, log, pin, pout,
+                                   reserve=reserve)
 
     def _text_call(self, gen: Any, model: str, prompt: Prompt, payload: dict, schema: type[T],
-                   max_output_tokens: int, key: str, log: dict, pin: float, pout: float) -> LLMResult[T]:
-        from openai import OpenAIError
+                   max_output_tokens: int, key: str, log: dict, pin: float, pout: float,
+                   *, reserve: float = 0.0) -> LLMResult[T]:
+        from openai import APIConnectionError, InternalServerError, OpenAIError
 
         start = time.perf_counter()
         try:
             resp = self._call_with_retries(lambda: self.client.responses.parse(
                 model=model, instructions=prompt.text, input=json.dumps(payload, ensure_ascii=False, sort_keys=True),
                 text_format=schema, max_output_tokens=max_output_tokens, store=False,
-            ))
+            ), retry_ambiguous=not self.reserve_text)
         except (OpenAIError, ValidationError) as exc:
+            if reserve and isinstance(exc, (APIConnectionError, InternalServerError, ValidationError)):
+                self.costs.append({**log, "cacheHit": False, "ok": False, "usd": reserve, "chargeUncertain": True})
             raise LLMTextError(f"Structured text request failed ({type(exc).__name__}).") from exc
         latency = round(time.perf_counter() - start, 2)
         parsed = getattr(resp, "output_parsed", None)

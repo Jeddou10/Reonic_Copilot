@@ -10,7 +10,7 @@ the organizer data. See `docs/DECISIONS.md` (2026-12-12) for why this is not Vit
 ```bash
 python scripts/setup_data.py --src <folder with the organizer zips>   # once, from the repo root: fills data/raw/
 cd frontend
-npm test        # 4 + 5 + 7 + 11 + 17 checks and a loopback proxy test, no network
+npm test        # 4 + 5 + 11 + 11 + 22 checks and a loopback proxy test, no network
 npm start       # http://localhost:3000  (another port: VISITLENS_PORT=3100 node server.mjs)
 ```
 
@@ -23,13 +23,13 @@ for updates).
 | File | What it does |
 |---|---|
 | `server.mjs` | Static server; maps `/data/*` and `/photos/<file name>` to `data/raw/` (any image name, no folders); `POST /api/updates` + SSE `/api/stream` for live updates; forwards `/api/health` and `/api/visits*` to the copilot API (`VISITLENS_API`, default `http://127.0.0.1:8000`), 502 with one sentence when it is down; loopback proxy for private site submissions (`/api/input/*`) and an optional webhook-only listener (`VISITLENS_WEBHOOK_PORT`) |
-| `api-client.js` | The copilot API as the page uses it (no DOM): create from a test case, run, wait for the result (polls through queued/running), PATCH an item, POST photos (original files); edit bodies (part texts → option ids, author Installer) and one readable sentence per error |
-| `board.html`, `board.css`, `board.js` | Visits board: stage columns, KPIs, search, "New visit" dialog (with the API: original photos, transcript JSON, optional checklist JSON and voice note to `POST /api/visits`, then the visit page; lists the API's uploaded visits; without it: the simulated card) |
+| `api-client.js` | The copilot API as the page uses it (no DOM): create from a test case, run, wait for the result (polls through queued/running, also past a previous result while a re-run is queued), PATCH an item, POST photos (original files), POST inputs (photos, transcript, voice notes added later), the photo check (`/photos/check`, badge state, camera toast, send label); edit bodies (part texts → option ids, author Installer) and one readable sentence per error |
+| `board.html`, `board.css`, `board.js` | Visits board: stage columns, KPIs, search, "New visit" dialog (with the API: only name and address required; optional original photos, transcript JSON, checklist JSON and voice note to `POST /api/visits`, run only when files were given, then the visit page; lists the API's uploaded visits; without it: the simulated card) |
 | `board-data.js` | Computes stage, counts and KPIs from each visit's checklist state |
 | `visits.js` | The three demo visits (Becker, Fischer, Hoffmann) and their list details |
 | `visit-data.js` | Hand-recorded answers for Becker, labelled "Recorded sample" on the board and the page (not copilot output) |
 | `visit-store.js` | Visit state shared by board and visit page (sessionStorage for now), including files added on a visit page |
-| `index.html`, `styles.css`, `app.js` | Visit page: progress bar, wishes card, component cards, detail panel, inline edits |
+| `index.html`, `styles.css`, `app.js` | Visit page: progress bar, wishes card, component cards, detail panel, inline edits; on API visits the "Add to this visit" group (camera, photos, voice note, transcript dialog with the photo check) and the empty state of a visit with nothing yet |
 | `checklist-model.js` | Reads the checklist JSON into items, options and conditions |
 | `checklist-layout.js` | Groups the example checklist's items into components for display |
 | `component-summaries.js` | One-line summary per component |
@@ -39,7 +39,7 @@ for updates).
 | `pdf-summary.js`, `vendor/jspdf*` | PDF summary (jsPDF, MIT) |
 | `run-adapter.js` | FilledChecklist (pipeline output) → live updates: statuses, values, quotes, photos, conflict options, flags and follow-ups in item notes, installer edits marked; signatures never sent. `fieldsFromRun` + `changedKeys` swap an API result in without a reset; `flagsView` for the flags panel |
 | `fake-extract.js` | **Test stand-in.** "Add site files" makes a FilledChecklist from photos and text notes using option words, title keywords and photo filenames. Voice notes show a receipt pending transcription. Simulated answers keep their label in the PDF, and conflicting notes leave installer and photo-backed answers in place. Uses `run-adapter.js` in merge mode |
-| `upload-files.js` | Photo downscaling for both upload dialogs |
+| `upload-files.js` | Photo downscaling for the thumbnails; names and formats for photos and voice notes captured in the browser |
 | `site-inputs.js` | Sends original files and typed notes to the shared input API, lists website and WhatsApp submissions, and opens the WhatsApp link |
 | `load-run.mjs` | `npm run load-run -- <run folder>`: posts a pipeline run to the running server, prints which visit page to open |
 | `fixtures/filled_checklist.sample.json` | Hand-written FilledChecklist (valid against the schema, verbatim quotes) for the adapter test; not pipeline output |
@@ -68,13 +68,24 @@ On `/visits/hoffmann` (also Becker, Fischer) **Run the copilot** creates a new A
 with the same transcript (`testcase` in `visits.js`), runs it, and fills the page through `run-adapter.js`; photos come
 from `/api/visits/<id>/photos/<name>`. The flags panel lists the run's flags and follow-up questions. Edits and
 "Add photo" go to the API (PATCH / POST with the original file) and the page swaps in the result, keeping "Changes".
-On API visits "Add site files" takes photos only: notes and voice notes cannot be analysed after the run. The button
-shows only when `/api/health` answers; without the API everything below works as before. The API visit id is kept in
-sessionStorage, so a reload loads its result again. **New visit** on the board (API up) sends the original photos, the
-transcript JSON (Reonic format), an optional checklist JSON and an optional voice note to `POST /api/visits`, starts the
-run and opens `/visits/<id>`, which waits for the result like a test-case run. A refused upload lists every problem and
+On API visits "Add site files" is replaced by **Add to this visit** (in the heading, a bottom bar on phones): Take photo
+(live camera via getUserMedia, full-resolution JPEG `photo-<time>.jpg`, the device camera app as fallback), Upload photos
+(picker or drag and drop), Voice note (MediaRecorder, `voice-note-<time>.webm|.ogg`, or an audio file) and Transcript
+(Reonic JSON, hidden once the visit has one). They post the original files to `POST /api/visits/{id}/inputs`, which
+starts a re-run; the replay bar follows it and the page fills as after a run, keeping "Changes". Each photo is checked
+as soon as it is taken or picked (`POST /photos/check`, `mode=code` then `mode=full`): a badge (Looks good / Check this
+photo / Not usable), what it shows, problems, tips and Retake / Remove / Keep anyway; a missing check never blocks
+sending. A visit created without files shows an empty state with the same four buttons. The group shows only when
+`/api/health` answers; without the API everything below works as before. The page never sends `maxUsd`; texts about
+"$0 / cached answers only" show only when health says `spendAllowedUsd` is 0. The API visit id is kept in
+sessionStorage, so a reload loads its result again. **New visit** on the board (API up) needs only the homeowner and
+the address; it sends any original photos, the transcript JSON (Reonic format), an optional checklist JSON and an optional
+voice note to `POST /api/visits`, starts the run when there are files, and opens `/visits/<id>`, which waits for the
+result like a test-case run (or shows the empty state). A refused upload lists every problem and
 warning under the form. The board lists uploaded visits from `GET /api/visits`, so they survive a new tab or a restart.
-At $0 a voice note the copilot has not transcribed before is uploaded but reported as not analysed.
+The House page's **Site Assistant** (D8) records or uploads a completed installer memo after a run, lists saved notes,
+and shows grounded changes and actionable questions. Mic capture requires localhost or HTTPS.
+With spending off (`spendAllowedUsd` 0) a voice note the copilot has not transcribed before is uploaded but reported as not analysed.
 
 Start FastAPI on loopback alongside the website to enable **Site submissions**. The Node server proxies the
 submission routes to `127.0.0.1:8000`. Set `VISITLENS_API_PORT` when FastAPI runs on a different port.
@@ -98,7 +109,7 @@ fields"). The app talks to the backend only through the API (`api-client.js`).
 
 ## What the UI must do (judged as "user fit")
 
-- **Upload**: drop unsorted photos, a transcript JSON, or record a voice note.
+- **Upload**: drop unsorted photos, a transcript JSON, or record a voice note, at creation or any time later.
 - **Checklist pane**: blocks, segments and items in checklist order; status chip per item (filled, missing, conflict, needs human, not applicable); confidence.
 - **Evidence pane**: clicking an item shows its photo(s) with slot name, or the transcript snippet with timestamp and the quote highlighted. Conflicts show both sides side by side.
 - **Flags pane**: flags by level, each linked to items and evidence; follow-up questions for the homeowner.

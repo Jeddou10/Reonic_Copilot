@@ -9,7 +9,7 @@ import { visitAreas } from './visit-data.js';
 import { renderHouseSnapshot } from './house-model.js';
 import { downscale } from './upload-files.js';
 import {
-  ApiError, apiVisitRecord, checkJsonFile, createClient, freshApiId, newVisitProblems, photoSrcFor, problemList, slugId, visitForm,
+  ApiError, apiVisitRecord, checkJsonFile, createClient, freshApiId, hasFiles, newVisitProblems, photoSrcFor, problemList, slugId, visitForm,
 } from './api-client.js';
 import { fieldsFromRun } from './run-adapter.js';
 
@@ -320,7 +320,7 @@ function setDialogMode() {
   for (const node of dialog.querySelectorAll('.api-only')) node.hidden = !apiUp;
   for (const node of dialog.querySelectorAll('.local-only')) node.hidden = apiUp;
   dialog.querySelector('.new-visit-intro').textContent = apiUp
-    ? 'Add what you collected on site. The copilot drafts the checklist from the photos, the transcript and any voice note, using cached model answers only ($0).'
+    ? 'Only the homeowner and the address are needed now. Add what you already have, or nothing: you can add photos, a voice note or the transcript later on the visit page.'
     : 'Add what you collected on site. The copilot drafts the checklist from it, and the visit appears under Processing until the draft is ready.';
   dialog.querySelector('[type="submit"]').textContent = apiUp ? 'Send to the copilot' : 'Start processing';
 }
@@ -374,7 +374,7 @@ async function sendToCopilot(data) {
   const transcript = fileOf(data.get('transcriptFile'));
   const checklist = fileOf(data.get('checklistFile'));
   const voiceNotes = [fileOf(data.get('voice'))].filter(Boolean);
-  const problems = newVisitProblems({ name, address, photos, transcript, voiceNotes });
+  const problems = newVisitProblems({ name, address });
   for (const [file, what] of [[transcript, 'transcript'], [checklist, 'checklist']]) {
     const problem = await checkJsonFile(file, what);
     if (problem) problems.push(problem);
@@ -398,7 +398,8 @@ async function sendToCopilot(data) {
       visitId: freshApiId(slugId(name)), meta, photos: photos.map((photo) => photo.file), transcript, checklist, voiceNotes,
     }));
     createdNotRun = created;
-    await client.run(created.visitId);
+    // Without files the visit is only created: its page asks for photos, a voice note or the transcript.
+    if (hasFiles({ photos, transcript, voiceNotes })) await client.run(created.visitId);
     createdNotRun = null;
     addVisit(apiVisitRecord(created));
     // The button stays disabled until the visit page has loaded: no second visit from a late click.

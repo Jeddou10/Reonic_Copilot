@@ -47,6 +47,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | D5 | Demo video, pitch deck, final README (`docs/submission/`, branch `docs/D5-demo-submission`) | doing |
 | D6 | Project map: `docs/project_map/map.json` + `scripts/build_project_map.py` page with detect checks, skill `code-chart`, Stop hook that keeps it current | done |
 | D7 | Shared website and WhatsApp intake: original text, photos and voice notes, analysis, follow-up, and a visit submission feed | partial ([draft #92](https://github.com/Jeddou10/Reonic_Copilot/pull/92)): website and signed webhook flows implemented and exercised locally with mocked providers. Meta test number, public webhook verification, and live OpenAI smoke test pending. |
+| D8 | House-page Site Assistant: record a short installer memo on an existing visit, show grounded changes, and surface actionable follow-ups | implemented and tested with fake-model API/Chromium; pilot on mobile Safari and paid live smoke pending |
 
 ## Ideas parking lot (only after M2)
 

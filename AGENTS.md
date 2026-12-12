@@ -95,7 +95,7 @@ uv run python scripts/build_item_topic_map.py        # regenerate + validate dat
 python scripts/build_project_map.py --open           # rebuild the project map page, check it against the code, open it
 cd backend && uv run python -m copilot.pipeline ../data/testcases/<id>/visit.json   # run one visit (cached answers only; --max-usd to allow spend)
 cd backend && uv run python ../eval/run_eval.py     # score all test visits from the LLM cache ($0) -> eval/results/<time>-eval/report.md
-cd backend && uv run uvicorn copilot.api:app --host 127.0.0.1 --port 8000   # API for the frontend (one process, no --workers; cache only unless COPILOT_API_MAX_USD > 0)
+cd backend && uv run uvicorn copilot.api:app --host 127.0.0.1 --port 8000   # API for the frontend (one process, no --workers; spending open unless COPILOT_API_MAX_USD caps it; 0 = cache only)
 # app commands are added to this list as soon as they exist
 ```
 

@@ -40,6 +40,16 @@
             <p class="visit-note" hidden></p>
             <button type="button" class="action upload-open" aria-haspopup="dialog" disabled><span data-icon="upload"></span>Add site files</button>
             <button type="button" class="whatsapp-open" aria-label="Continue on WhatsApp" title="Continue on WhatsApp" hidden><svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true" focusable="false"><path fill="#25D366" d="M16 3A13 13 0 0 0 4.8 22.6L3 29l6.6-1.7A13 13 0 1 0 16 3z"/><path fill="#fff" d="M11.6 9.5c-.3-.6-.6-.6-.9-.6h-.8c-.3 0-.7.1-1 .5-.4.4-1.3 1.3-1.3 3.1s1.4 3.6 1.5 3.8c.2.3 2.6 4.2 6.5 5.7 3.2 1.3 3.9 1 4.6.9.7-.1 2.3-.9 2.6-1.8.3-.9.3-1.7.2-1.8-.1-.2-.4-.3-.8-.5s-2.3-1.1-2.6-1.3c-.4-.1-.6-.2-.9.2-.3.4-1 1.3-1.2 1.5-.2.3-.4.3-.8.1-.4-.2-1.6-.6-3.1-1.9-1.1-1-1.9-2.3-2.1-2.7-.2-.4 0-.6.2-.8l.6-.7c.2-.2.3-.4.4-.7.1-.3.1-.5 0-.7-.1-.2-.8-2.1-1.1-2.9z"/></svg></button>
+            <div class="add-inputs" role="group" aria-labelledby="add-inputs-label" hidden>
+              <p class="add-inputs-label" id="add-inputs-label">Add to this visit</p>
+              <div class="add-inputs-buttons">
+                <button type="button" class="action add-input" data-add="camera" aria-haspopup="dialog"><span data-icon="camera"></span><span class="add-input-text">Take photo</span></button>
+                <button type="button" class="action add-input" data-add="photos" aria-haspopup="dialog"><span data-icon="image"></span><span class="add-input-text">Upload photos</span></button>
+                <button type="button" class="action add-input" data-add="voice" aria-haspopup="dialog"><span data-icon="voice"></span><span class="add-input-text">Voice note</span></button>
+                <button type="button" class="action add-input" data-add="transcript" aria-haspopup="dialog"><span data-icon="transcript"></span><span class="add-input-text">Transcript</span></button>
+              </div>
+              <p class="inputs-summary" aria-live="polite"></p>
+            </div>
           </div>
           <div class="visit-status" hidden>
             <button type="button" class="button button-primary resolve-next" aria-controls="area-detail">Resolve next issue</button>
@@ -64,6 +74,17 @@
           </div>
           <ol class="replay-steps" aria-label="Pipeline steps"></ol>
         </div>
+        <section class="inputs-empty" aria-labelledby="inputs-empty-title" hidden>
+          <span class="inputs-empty-mark"><span data-icon="plus"></span></span>
+          <h2 id="inputs-empty-title">Nothing added yet</h2>
+          <p>Add photos, a voice note or the transcript to start. The copilot drafts the checklist as soon as something arrives, and you can keep adding later.</p>
+          <div class="inputs-empty-buttons" role="group" aria-label="Add to this visit">
+            <button type="button" class="add-tile" data-add="camera" aria-haspopup="dialog"><span data-icon="camera"></span><strong>Take photo</strong><small>Use this device’s camera</small></button>
+            <button type="button" class="add-tile" data-add="photos" aria-haspopup="dialog"><span data-icon="image"></span><strong>Upload photos</strong><small>From the device or drag &amp; drop</small></button>
+            <button type="button" class="add-tile" data-add="voice" aria-haspopup="dialog"><span data-icon="voice"></span><strong>Voice note</strong><small>Record or choose audio</small></button>
+            <button type="button" class="add-tile" data-add="transcript" aria-haspopup="dialog"><span data-icon="transcript"></span><strong>Transcript</strong><small>Reonic JSON file</small></button>
+          </div>
+        </section>
         <div class="inspection">
           <div class="stage is-loading" id="house-stage" data-view="exterior">
             <canvas id="house-model" tabindex="0" aria-label="3D model of the house. Arrow keys rotate, plus and minus zoom." aria-describedby="stage-help"></canvas>
@@ -99,6 +120,7 @@
             <h2 id="flags-title">Flags and follow-ups</h2>
             <p class="flags-summary"></p>
           </div>
+          <div class="flags-filter" role="group" aria-label="Show flags by level" hidden></div>
         </header>
         <div id="flags-content"></div>
       </section>
@@ -128,6 +150,66 @@
         <ol></ol>
       </section>
     </main>
+    <button type="button" class="assistant-fab" aria-controls="site-assistant" aria-expanded="false" hidden>
+      <span class="assistant-fab-icon"><span data-aicon="mic"></span></span>
+      <span class="assistant-fab-text">Site Assistant</span>
+      <span class="assistant-fab-badge" aria-hidden="true" hidden></span>
+    </button>
+    <section id="site-assistant" class="site-assistant" aria-labelledby="site-assistant-title" data-open="false" hidden>
+      <header class="assistant-heading">
+        <span class="assistant-heading-icon"><span data-aicon="assistant"></span></span>
+        <div class="assistant-heading-text">
+          <h2 id="site-assistant-title" class="assistant-title" tabindex="-1">Site Assistant</h2>
+          <p class="assistant-summary"></p>
+        </div>
+        <button type="button" class="assistant-icon-button" data-assistant="close" aria-label="Close Site Assistant" title="Close"><span data-aicon="close"></span></button>
+      </header>
+      <div class="assistant-body">
+        <div class="assistant-recorder">
+          <button class="assistant-mic" type="button" data-assistant="record" aria-label="Record a note" title="Record a note"><span data-aicon="mic"></span></button>
+          <button class="assistant-mic assistant-mic-stop" type="button" data-assistant="stop" aria-label="Stop recording" title="Stop recording" hidden><span data-aicon="stop"></span></button>
+          <div class="assistant-recorder-text">
+            <p class="assistant-recorder-title">Record a note</p>
+            <p class="assistant-hint">A short installer note, not the whole conversation. Nothing uploads until you send it.</p>
+            <p class="assistant-timer" role="timer" aria-label="Recording duration" hidden></p>
+          </div>
+          <button class="assistant-small-button" type="button" data-assistant="upload" aria-label="Upload audio" title="Upload an audio file"><span data-aicon="upload"></span><span>Upload</span></button>
+          <input type="file" accept="audio/*,.m4a,.mp4,.webm,.ogg,.wav" data-assistant="file" hidden>
+        </div>
+        <p class="assistant-context" hidden><span data-aicon="help"></span><span></span></p>
+        <div class="assistant-draft" hidden>
+          <audio controls preload="metadata" aria-label="Preview your unsent note"></audio>
+          <div class="assistant-draft-actions">
+            <button class="assistant-send" type="button" data-assistant="send"><span data-aicon="send"></span><span>Send note</span></button>
+            <button class="assistant-small-button" type="button" data-assistant="rerecord" title="Record again"><span data-aicon="redo"></span><span>Re-record</span></button>
+            <button class="assistant-icon-button" type="button" data-assistant="discard" aria-label="Discard this note" title="Discard"><span data-aicon="trash"></span></button>
+          </div>
+        </div>
+        <label class="assistant-budget" hidden>
+          <input type="checkbox" role="switch">
+          <span class="assistant-switch" aria-hidden="true"></span>
+          <span class="assistant-budget-label"><span class="assistant-budget-text"></span><small>Off after each send or retry.</small></span>
+        </label>
+        <div class="assistant-status" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div class="assistant-alert" hidden>
+          <span data-aicon="alert"></span>
+          <p role="status"></p>
+          <a href="#flags">Review flags</a>
+          <button class="assistant-icon-button" type="button" data-assistant="close-alert" aria-label="Dismiss" title="Dismiss"><span data-aicon="close"></span></button>
+        </div>
+        <details class="assistant-section assistant-questions" open>
+          <summary><span data-aicon="chevron"></span><span class="assistant-section-title">Review this visit</span><span class="assistant-count"></span></summary>
+          <div class="assistant-section-body"></div>
+        </details>
+        <div class="assistant-section-wrap">
+          <details class="assistant-section assistant-saved">
+            <summary><span data-aicon="chevron"></span><span class="assistant-section-title">Saved notes</span><span class="assistant-count"></span></summary>
+            <div class="assistant-section-body"></div>
+          </details>
+          <button class="assistant-icon-button assistant-refresh" type="button" data-assistant="refresh" aria-label="Refresh saved notes" title="Refresh saved notes"><span data-aicon="refresh"></span></button>
+        </div>
+      </div>
+    </section>
     <dialog id="evidence-dialog" aria-labelledby="evidence-title">
       <div class="dialog-header">
         <h2 id="evidence-title"></h2>
@@ -156,6 +238,69 @@
         <footer class="upload-actions">
           <button type="button" class="button button-quiet" data-close>Cancel</button>
           <button type="submit" class="button button-primary">Process files</button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="inputs-dialog" aria-labelledby="inputs-title" data-mode="photos">
+      <form class="inputs-form" novalidate>
+        <div class="dialog-header">
+          <h2 id="inputs-title"><span class="inputs-title-icon"></span><span class="inputs-title-text">Add to this visit</span></h2>
+          <button type="button" class="close-button" data-close aria-label="Close"><span data-icon="close"></span></button>
+        </div>
+        <div class="inputs-body">
+          <div class="inputs-panel" data-panel="camera">
+            <div class="camera-view" data-state="starting">
+              <video class="camera-video" playsinline muted autoplay></video>
+              <span class="camera-flash" aria-hidden="true"></span>
+              <p class="camera-retake" hidden></p>
+              <p class="camera-toast" role="status" hidden></p>
+              <div class="camera-message" role="status">
+                <span data-icon="camera"></span>
+                <p class="camera-message-text">Starting the camera…</p>
+                <label for="camera-fallback" class="button button-quiet camera-fallback-open" hidden><span data-icon="camera"></span>Open the camera app</label>
+              </div>
+            </div>
+            <div class="camera-controls">
+              <button type="button" class="camera-round camera-switch" aria-label="Switch camera" hidden><span data-icon="switch-camera"></span></button>
+              <button type="button" class="camera-shutter" aria-label="Take photo" disabled><span class="camera-shutter-inner"></span></button>
+              <label for="camera-fallback" class="camera-round" title="Use the camera app or pick photos"><span class="visually-hidden">Use the camera app or pick photos</span><span data-icon="image"></span></label>
+            </div>
+            <input type="file" id="camera-fallback" accept="image/*" capture="environment" multiple class="visually-hidden">
+          </div>
+          <div class="inputs-panel" data-panel="photos">
+            <div class="dropzone inputs-drop">
+              <input type="file" id="inputs-photo-input" accept="image/*" multiple class="visually-hidden">
+              <span class="drop-icon"><span data-icon="image"></span></span>
+              <p><strong>Drop photos here</strong> or <label for="inputs-photo-input" class="link-button">choose from this device</label></p>
+              <p class="dropzone-hint">JPEG, PNG or WebP. Sent as they are (full size); the thumbnails are only previews.</p>
+            </div>
+          </div>
+          <div class="inputs-panel" data-panel="voice">
+            <div class="recorder" data-state="idle">
+              <button type="button" class="record-button" aria-label="Start recording"><span class="record-icon-mic"><span data-icon="voice"></span></span><span class="record-icon-stop"><span data-icon="stop"></span></span></button>
+              <p class="record-time" aria-live="off">0:00</p>
+              <p class="record-status" role="status">Tap to record a voice note</p>
+              <audio class="record-playback" controls hidden></audio>
+              <button type="button" class="action record-again" hidden><span data-icon="reset"></span>Record again</button>
+            </div>
+            <p class="inputs-or"><span>or</span> <label for="inputs-audio-input" class="link-button">choose an audio file</label></p>
+            <input type="file" id="inputs-audio-input" accept="audio/*,.webm,.ogg,.m4a,.mp3,.wav,.flac,.mp4,.mpeg,.mpga" class="visually-hidden">
+          </div>
+          <div class="inputs-panel" data-panel="transcript">
+            <div class="dropzone inputs-drop">
+              <input type="file" id="inputs-transcript-input" accept=".json,application/json" class="visually-hidden">
+              <span class="drop-icon"><span data-icon="transcript"></span></span>
+              <p><strong>Drop the transcript here</strong> or <label for="inputs-transcript-input" class="link-button">choose the JSON file</label></p>
+              <p class="dropzone-hint">The conversation as Reonic exports it (JSON). A visit has one transcript.</p>
+            </div>
+          </div>
+          <ul class="upload-list inputs-staged" aria-label="Ready to add"></ul>
+          <p class="inputs-hint"><span data-icon="help"></span><span class="inputs-hint-text">The copilot reads the visit again with the new files, and the page fills when it is done.</span></p>
+          <div class="form-error" role="alert" hidden></div>
+        </div>
+        <footer class="upload-actions">
+          <button type="button" class="button button-quiet" data-close>Cancel</button>
+          <button type="submit" class="button button-primary inputs-send" disabled>Add</button>
         </footer>
       </form>
     </dialog>

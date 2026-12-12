@@ -1,0 +1,114 @@
+"""Storage, spend policy, and isolated analysis for one post-run installer note."""
+from __future__ import annotations
+
+import copy
+import hashlib
+import os
+import re
+from math import isfinite
+from pathlib import Path
+
+from copilot.config import settings
+from copilot.llm import LLM, BudgetExceeded, LLMConfigError, TranscriptionError
+from copilot.llm.audio import AUDIO_SUFFIXES, audio_duration_s
+from copilot.transcript import analyst
+from copilot.transcript.memo import MemoEvidence
+from copilot.transcript.voice_notes import VoiceNoteTranscript, transcribe_voice_note
+
+NOTE_MAX_BYTES = 10_000_000
+NOTE_MAX_USD = 0.10
+NOTE_ID = re.compile(r"[0-9a-f]{64}")
+
+
+class NoteNotAnalysed(Exception):
+    pass
+
+
+def validate_audio(name: str, data: bytes) -> tuple[str, float]:
+    suffix = Path(name).suffix.lower()
+    if suffix not in AUDIO_SUFFIXES:
+        raise TranscriptionError("Choose a supported audio file such as M4A, WebM, Ogg or WAV.")
+    return suffix, audio_duration_s(data, max_seconds=settings.copilot_voice_note_max_seconds, audio_only=True)
+
+
+def verify_saved_audio(path: Path, note_id: str) -> None:
+    with path.open("rb") as handle:
+        data = handle.read(NOTE_MAX_BYTES + 1)
+    if len(data) > NOTE_MAX_BYTES or hashlib.sha256(data).hexdigest() != note_id:
+        raise ValueError("Saved voice note did not match its original audio")
+
+
+def persist(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, path)
+    if os.name == "posix":
+        fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def read_memo(folder: Path, note_id: str) -> MemoEvidence:
+    if not NOTE_ID.fullmatch(note_id):
+        raise ValueError("Invalid stored voice note ID")
+    memo = MemoEvidence.model_validate_json((folder / "evidence.json").read_bytes())
+    if (Path(memo.file).stem != f"memo-{note_id}" or Path(memo.file).name != memo.file
+            or Path(memo.file).suffix not in AUDIO_SUFFIXES or not (folder / memo.file).is_file()):
+        raise ValueError("Saved voice note audio is missing or invalid")
+    verify_saved_audio(folder / memo.file, note_id)
+    return memo
+
+
+def headroom_usd() -> float:
+    """What the laptop's budget guards still allow (COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD minus the spend
+    logged so far), rounded down to cents: the voice-note allowance when API spending is open."""
+    limit = min(settings.copilot_budget_usd, settings.copilot_machine_budget_usd)
+    left = limit - LLM(settings).costs.total_usd()
+    return max(0.0, int(left * 100) / 100) if isfinite(left) else 0.0
+
+
+def note_llm(max_usd: float) -> LLM:
+    # The API serializes this ledger across work on different visits. Cap only this new operation, not the v3 run.
+    baseline = LLM(settings).costs.total_usd()
+    updates = {"copilot_machine_budget_usd": min(settings.copilot_machine_budget_usd, baseline + max_usd),
+               "copilot_trace_text": False}
+    if max_usd:
+        updates["copilot_text_max_output_tokens"] = min(settings.copilot_text_max_output_tokens, 3000)
+    return LLM(settings.model_copy(update=updates), reserve_text=True)
+
+
+def analyse(prev, path: Path, llm: LLM, *, cache_only: bool, progress) -> MemoEvidence:
+    sidecar = path.parent / "transcript.json"
+    try:
+        if sidecar.is_file():
+            transcript = VoiceNoteTranscript.model_validate_json(sidecar.read_bytes())
+        else:
+            progress("transcribing")
+            transcript = transcribe_voice_note(path, llm=llm, cache_only=cache_only)
+            persist(sidecar, transcript.model_dump_json().encode())
+    except BudgetExceeded as exc:
+        raise NoteNotAnalysed("No cached speech transcription." if cache_only
+                              else "Speech transcription would exceed the available budget.") from exc
+    except LLMConfigError as exc:
+        raise NoteNotAnalysed("Speech transcription is not configured on this server.") from exc
+    except TranscriptionError:
+        raise
+    progress("analysing")
+    scratch = copy.deepcopy(prev.store)
+    scratch.context.add_voice_note(path.name, transcript.model_dump(by_alias=True, exclude_none=True))
+    report, facts = analyst.run_memo(scratch, llm, path.name, cache_only=cache_only)
+    if report.errors or not report.completed_windows:
+        reason = {
+            "BudgetExceeded": "No cached transcript analysis." if cache_only
+                              else "Transcript analysis would exceed the available budget.",
+            "LLMConfigError": "Transcript analysis is not configured on this server.",
+            "note_too_long_to_analyse": "The transcript is too long for a site note. Record a shorter note.",
+        }.get(report.errors[-1]["reason"] if report.errors else "", "Transcript analysis did not complete.")
+        raise NoteNotAnalysed(reason)
+    return MemoEvidence(file=path.name, transcript=transcript, facts=facts)

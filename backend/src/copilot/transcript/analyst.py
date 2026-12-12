@@ -573,7 +573,7 @@ def _correction_targets(correction: Grounded, old: Grounded, store: FactStore) -
 
 
 def _commit(source: str | None, facts: list[Grounded], store: FactStore, report: TranscriptReport,
-            version: str, turns_in_order: Sequence[Turn] = ()) -> None:
+            version: str, turns_in_order: Sequence[Turn] = (), *, replay_inputs: list[FactIn] | None = None) -> None:
     # Different interpretations of one occurrence are not independent witnesses. Withhold disputed ones.
     groups: dict[tuple, dict[tuple, list[Grounded]]] = defaultdict(lambda: defaultdict(list))
     held: set[tuple[str, str]] = set()
@@ -680,14 +680,16 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
         evidence = Evidence(type="voice_note" if source else "transcript", file=source,
                             segments=[turn.index], time=turn.time, quote=turn.text,
                             note=_context_note(g.context, turn))
-        result = store.record_fact(FactIn(topic=c.topic, entity=g.entity, kind=c.kind, value=c.value, unit=c.unit,
-                                          evidence=[evidence], supersedes=supersedes,
-                                          extracted_by=ExtractedBy(stage="transcript_analyst", model=g.model,
-                                                                   prompt_version=version)))
+        fact_in = FactIn(topic=c.topic, entity=g.entity, kind=c.kind, value=c.value, unit=c.unit,
+                         evidence=[evidence], supersedes=supersedes,
+                         extracted_by=ExtractedBy(stage="transcript_analyst", model=g.model, prompt_version=version))
+        result = store.record_fact(fact_in)
         if result.ok and result.fact_id is not None:
             accepted[id(g)] = result.fact_id
             if not result.duplicate:
                 report.recorded.append(result.fact_id)
+                if replay_inputs is not None:
+                    replay_inputs.append(fact_in)
         else:
             report.refused["fact_store_rejected" if result.fact_id else "fact_store_refused"] += 1
 
@@ -743,45 +745,61 @@ def _photo_intent(text: str, offset: int, quote: str, *, has_context: bool) -> b
     return not (PHOTO_UNCERTAIN.search(statement) or PHOTO_COMPLETED.search(statement))
 
 
+def _extract_source(store: FactStore, llm: LLM, report: TranscriptReport, file: str | None, source: list[Turn], *,
+                    cache_only: bool, replay_inputs: list[FactIn] | None = None, window_limit: int | None = None) -> None:
+    if not source:
+        return
+    report.sources += 1
+    roles = {t.speaker: "consultant" for t in source} if file else report.roles
+    if not any(role in {"consultant", "homeowner", "other_present"} for role in roles.values()):
+        report.errors.append({"step": "extract", "file": file, "reason": "no_verified_speakers"})
+        return
+    topic_catalog = _topics(store)
+    prompt = load_prompt(PROMPTS / "extract.md")
+    rows: list[Grounded] = []
+    for turn in source:
+        if len(turn.text) > WINDOW_CHARS:
+            report.errors.append({"step": "extract", "file": file, "start": turn.index, "reason": "oversized_turn"})
+    source_windows = list(windows([t for t in source if len(t.text) <= WINDOW_CHARS]))
+    if window_limit is not None and (report.errors or len(source_windows) > window_limit):
+        report.errors.append({"step": "extract", "file": file, "reason": "note_too_long_to_analyse"})
+        return
+    for window in source_windows:
+        report.windows += 1
+        allowed = {t.ref: t for t in window}
+        try:
+            batch = llm.text_json(stage="transcript_extract", prompt=prompt, schema=FactBatch,
+                                  payload={"source": "voice_note" if file else "meeting", "roles": roles,
+                                           "catalogVersion": store.catalog.version, "topics": topic_catalog,
+                                           "turns": [t.as_input() for t in window]}, cache_only=cache_only)
+        except MODEL_ERRORS as exc:
+            report.errors.append({"step": "extract", "file": file, "start": window[0].index,
+                                  "reason": type(exc).__name__})
+            continue
+        report.completed_windows += 1
+        for candidate in batch.parsed.facts:
+            fact = _ground(candidate, allowed, roles, topic_catalog, batch.model, report)
+            if fact:
+                rows.append(fact)
+    if replay_inputs is None or (report.completed_windows and not report.errors):
+        _commit(file, rows, store, report, prompt.version, source, replay_inputs=replay_inputs)
+
+
+def run_memo(store: FactStore, llm: LLM, file: str, *, cache_only: bool) -> tuple[TranscriptReport, list[FactIn]]:
+    """Extract one registered installer memo, without remapping or rereading any other source."""
+    report, inputs = TranscriptReport(), []
+    source = turns(store.context.voice_notes[file], split_sentences=True)
+    _extract_source(store, llm, report, file, source, cache_only=cache_only, replay_inputs=inputs, window_limit=4)
+    return report, inputs
+
+
 def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptReport:
     """Only the adapter writes to the shared store; the model has no tools or write access."""
     report = TranscriptReport()
     ctx = store.context
     meeting = turns(ctx.segments)
     _map_roles(meeting, store, llm, report, cache_only)
-    topic_catalog = _topics(store)
-    prompt = load_prompt(PROMPTS / "extract.md")
-    sources = [(None, meeting), *((name, turns(segments, split_sentences=True))
-                                  for name, segments in sorted(ctx.voice_notes.items()))]
-    for file, source in sources:
-        if not source:
-            continue
-        report.sources += 1
-        roles = {t.speaker: "consultant" for t in source} if file else report.roles
-        if not any(role in {"consultant", "homeowner", "other_present"} for role in roles.values()):
-            report.errors.append({"step": "extract", "file": file, "reason": "no_verified_speakers"})
-            continue
-        rows: list[Grounded] = []
-        for turn in source:
-            if len(turn.text) > WINDOW_CHARS:
-                report.errors.append({"step": "extract", "file": file, "start": turn.index,
-                                      "reason": "oversized_turn"})
-        for window in windows([t for t in source if len(t.text) <= WINDOW_CHARS]):
-            report.windows += 1
-            allowed = {t.ref: t for t in window}
-            try:
-                batch = llm.text_json(stage="transcript_extract", prompt=prompt, schema=FactBatch,
-                                      payload={"source": "voice_note" if file else "meeting", "roles": roles,
-                                               "catalogVersion": store.catalog.version, "topics": topic_catalog,
-                                               "turns": [t.as_input() for t in window]}, cache_only=cache_only)
-            except MODEL_ERRORS as exc:
-                report.errors.append({"step": "extract", "file": file, "start": window[0].index,
-                                      "reason": type(exc).__name__})
-                continue
-            report.completed_windows += 1
-            for candidate in batch.parsed.facts:
-                fact = _ground(candidate, allowed, roles, topic_catalog, batch.model, report)
-                if fact:
-                    rows.append(fact)
-        _commit(file, rows, store, report, prompt.version, source)
+    _extract_source(store, llm, report, None, meeting, cache_only=cache_only)
+    for name, segments in sorted(ctx.voice_notes.items()):
+        _extract_source(store, llm, report, name, turns(segments, split_sentences=True), cache_only=cache_only)
     return report

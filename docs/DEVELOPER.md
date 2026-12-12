@@ -62,8 +62,9 @@ curl -X POST "http://127.0.0.1:8000/api/visits/c-001-hoffmann-heatpump/run?wait=
 curl "http://127.0.0.1:8000/api/visits/c-001-hoffmann-heatpump/result"
 ```
 
-Runs use cached model answers only (`maxUsd` 0). A request with `{"maxUsd": 1}` gets 403 until the person running
-the server sets `COPILOT_API_MAX_USD` in `.env` (ask the team first). Every result has a `costSafety` block saying
+Spending is open by default (user decision 12 Dec): with `COPILOT_API_MAX_USD` unset a run or edit has no per-run cap,
+only the budget guards `COPILOT_BUDGET_USD` / `COPILOT_MACHINE_BUDGET_USD`. A number caps each run or edit; `0` turns
+spending off (cached answers only, a request with `{"maxUsd": 1}` gets 403). Every result has a `costSafety` block saying
 what was spent and what was not analysed. Visits are kept under `out/visits/<id>/`; after a restart a visit is rebuilt
 from the cache at $0 when it is first requested.
 

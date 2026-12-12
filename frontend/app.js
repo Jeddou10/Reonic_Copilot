@@ -1,15 +1,21 @@
 import { visitAreas as beckerAreas } from './visit-data.js';
-import { addVisit, findVisit, saveApi, saveFields, savePipeline, saveUploads } from './visit-store.js';
+import { addVisit, findVisit, saveApi, saveFields, savePipeline, saveUploads, saveWarnings } from './visit-store.js';
 import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf, describeField as describe } from './checklist-model.js';
 import { checklistLayout } from './checklist-layout.js';
 import { mountHouse } from './house-model.js';
 import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
 import { componentSummary } from './component-summaries.js';
 import { simulateExtraction } from './fake-extract.js';
-import { changedKeys, fieldsFromRun, flagsView, installerEdits, updatesFromRun } from './run-adapter.js';
-import { downscale } from './upload-files.js';
+import { changedKeys, dedupeItems, evidenceCounts, fieldsFromRun, flagsView, installerEdits, previewFollowUps, updatesFromRun, voiceNotesOf } from './run-adapter.js';
+import { audioExtension, captureName, clock as timerText, downscale, isAudioFile, pickAudioMime } from './upload-files.js';
+import {
+  ApiError, addedText, apiVisitRecord, checkJsonFile, createClient, editBody, freshApiId, hasFiles, hasInputs, inputsOf, mergeInputs,
+  nothingToAnalyse, photoSrcFor, problemList, refineSummaryText, slotFilesBody, slotTarget,
+  cameraToast, checkUnavailable, includeByDefault, photoCheckState, sendPhotosLabel,
+} from './api-client.js';
+import { mountAssistant } from './site-assistant.js';
+import { checklistOverview } from './checklist-overview.js';
 import { createSiteInputs } from './site-inputs.js';
-import { apiVisitRecord, createClient, editBody, freshApiId, photoSrcFor, refineSummaryText, slotFilesBody, slotTarget } from './api-client.js';
 
 const icons = {
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -40,6 +46,10 @@ const icons = {
   pause: '<path d="M8 5v14M16 5v14"/>',
   upload: '<path d="M12 20V9m-5 5 5-5 5 5M5 4h14"/>',
   voice: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.7"/><path d="m20.5 15.5-4.5-4.5-9.5 8.5"/>',
+  transcript: '<path d="M6 2.5h8.5L19 7v14.5H6zM14 2.5V7h5"/><path d="M9 11.5h7M9 15h4.5"/><path d="M9 18.5h2"/>',
+  'switch-camera': '<path d="M4 8h3.2l1.8-2.6h6l1.8 2.6H20v11H4z"/><path d="M9.2 12.6a3 3 0 0 1 5.3-1.2M14.8 14.4a3 3 0 0 1-5.3 1.2"/><path d="M14.8 9.6v1.9h-1.9M9.2 17.4v-1.9h1.9"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.2"/>',
 };
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -120,7 +130,11 @@ const client = createClient();
 // up: /api/health answered on load. id: the API visit behind this page (a fresh one per run).
 // filled, costSafety: its latest result, the truth the page swaps in after every edit.
 // ?live follows the pipeline's own updates, so it never edits a stored API visit from this tab.
-const api = { up: false, id: new URLSearchParams(location.search).has('live') ? null : visit?.apiId ?? null, filled: null, costSafety: null, busy: false };
+const api = { up: false, id: new URLSearchParams(location.search).has('live') ? null : visit?.apiId ?? null, filled: null, costSafety: null, busy: false, inputs: null, spendAllowed: undefined };
+// /api/health spendAllowedUsd: 0 means this server never spends (cached model answers only, $0);
+// null (open) or a cap above 0 means new files are analysed by the models. The page never sends maxUsd.
+const cacheOnly = () => api.spendAllowed === 0;
+const cacheNote = (text) => (cacheOnly() ? text : '');
 // Not kept on reload: the page re-reads the API result, which has no per-photo "not needed".
 // Page-only changes the API cannot take (one photo of several marked not needed), by row key.
 const localOnly = new Map();
@@ -175,9 +189,9 @@ function showVisit() {
   const notes = [];
   if (api.id) {
     if (api.filled) {
-      notes.push('Copilot answers, made from cached model answers only ($0).');
+      if (cacheOnly()) notes.push('Copilot answers, made from cached model answers only ($0).');
       if (visit.warnings?.length) notes.push(`Upload notes: ${visit.warnings.join('; ')}.`);
-      if (api.costSafety && !api.costSafety.complete) notes.push(api.costSafety.message);
+      if (api.costSafety && !api.costSafety.complete && api.costSafety.message) notes.push(`Note: ${api.costSafety.message}`);
     } else if (!api.up) {
       notes.push('Not connected to the copilot API: these are the answers saved in this tab, and edits are not saved to the copilot.');
     }
@@ -202,7 +216,12 @@ function typedTranscript(text = '') {
 
 // Installer edits are kept for this tab, so the visits board shows the same counts.
 function keepFields() {
-  saveFields(visit.id, JSON.parse(JSON.stringify(fields)));
+  saveFields(visit.id, fieldsForStorage());
+}
+
+// API memo quotes are loaded from the visit, not copied into browser session storage.
+function fieldsForStorage() {
+  return JSON.parse(JSON.stringify(fields, (key, value) => key === 'voiceNotes' ? undefined : value));
 }
 
 // "Fischer 03:12", or just "Note · notes.txt" for lines that have no time (added notes).
@@ -242,6 +261,12 @@ function excerptFigure(index, className = 'excerpt') {
 
 /* ---------- evidence and transcript dialog ---------- */
 
+function memoFigure(note, className = '') {
+  return element('figure', className, element('blockquote', '', note.quote),
+    element('figcaption', '', 'Installer voice note', Number.isFinite(note.time) && note.time > 0
+      ? element('span', 'timestamp', `approx. ${timestamp(note.time)}`) : null));
+}
+
 function openEvidence(title, field) {
   const content = document.querySelector('#evidence-content');
   document.querySelector('#evidence-title').textContent = title;
@@ -255,6 +280,8 @@ function openEvidence(title, field) {
       figure.append(button('transcript-jump', () => openTranscript(index), 'Open in transcript'));
     }
   }
+  if (field.voiceNotes?.length) content.append(element('h3', 'evidence-section-title', 'From installer voice notes'),
+    ...field.voiceNotes.map((note) => memoFigure(note)));
   dialog.showModal();
   dialog.scrollTop = 0;
 }
@@ -390,10 +417,11 @@ function renderPanel(index) {
   const attention = needsAttention(target)
     ? element('div', 'panel-attention', statusLabel(target), target.note ? element('p', '', target.note) : null)
     : null;
-  const quote = evidence.excerpts?.length ? excerptFigure(evidence.excerpts[0], 'panel-quote') : null;
+  const quote = evidence.excerpts?.length ? excerptFigure(evidence.excerpts[0], 'panel-quote')
+    : evidence.voiceNotes?.length ? memoFigure(evidence.voiceNotes[0], 'panel-quote') : null;
   const component = areaComponent(area);
   const targetEntry = areaEntry(area, area.targetSlot ?? area.evidenceSlot);
-  const details = detailLink(component, 'button button-quiet', 'See all details', targetEntry?.key);
+  const details = component ? detailLink(component, 'button button-quiet', 'See all details', targetEntry?.key) : null;
 
   const body = element('div', 'panel-body',
     element('h2', 'panel-title', area.name),
@@ -402,12 +430,16 @@ function renderPanel(index) {
     quote,
     element('div', 'panel-actions',
       details,
-      arrived || evidence.excerpts?.length
+      arrived || evidence.excerpts?.length || evidence.voiceNotes?.length
         ? button('button button-quiet', () => openEvidence(area.name, { ...evidence, image: arrived ? areaPhoto(area) : undefined }), 'View evidence')
         : null));
-  areaDetail.replaceChildren(photo, body);
+  const back = button('panel-back', showChecklistGlance, icon('list'), element('span', '', 'Overview'));
+  back.setAttribute('aria-label', 'Back to the checklist overview');
+  areaDetail.replaceChildren(photo, body, back);
   areaDetail.dataset.area = area.icon;
   areaDetail.dataset.mode = 'area';
+  areaDetail.setAttribute('aria-live', 'polite');
+  areaDetail.setAttribute('aria-label', 'Selected area');
 
   pins.forEach((pin, i) => pin.setAttribute('aria-pressed', String(i === index)));
   options.forEach((option, i) => option.setAttribute('aria-pressed', String(i === index)));
@@ -417,7 +449,86 @@ function selectArea(index) {
   const changed = index !== activeArea;
   activeArea = index;
   house?.focus(index);
-  if (changed || !areaDetail.childElementCount) renderPanel(index);
+  if (changed || areaDetail.dataset.mode !== 'area') renderPanel(index);
+  assistant.render();
+}
+
+/* ---------- checklist overview: the side panel while no area is picked ---------- */
+
+let glanceSignature = '';
+
+// Progress, open issues and one clickable row per component; a row opens that component's details.
+function renderChecklistGlance({ force = false } = {}) {
+  if (!model || areaDetail.dataset.mode === 'area') return;
+  const data = checklistOverview(model);
+  const signature = JSON.stringify([data, finalized]);
+  if (!force && signature === glanceSignature && areaDetail.dataset.mode === 'overview') return;
+  glanceSignature = signature;
+  const had = areaDetail.contains(document.activeElement) ? document.activeElement.dataset.slug : null;
+
+  const ring = element('span', 'glance-ring', element('span', 'glance-ring-value', `${data.percent}%`));
+  ring.style.setProperty('--p', data.percent);
+  ring.setAttribute('aria-hidden', 'true');
+  const title = element('h2', 'glance-title', 'Checklist overview');
+  title.id = 'glance-title';
+  title.tabIndex = -1;
+  const head = element('header', 'glance-head', ring,
+    element('div', 'glance-head-text', title,
+      element('p', 'glance-sub', `${data.filled} of ${data.total} answered`, finalized ? null : ' · still drafting')));
+  const stat = (name, tone, text) => element('li', `glance-stat glance-stat-${tone}`, icon(name), element('span', '', text));
+  const stats = element('ul', 'glance-stats',
+    data.open ? stat('alert', 'open', `${data.open} to resolve`) : stat('check', 'done', finalized ? 'Nothing to resolve' : 'No issues yet'),
+    data.missingPhotos ? stat('camera', 'open', `${data.missingPhotos} ${data.missingPhotos === 1 ? 'photo' : 'photos'} missing`) : null,
+    data.conflicts ? stat('swap', 'conflict', `${data.conflicts} ${data.conflicts === 1 ? 'conflict' : 'conflicts'}`) : null);
+  stats.setAttribute('aria-label', 'Checklist status');
+
+  const marks = (row) => {
+    if (row.status === 'sign') return [element('span', 'glance-note', 'To sign')];
+    if (row.status === 'settled') return [element('span', 'glance-note glance-note-done', icon('check'), 'Done')];
+    if (row.status === 'waiting') return [element('span', 'glance-note', 'Waiting')];
+    return [
+      row.conflicts ? element('span', 'glance-mark glance-mark-conflict', icon('swap'), String(row.conflicts)) : null,
+      row.missing + row.review ? element('span', 'glance-mark glance-mark-open', icon('help'), String(row.missing + row.review)) : null,
+      row.photos ? element('span', 'glance-mark glance-mark-open', icon('camera'), String(row.photos)) : null,
+    ];
+  };
+  const rows = data.rows.map((row) => {
+    const bar = element('span', 'glance-bar', element('span', 'glance-bar-done'), element('span', 'glance-bar-open'));
+    bar.style.setProperty('--answered', row.size ? row.answered / row.size : 0);
+    bar.style.setProperty('--open', row.size ? row.open / row.size : 0);
+    const marksNode = element('span', 'glance-marks', ...marks(row));
+    const control = button(`glance-row glance-row-${row.status}`, () => openDetail(row.slug),
+      element('span', 'section-icon', icon(row.icon)),
+      element('span', 'glance-row-main',
+        element('span', 'glance-row-top', element('span', 'glance-row-name', row.name),
+          element('span', 'glance-row-count', row.status === 'sign' ? String(row.size) : `${row.answered}/${row.size}`)),
+        element('span', 'glance-row-bottom', bar, marksNode)),
+      icon('chevron-right'));
+    control.dataset.slug = row.slug;
+    control.setAttribute('aria-label', `${row.label} Open details.`);
+    return element('li', '', control);
+  });
+  const list = element('ul', 'glance-list', ...rows);
+  list.setAttribute('aria-labelledby', 'glance-title');
+  areaDetail.replaceChildren(element('div', 'glance', head, stats, list,
+    element('p', 'glance-tip', 'Pick a spot on the house for its photo and evidence.')));
+  areaDetail.dataset.mode = 'overview';
+  delete areaDetail.dataset.area;
+  // Redrawn after every edit and run: not read out each time; the rows say their own state.
+  areaDetail.setAttribute('aria-live', 'off');
+  areaDetail.setAttribute('aria-label', 'Checklist overview');
+  if (had) areaDetail.querySelector(`.glance-row[data-slug="${CSS.escape(had)}"]`)?.focus();
+}
+
+function showChecklistGlance() {
+  activeArea = -1;
+  house?.overview();
+  pins.forEach((pin) => pin.setAttribute('aria-pressed', 'false'));
+  options.forEach((option) => option.setAttribute('aria-pressed', 'false'));
+  areaDetail.dataset.mode = '';
+  renderChecklistGlance({ force: true });
+  areaDetail.querySelector('.glance-title')?.focus({ preventScroll: true });
+  assistant.render();
 }
 
 /* ---------- shared pieces ---------- */
@@ -446,6 +557,7 @@ function sourceText(field) {
     parts.push(spokenAt(segment));
   }
   if (field.by === 'installer') parts.push('Installer');
+  if (field.voiceNotes?.length) parts.push('Installer voice note');
   return parts.join(' · ').trim();
 }
 
@@ -814,72 +926,285 @@ function renderOverview() {
 
 const flagsSection = document.querySelector('#flags');
 const flagsContent = document.querySelector('#flags-content');
+const flagsFilter = flagsSection.querySelector('.flags-filter');
 const flagsNav = navigation.querySelector('a[href="#flags"]');
 const LEVEL_NAMES = { high: 'High', medium: 'Medium', low: 'Low' };
 const CATEGORY_NAMES = { missing: 'Missing', conflict: 'Conflict', overlooked: 'Overlooked', quality: 'Photo quality', safety: 'Safety' };
+const CATEGORY_ICONS = { missing: 'help', conflict: 'swap', overlooked: 'eye', quality: 'camera', safety: 'alert' };
+Object.assign(icons, {
+  swap: '<path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
+  'arrow-right': '<path d="M4 12h15m-5-5 5 5-5 5"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+});
+// Page-only state: the level filter, the low flags shown, the rows opened, the questions ticked as asked.
+const flagsState = { view: null, filter: 'all', lowOpen: false, open: new Set(), questionsOpen: null, questionsAll: false, openQuestions: new Set(), asked: new Set() };
+const countOf = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // The checklist rows a flag or question names: a link that opens the row in the detail panel.
+// The same title named twice (one linkable, one not) shows once.
 function itemLinks(items) {
-  return items.map((target) => {
+  const entries = items.map((target) => {
     const entry = [...model.answers, ...model.signatures].find((candidate) => candidate.id8 === target.id8);
-    const text = target.title ?? entry?.label ?? `Item ${target.id8}`;
-    if (!entry) return element('span', 'flag-item is-plain', text);
-    return detailLink({ slug: entry.component }, 'flag-item', text, entry.key);
+    return { entry, title: target.title ?? entry?.label ?? `Item ${target.id8}`, linked: Boolean(entry), key: entry?.key };
   });
+  return dedupeItems(entries).map(({ entry, title }) => (entry
+    ? detailLink({ slug: entry.component }, 'flag-item', title, entry.key)
+    : element('span', 'flag-item is-plain', title)));
 }
 
+// Up to 3 photos and one quote on one row; the rest behind "+N".
 function flagEvidence(flag) {
-  const photos = flag.photos.slice(0, 4).map((file) => {
-    const source = { src: apiPhotoSrc()(file), alt: `Photo for the flag: ${flag.text}` };
+  const photo = (file) => {
+    const source = { src: apiPhotoSrc()(file), alt: `Photo for the flag: ${flag.headline}` };
     const open = button('flag-photo', () => openEvidence(CATEGORY_NAMES[flag.category] ?? 'Flag', { image: source }), image(source, 'lazy'));
     open.setAttribute('aria-label', `Enlarge photo ${file}`);
     return open;
-  });
-  const quotes = flag.segments.filter((index) => transcript.segments[index]).slice(0, 2).map((index) => {
+  };
+  const quote = (index) => {
     const segment = transcript.segments[index];
-    const quote = button('quote-link', () => openTranscript(index),
+    const link = button('quote-link', () => openTranscript(index),
       icon('quote'), element('span', 'quote-text', segment.text), element('span', 'quote-meta', spokenAt(segment)));
-    quote.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
-    return quote;
-  });
-  return photos.length || quotes.length ? element('div', 'flag-evidence', ...photos, ...quotes) : null;
+    link.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
+    return link;
+  };
+  const segments = flag.segments.filter((index) => transcript.segments[index]);
+  const memos = (flag.voiceNotes ?? []).map((note) => memoFigure(note, 'flag-memo'));
+  const shown = [...flag.photos.slice(0, 3).map(photo), ...segments.slice(0, 1).map(quote)];
+  if (!shown.length && !memos.length) return null;
+  const extra = Math.max(0, flag.photos.length - 3) + Math.max(0, segments.length - 1);
+  const more = extra ? button('flag-more', () => {
+    const rest = [...flag.photos.slice(3).map(photo), ...segments.slice(1).map(quote)];
+    more.replaceWith(...rest);
+    rest[0]?.focus();
+  }, `+${extra}`) : null;
+  more?.setAttribute('aria-label', `Show ${extra} more ${extra === 1 ? 'photo or quote' : 'photos and quotes'}`);
+  return element('div', 'flag-evidence', ...shown, more, ...memos);
+}
+
+// Progressive disclosure: one compact row per flag (icon, one-line headline, evidence counts,
+// level, chevron); a click or Enter opens the rest in place. Open rows survive re-renders.
+let disclosureId = 0;
+function disclosureRow(className, key, openSet, rowChildren, panelChildren, label) {
+  const isOpen = openSet.has(key);
+  const row = element('li', `${className}${isOpen ? ' is-open' : ''}`);
+  const panel = element('div', 'disclosure-panel', element('div', 'disclosure-inner', ...panelChildren));
+  panel.id = `disclosure-${++disclosureId}`;
+  const toggle = button('disclosure-toggle', () => {
+    const open = !openSet.has(key);
+    if (open) openSet.add(key);
+    else openSet.delete(key);
+    toggle.setAttribute('aria-expanded', String(open));
+    row.classList.toggle('is-open', open);
+  }, ...rowChildren, element('span', 'disclosure-chevron', icon('chevron-down')));
+  toggle.setAttribute('aria-expanded', String(isOpen));
+  toggle.setAttribute('aria-controls', panel.id);
+  if (label) toggle.setAttribute('aria-label', label);
+  row.append(toggle, panel);
+  return row;
+}
+
+function flagIcon(category, iconName = CATEGORY_ICONS[category] ?? 'alert') {
+  const name = CATEGORY_NAMES[category] ?? category ?? 'Flag';
+  const node = element('span', `flag-icon flag-icon-${category}`, icon(iconName), element('span', 'visually-hidden', `${name}: `));
+  node.title = name;
+  return node;
+}
+
+// Icons with counts (camera 2, quote 1, voice 1) and the level chip, right of the headline.
+function flagMeta(level, counts = {}) {
+  const count = (name, n, word) => {
+    if (!n) return null;
+    const node = element('span', 'flag-count', icon(name), String(n), element('span', 'visually-hidden', ` ${n === 1 ? word : `${word}s`}`));
+    node.title = countOf(n, word);
+    return node;
+  };
+  return element('span', 'flag-meta',
+    count('camera', counts.photos, 'photo'), count('quote', counts.quotes, 'quote'), count('voice', counts.voiceNotes, 'voice note'),
+    element('span', `flag-level flag-level-${level}`, LEVEL_NAMES[level]));
+}
+
+function flagHeadline(text, more) {
+  const node = element('span', 'flag-headline', element('span', 'flag-headline-text', text), more ? element('span', 'flag-headline-more', more) : null);
+  node.title = more ? `${text}: ${more}` : text;
+  return node;
+}
+
+function flagNext(action) {
+  return action ? element('p', 'flag-next', icon('arrow-right'), element('span', '', element('span', 'visually-hidden', 'Next step: '), action)) : null;
 }
 
 function flagRow(flag) {
   const links = itemLinks(flag.items);
-  return element('li', `flag flag-${flag.level}`,
-    element('p', 'flag-head',
-      element('span', `flag-level flag-level-${flag.level}`, LEVEL_NAMES[flag.level]),
-      element('span', 'flag-category', CATEGORY_NAMES[flag.category] ?? flag.category ?? '')),
-    element('p', 'flag-text', flag.text),
-    flag.action ? element('p', 'flag-action', element('strong', '', 'Next: '), flag.action) : null,
-    links.length ? element('p', 'flag-items', element('span', 'flag-items-label', 'Checklist:'), ...links) : null,
-    flagEvidence(flag));
+  const sides = flag.sides.flatMap((side, i) => [i ? element('span', 'flag-vs', 'vs') : null, element('span', 'flag-side', side)]);
+  const counts = evidenceCounts(flag, (index) => Boolean(transcript.segments[index]));
+  return disclosureRow(`flag flag-${flag.level}`, flag.id ?? flag.text, flagsState.open, [
+    flagIcon(flag.category),
+    flagHeadline(flag.headline),
+    flagMeta(flag.level, counts),
+  ], [
+    element('p', 'flag-kind', CATEGORY_NAMES[flag.category] ?? 'Flag'),
+    sides.length ? element('p', 'flag-sides', ...sides) : flag.detail ? element('p', 'flag-detail', flag.detail) : null,
+    flagNext(flag.action),
+    links.length ? element('div', 'flag-items', element('span', 'flag-items-label', 'Checklist'), ...links) : null,
+    flagEvidence(flag),
+  ]);
+}
+
+// Two or more "Required photo missing" flags of one level as one row; opening it lists the photos.
+function missingPhotosRow(card) {
+  const actions = [...new Set(card.flags.map((flag) => flag.action).filter(Boolean))];
+  const checked = card.flags.every((flag) => flag.photo.doubleChecked);
+  const item = (flag) => {
+    const entry = flag.items.length === 1 ? [...model.answers, ...model.signatures].find((candidate) => candidate.id8 === flag.items[0].id8) : null;
+    const name = entry ? detailLink({ slug: entry.component }, 'missing-photo-name flag-item', flag.photo.item, entry.key) : element('span', 'missing-photo-name', flag.photo.item);
+    const links = flag.items.length > 1 ? itemLinks(flag.items) : [];
+    return element('li', 'missing-photo',
+      icon('camera'),
+      element('span', 'missing-photo-text', name, flag.photo.section ? element('span', 'missing-photo-section', flag.photo.section) : null,
+        links.length ? element('span', 'flag-items', ...links) : null,
+        actions.length > 1 && flag.action ? element('span', 'missing-photo-section', flag.action) : null),
+      flagEvidence(flag));
+  };
+  return disclosureRow(`flag flag-${card.level} flag-missing-photos`, `missing-photos-${card.level}`, flagsState.open, [
+    flagIcon('missing', 'camera'),
+    flagHeadline(`Missing photos (${card.flags.length})`, card.flags.map((flag) => flag.photo.item).join(' · ')),
+    flagMeta(card.level),
+  ], [
+    checked ? element('p', 'flag-detail', 'Required photos not found; double-checked with the strong model.') : null,
+    element('ul', 'missing-photo-list', ...card.flags.map(item)),
+    actions.length === 1 ? flagNext(actions[0]) : null,
+  ]);
+}
+
+function renderFlagList() {
+  const { view, filter } = flagsState;
+  const main = flagsContent.querySelector('.flags-main');
+  if (!view || !main) return;
+  const levels = view.levels.filter((group) => filter === 'all' || group.level === filter);
+  const collapseLow = filter === 'all' && !flagsState.lowOpen && view.levels.some((group) => group.level !== 'low');
+  main.replaceChildren(...(levels.length ? levels.map((group) => {
+    const title = element('h3', 'flag-group-title', element('span', `flag-dot flag-dot-${group.level}`), LEVEL_NAMES[group.level], element('span', 'flag-group-count', String(group.flags.length)));
+    if (group.level === 'low' && collapseLow) {
+      const toggle = button('flags-low-toggle', () => {
+        flagsState.lowOpen = true;
+        renderFlagList();
+        main.querySelector('.flag-group-low .disclosure-toggle')?.focus();
+      }, icon('chevron-down'), `Show ${countOf(group.flags.length, 'low flag')}`);
+      toggle.setAttribute('aria-expanded', 'false');
+      return element('section', 'flag-group flag-group-low', title, toggle);
+    }
+    return element('section', `flag-group flag-group-${group.level}`, title,
+      element('ul', 'flag-list', ...group.cards.map((card) => (card.kind === 'missing-photos' ? missingPhotosRow(card) : flagRow(card.flag)))));
+  }) : [element('p', 'section-empty', icon('check'), element('span', '', 'The copilot raised no flags.'))]));
+}
+
+function renderFlagFilter(counts) {
+  if (counts[flagsState.filter] === 0) flagsState.filter = 'all';
+  flagsFilter.hidden = counts.all === 0;
+  flagsFilter.replaceChildren(...['all', 'high', 'medium', 'low'].filter((level) => level === 'all' || counts[level]).map((level) => {
+    const chip = button(`flags-chip flags-chip-${level}`, () => {
+      flagsState.filter = level;
+      for (const other of flagsFilter.children) other.setAttribute('aria-pressed', String(other === chip));
+      renderFlagList();
+    }, level === 'all' ? null : element('span', `flag-dot flag-dot-${level}`), level === 'all' ? 'All' : LEVEL_NAMES[level], element('span', 'flags-chip-count', String(counts[level])));
+    chip.setAttribute('aria-pressed', String(flagsState.filter === level));
+    return chip;
+  }));
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = Object.assign(document.createElement('textarea'), { value: text });
+    area.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(area);
+    area.select();
+    const done = document.execCommand('copy');
+    area.remove();
+    return done;
+  }
+}
+
+// Follow-up questions by audience: a compact list (checkbox + question on up to 2 lines); a click
+// opens the full text and its checklist items. The first few show, the rest behind "Show all".
+const QUESTION_PREVIEW = 6;
+function followUpGroups(view, status) {
+  const canFold = view.followUpCount > QUESTION_PREVIEW + 2;
+  const preview = canFold && !flagsState.questionsAll;
+  const { groups, hidden } = previewFollowUps(view.followUps, preview ? QUESTION_PREVIEW : Infinity);
+  const sections = groups.map((group) => {
+    const copy = button('follow-up-copy', async () => {
+      const open = group.questions.filter((question) => !flagsState.asked.has(question.question));
+      const list = (open.length ? open : group.questions).map((question, i) => `${i + 1}. ${question.question}`).join('\n');
+      const done = await copyText(`Questions for the ${group.audience}:\n${list}`);
+      copy.replaceChildren(icon(done ? 'check' : 'close'), done ? 'Copied' : 'Copy failed');
+      status.textContent = done ? `${countOf(open.length || group.questions.length, 'question')} for the ${group.audience} copied.` : 'Copying failed.';
+      setTimeout(() => copy.replaceChildren(icon('copy'), 'Copy questions'), 2000);
+    }, icon('copy'), 'Copy questions');
+    copy.setAttribute('aria-label', `Copy the open questions for the ${group.audience}`);
+    return element('section', 'follow-up-group',
+      element('div', 'follow-up-head', element('h4', 'follow-up-audience', `Ask the ${group.audience}`, element('span', 'flag-group-count', String(group.questions.length))), copy),
+      element('ul', 'follow-up-list', ...group.shown.map((question) => {
+        const links = itemLinks(question.items);
+        const row = disclosureRow('follow-up', question.question, flagsState.openQuestions,
+          [element('span', 'follow-up-text', question.question)],
+          [links.length ? element('div', 'flag-items', ...links) : element('p', 'follow-up-none', 'Not linked to a checklist item.')]);
+        const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: flagsState.asked.has(question.question) });
+        row.classList.toggle('is-asked', box.checked);
+        box.addEventListener('change', () => {
+          if (box.checked) flagsState.asked.add(question.question);
+          else flagsState.asked.delete(question.question);
+          row.classList.toggle('is-asked', box.checked);
+        });
+        box.setAttribute('aria-label', `Asked: ${question.question}`);
+        row.prepend(box);
+        return row;
+      })));
+  });
+  const shownCount = groups.reduce((sum, group) => sum + group.shown.length, 0);
+  const more = canFold ? button('follow-up-more', () => {
+    flagsState.questionsAll = !flagsState.questionsAll;
+    const body = more.closest('.flags-questions-body');
+    body.replaceChildren(...followUpGroups(view, status), status);
+    const toggles = body.querySelectorAll('.follow-up .disclosure-toggle');
+    (flagsState.questionsAll ? toggles[shownCount] : body.querySelector('.follow-up-more'))?.focus();
+  }, icon('chevron-down'), hidden ? `Show all ${view.followUpCount} questions` : 'Show fewer') : null;
+  more?.setAttribute('aria-expanded', String(!hidden));
+  return [...sections, more].filter(Boolean);
+}
+
+function followUpPanel(view) {
+  const status = element('p', 'visually-hidden', '');
+  status.setAttribute('role', 'status');
+  const panel = element('details', 'flags-questions',
+    element('summary', '', element('h3', 'flag-group-title', 'Follow-up questions', element('span', 'flag-group-count', String(view.followUpCount))), icon('chevron-down')),
+    element('div', 'flags-questions-body', ...followUpGroups(view, status), status));
+  panel.open = flagsState.questionsOpen ?? window.matchMedia('(min-width: 1100px)').matches;
+  panel.addEventListener('toggle', () => { flagsState.questionsOpen = panel.open; });
+  return panel;
 }
 
 // Drawn from the copilot's latest result; hidden on pages without one (recorded sample, ?live).
 function renderFlags() {
   const view = api.filled ? flagsView(api.filled, template) : null;
+  flagsState.view = view;
   flagsSection.hidden = !view;
   flagsNav.hidden = !view;
   if (!view) return;
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const byLevel = view.levels.map((group) => `${group.flags.length} ${LEVEL_NAMES[group.level].toLowerCase()}`).join(', ');
-  flagsSection.querySelector('.flags-summary').textContent = `${plural(view.count, 'flag')}${byLevel ? ` (${byLevel})` : ''} · ${plural(view.followUpCount, 'follow-up question')}`;
-  const levels = view.levels.map((group) => element('section', 'flag-group',
-    element('h3', 'flag-group-title', `${LEVEL_NAMES[group.level]} (${group.flags.length})`),
-    element('ul', 'flag-list', ...group.flags.map(flagRow))));
-  const questions = view.followUps.length ? element('section', 'flag-group follow-ups',
-    element('h3', 'flag-group-title', `Follow-up questions (${view.followUpCount})`),
-    ...view.followUps.map((group) => element('div', 'follow-up-group',
-      element('h4', 'follow-up-audience', `Ask the ${group.audience}`),
-      element('ul', 'follow-up-list', ...group.questions.map((question) => {
-        const links = itemLinks(question.items);
-        return element('li', 'follow-up', element('p', '', question.question), links.length ? element('p', 'flag-items', ...links) : null);
-      }))))) : null;
-  flagsContent.replaceChildren(...(levels.length || questions
-    ? [...levels, questions].filter(Boolean)
-    : [element('p', 'section-empty', icon('check'), element('span', '', 'The copilot raised no flags and no follow-up questions.'))]));
+  const high = view.counts.high ? ` · ${view.counts.high} high, start there` : '';
+  flagsSection.querySelector('.flags-summary').textContent = `${countOf(view.count, 'flag')} to review${high} · ${countOf(view.followUpCount, 'follow-up question')}`;
+  renderFlagFilter(view.counts);
+  if (!view.count && !view.followUps.length) {
+    flagsContent.className = '';
+    flagsContent.replaceChildren(element('p', 'section-empty', icon('check'), element('span', '', 'The copilot raised no flags and no follow-up questions.')));
+    return;
+  }
+  flagsContent.className = view.followUps.length ? 'has-questions' : '';
+  flagsContent.replaceChildren(element('div', 'flags-main'), view.followUps.length ? followUpPanel(view) : null);
+  renderFlagList();
 }
 
 /* ---------- detail panel: everything about one component ---------- */
@@ -921,6 +1246,12 @@ function evidenceLine(entry) {
     }
   }
   if (field.by === 'installer') parts.push(element('span', 'evidence-tag', icon('user'), 'Entered by the installer'));
+  if (field.voiceNotes?.length) parts.push(button('quote-link', () => openEvidence(entry.label, field),
+    icon('voice'), element('span', 'quote-text', field.voiceNotes[0].quote), element('span', 'quote-meta', 'Installer voice note')));
+  for (const option of field.options ?? []) if (option.voiceNotes?.length) {
+    parts.push(button('more-quotes', () => openEvidence(`${entry.label}: ${formatValue(option.value)}`, option),
+      `Voice evidence for ${formatValue(option.value)}`));
+  }
   const level = confidence(field);
   if (level) parts.push(element('span', `confidence confidence-${level.toLowerCase()}`, `Confidence: ${level}`));
   return parts.length ? element('div', 'field-evidence', ...parts) : null;
@@ -1295,6 +1626,7 @@ function showResult(result) {
   if (result.speakers && Object.keys(result.speakers).length) apiSpeakers = result.speakers;
   api.filled = result.filled;
   api.costSafety = result.costSafety ?? result.run?.costSafety ?? null;
+  api.revision = result.resultRevision ?? result.filled.generatedAt ?? api.revision;
   const next = fieldsFromRun(result.filled, template, { photoSrc: apiPhotoSrc() });
   if (localOnly.size) applyUpdate(next, { type: 'update', fields: [...localOnly.values()] }, itemSlots);
   for (const state of Object.values(next)) for (const one of state.slots ?? [state]) knownExcerpts(one);
@@ -1305,9 +1637,11 @@ function showResult(result) {
   visit.pipeline = 'done';
   visit.draftedAt ??= new Date().toISOString();
   rebuild(changed);
-  savePipeline(visit.id, JSON.parse(JSON.stringify(fields)), 'done', visit.draftedAt);
+  // Reload obtains the memo citations from the API; don't copy private quotes into sessionStorage.
+  savePipeline(visit.id, fieldsForStorage(), 'done', visit.draftedAt);
   renderFlags();
   showVisit();
+  assistant.render();
   return changed;
 }
 
@@ -1329,6 +1663,55 @@ function undoEdit({ snapshot, logged }) {
 
 // Edits go to the API one after another, in the order they were made.
 let apiQueue = Promise.resolve();
+
+function refreshAssistantResult(id, note = null) {
+  return client.waitForResult(id).then((result) => {
+    if (api.id !== id || result.visitId !== id) return;
+    const revision = asRevision(result.resultRevision ?? result.filled?.generatedAt);
+    if (revision < asRevision(api.revision) || (note && revision < asRevision(note.resultRevision))) return;
+    showResult(result);
+  });
+}
+
+// ISO UTC sort, including displays from providers that omit fractional seconds.
+const asRevision = (value) => String(value ?? '').replace(/(\d\d:\d\d:\d\d)Z$/, '$1.000000Z');
+
+function submitAssistantNote(id, { noteId, file, maxUsd }, onStatus) {
+  const pending = apiQueue.then(async () => {
+    if (api.id !== id) return null;
+    const started = await (noteId ? client.retryVoiceNote(id, noteId, maxUsd) : client.addVoiceNote(id, file, maxUsd));
+    const finished = await client.waitForVoiceNote(id, started, onStatus);
+    if (finished.status === 'applied' && api.id === id) await refreshAssistantResult(id, finished);
+    return finished;
+  });
+  apiQueue = pending.catch(() => {});
+  return pending;
+}
+
+const assistant = mountAssistant(document.querySelector('#site-assistant'), {
+  client,
+  state: () => ({ id: api.up ? api.id : null, filled: api.filled, limits: api.noteLimits,
+    entries: model?.answers ?? [], selected: model && visitAreas[activeArea] ? areaComponent(visitAreas[activeArea])?.slug : null }),
+  submit: submitAssistantNote,
+  refresh: (id, note) => apiQueue.then(() => refreshAssistantResult(id, note)),
+  openField: (id) => {
+    const entry = model.answers.find((one) => one.item.id === id);
+    if (entry) openDetail(entry.component, { field: entry.key });
+    else navigate('#flags');
+  },
+  addPhoto: () => (api.id ? openInputs('photos') : uploadOpen.click()),
+  evidence: (flag) => {
+    const entries = flag.evidence ?? [];
+    const photo = entries.find((e) => e.type === 'photo' && e.file);
+    openEvidence('Flag evidence', { voiceNotes: voiceNotesOf(entries),
+      excerpts: [...new Set(entries.filter((e) => e.type === 'transcript').flatMap((e) => e.segments ?? []))],
+      image: photo ? { src: apiPhotoSrc()(photo.file), alt: 'Photo evidence' } : undefined });
+  },
+  canAlert: () => !api.busy && !detailState?.editing && !detailPanel.open && !document.querySelector('dialog[open]'),
+  launcher: document.querySelector('.assistant-fab'),
+});
+detailPanel.addEventListener('close', () => assistant.render());
+dialog.addEventListener('close', () => assistant.render());
 
 function sendEdit(edit) {
   const { entry, targets, patch, patches, file } = edit;
@@ -1381,6 +1764,7 @@ function rebuild(changed = new Set()) {
   renderOverview();
   renderVisitStatus();
   updateAreas();
+  renderChecklistGlance();
   if (detailState && detailPanel.open) renderDetail({ keepScroll: true });
   if (!changed.size) return;
   for (const component of model.components) {
@@ -1615,6 +1999,7 @@ function arrive(update, { by = 'pipeline' } = {}) {
     options.forEach((option) => option.setAttribute('aria-pressed', 'false'));
     areaDetail.replaceChildren();
     areaDetail.dataset.mode = '';
+    renderChecklistGlance({ force: true });
   }
   const issues = model.actionable.length;
   const result = update.type === 'complete'
@@ -1634,7 +2019,7 @@ function renderReplay() {
     replayMessage.textContent = 'Play a hand-recorded run to see how the page fills step by step. These answers are not copilot output.';
   } else if (state === 'idle') {
     replaySource.textContent = 'Copilot · not run yet';
-    replayMessage.textContent = 'Run the copilot on this visit’s photos and conversation (test case from Reonic’s data, cached model answers only, $0).';
+    replayMessage.textContent = `Run the copilot on this visit’s photos and conversation (test case from Reonic’s data${cacheNote(', cached model answers only, $0')}).`;
   } else if (state === 'upload') {
     replaySource.textContent = 'Simulated extraction · not copilot output';
   } else if (!['live', 'api'].includes(state)) {
@@ -1755,6 +2140,7 @@ const seconds = (since) => `${Math.max(1, Math.round((Date.now() - since) / 1000
 async function runCopilot() {
   if (api.busy || !visit.testcase) return;
   api.busy = true;
+  renderAddInputs();
   stopTimer();
   closeDetail();
   replay.hidden = false;
@@ -1771,8 +2157,15 @@ async function runCopilot() {
     api.filled = null;
     localOnly.clear();
     saveApi(visit.id, { apiId: api.id });
-    replayMessage.textContent = 'Reading the photos and the conversation, with cached model answers only ($0). The page fills when the run is done.';
+    replayMessage.textContent = `Reading the photos and the conversation${cacheNote(', with cached model answers only ($0)')}. The page fills when the run is done.`;
     const result = await client.waitForResult(api.id, { onStatus: (state) => status(`${state} · ${seconds(started)}`) });
+    if (result?.status === 'failed') {
+      // The new files were not analysed: the API still answers with the previous result.
+      const summary = await client.summary(api.id).catch(() => null);
+      status('run failed');
+      say(`${addedLine} The new run failed${summary?.error ? ` (${summary.error})` : ''}. The page still shows the previous result.`);
+      return;
+    }
     status(`loading the result · ${seconds(started)}`);
     await useApiSources(api.id);
     const { updates, warnings } = updatesFromRun(result.filled, template, { photoSrc: apiPhotoSrc(), stage: 'Copilot run' });
@@ -1790,6 +2183,7 @@ async function runCopilot() {
   } finally {
     api.busy = false;
     renderReplay();
+    if (api.id) refreshInputs();
   }
 }
 
@@ -1826,7 +2220,7 @@ async function loadApiVisit({ retry = visit.source === 'upload' } = {}) {
     const result = await client.waitForResult(api.id, {
       onStatus: (state) => {
         replaySource.textContent = `Copilot · ${state}`;
-        replayMessage.textContent = 'Waiting for the copilot to read the photos and the conversation (cached model answers only, $0; after an API restart it rebuilds the visit the same way).';
+        replayMessage.textContent = `Waiting for the copilot to read the photos and the conversation${cacheNote(' (cached model answers only, $0; after an API restart it rebuilds the visit the same way)')}.`;
       },
     });
     showResult(result);
@@ -1837,10 +2231,15 @@ async function loadApiVisit({ retry = visit.source === 'upload' } = {}) {
   } catch (error) {
     if (retry && error.status === 409 && ['created', 'failed'].includes(error.body?.detail?.status)) {
       try {
-        replayMessage.textContent = 'The copilot run did not finish: starting it again (cached model answers only, $0).';
+        replayMessage.textContent = `The copilot run did not finish: starting it again${cacheNote(' (cached model answers only, $0)')}.`;
         await client.run(api.id);
         return loadApiVisit({ retry: false });
       } catch (runError) {
+        // A visit created without files: nothing to run yet, so the page asks for files instead.
+        if (nothingToAnalyse(runError)) {
+          showEmptyState(true);
+          return undefined;
+        }
         error = runError;
       }
     }
@@ -2181,6 +2580,640 @@ uploadForm.addEventListener('submit', async (event) => {
   }
 });
 
+/* ---------- add to this visit (copilot visits): camera, photos, voice note, transcript ---------- */
+
+// A copilot visit takes new files at any time: POST /api/visits/{id}/inputs stores them and starts
+// a new cache-only run, which the replay bar follows like "Run the copilot". Photos go as the
+// original (or captured full-size) files; the thumbnails are downscaled copies only.
+const addGroup = document.querySelector('.add-inputs');
+const addButtons = [...document.querySelectorAll('[data-add]')];
+const inputsSummary = document.querySelector('.inputs-summary');
+const inputsEmpty = document.querySelector('.inputs-empty');
+const inputsDialog = document.querySelector('#inputs-dialog');
+const inputsFormNode = inputsDialog.querySelector('form');
+const inputsStaged = inputsDialog.querySelector('.inputs-staged');
+const inputsError = inputsDialog.querySelector('.form-error');
+const inputsSend = inputsDialog.querySelector('.inputs-send');
+const cameraView = inputsDialog.querySelector('.camera-view');
+const cameraVideo = inputsDialog.querySelector('.camera-video');
+const cameraText = inputsDialog.querySelector('.camera-message-text');
+const cameraFallbackOpen = inputsDialog.querySelector('.camera-fallback-open');
+const cameraShutter = inputsDialog.querySelector('.camera-shutter');
+const cameraSwitch = inputsDialog.querySelector('.camera-switch');
+const recorderBox = inputsDialog.querySelector('.recorder');
+const recordButton = inputsDialog.querySelector('.record-button');
+const recordTime = inputsDialog.querySelector('.record-time');
+const recordStatus = inputsDialog.querySelector('.record-status');
+const recordPlayback = inputsDialog.querySelector('.record-playback');
+const recordAgain = inputsDialog.querySelector('.record-again');
+const ADD_MODES = {
+  camera: { title: 'Take photo', icon: 'camera' },
+  photos: { title: 'Upload photos', icon: 'image' },
+  voice: { title: 'Voice note', icon: 'voice' },
+  transcript: { title: 'Add the transcript', icon: 'transcript' },
+};
+// What the open dialog will send, and the camera / microphone it holds.
+const staged = { photos: [], voice: null, transcript: null };
+const media = { stream: null, devices: [], deviceIndex: 0, token: 0, recorder: null, mic: null, timer: 0, started: 0, playbackUrl: '' };
+let inputsSending = false;
+let summaryStatus = null;
+// The staged shot the next camera photo replaces ("Retake").
+let retakeTarget = null;
+const cameraToastNode = inputsDialog.querySelector('.camera-toast');
+const cameraRetakeNode = inputsDialog.querySelector('.camera-retake');
+let cameraToastTimer = 0;
+
+const inputsMode = () => inputsDialog.dataset.mode;
+
+// The visit's photos, transcript and voice notes, from its summary (also after every run).
+async function refreshInputs() {
+  try {
+    const summary = await client.summary(api.id);
+    api.inputs = inputsOf(summary);
+    summaryStatus = summary.status;
+    // Files added later can clear an upload note such as "no photos": show the API's current notes.
+    if (Array.isArray(summary.warnings) && summary.warnings.join('\n') !== (visit.warnings ?? []).join('\n')) {
+      visit.warnings = summary.warnings;
+      saveWarnings(visit.id, summary.warnings);
+      showVisit();
+    }
+  } catch (error) {
+    console.warn('VisitLens could not read what this visit has:', error.message);
+  }
+  renderAddInputs();
+}
+
+function summaryPart(iconName, text) {
+  return element('span', 'inputs-summary-part', icon(iconName), element('span', '', text));
+}
+
+function renderAddInputs() {
+  const copilot = Boolean(api.id && api.up && !liveMode);
+  uploadOpen.hidden = Boolean(api.id);
+  addGroup.hidden = !copilot || !inputsEmpty.hidden;
+  const busy = api.busy || inputsSending;
+  for (const control of addButtons) {
+    control.disabled = busy || !copilot;
+    if (control.dataset.add === 'transcript') control.hidden = Boolean(api.inputs?.transcript);
+  }
+  addGroup.setAttribute('aria-busy', String(busy));
+  const inputs = api.inputs;
+  const parts = [];
+  if (inputs?.photos?.length) parts.push(summaryPart('camera', `${inputs.photos.length} ${inputs.photos.length === 1 ? 'photo' : 'photos'}`));
+  if (inputs?.transcript) parts.push(summaryPart('transcript', 'transcript'));
+  if (inputs?.voiceNotes?.length) parts.push(summaryPart('voice', `${inputs.voiceNotes.length} ${inputs.voiceNotes.length === 1 ? 'voice note' : 'voice notes'}`));
+  inputsSummary.replaceChildren(...parts.flatMap((part, index) => (index ? [element('span', 'inputs-summary-dot', '·'), part] : [part])));
+  if (busy) inputsSummary.append(element('span', 'inputs-summary-busy', parts.length ? ' · copilot running…' : 'Copilot running…'));
+  inputsSummary.hidden = !inputsSummary.childNodes.length;
+}
+
+// A visit created without files: a friendly start instead of an empty result.
+function showEmptyState(on) {
+  inputsEmpty.hidden = !on;
+  if (on) replay.hidden = true;
+  renderAddInputs();
+}
+
+function showInputsError(problems = [], warnings = []) {
+  const list = [].concat(problems).filter(Boolean);
+  inputsError.replaceChildren(
+    ...(list.length > 1 ? [element('ul', '', ...list.map((problem) => element('li', '', problem)))] : list.map((problem) => element('p', '', problem))),
+    ...(warnings.length ? [element('p', 'form-warnings', `Also noted: ${warnings.join(' ')}`)] : []));
+  inputsError.hidden = !list.length && !warnings.length;
+}
+
+function openInputs(mode) {
+  if (api.busy || inputsSending || !ADD_MODES[mode]) return;
+  inputsDialog.dataset.mode = mode;
+  inputsDialog.querySelector('.inputs-title-icon').replaceChildren(icon(ADD_MODES[mode].icon));
+  inputsDialog.querySelector('.inputs-title-text').textContent = ADD_MODES[mode].title;
+  for (const panel of inputsDialog.querySelectorAll('[data-panel]')) panel.hidden = panel.dataset.panel !== mode;
+  staged.photos = [];
+  staged.voice = null;
+  staged.transcript = null;
+  setRetake(null);
+  showCameraToast('');
+  resetRecorder();
+  showInputsError();
+  renderStaged();
+  inputsDialog.querySelector('.inputs-hint-text').textContent = cacheOnly()
+    ? 'The copilot reads the visit again with the new files. This server uses cached model answers only ($0): files it has not seen before are saved and listed as not analysed.'
+    : 'The copilot reads the visit again with the new files, and the page fills when it is done.';
+  inputsDialog.showModal();
+  if (mode === 'camera') startCamera();
+}
+
+function closeInputs() {
+  if (inputsDialog.open) inputsDialog.close();
+}
+
+// After a run the House page's Site Assistant (D8) takes voice notes: it analyses only the new note instead of re-running
+// the whole visit. Before a first result (an empty visit) a voice note goes to POST /inputs like the other files.
+function openVoiceNote() {
+  const section = document.querySelector('#site-assistant');
+  const record = section?.querySelector('[data-assistant="record"]');
+  if (!api.filled || !section || section.hidden || !record || record.hidden || record.disabled) return false;
+  return assistant.open({ focus: 'record' });
+}
+
+for (const control of addButtons) control.addEventListener('click', () => {
+  if (control.dataset.add === 'voice' && openVoiceNote()) return;
+  openInputs(control.dataset.add);
+});
+for (const close of inputsDialog.querySelectorAll('[data-close]')) close.addEventListener('click', closeInputs);
+inputsDialog.addEventListener('click', (event) => {
+  if (event.target === inputsDialog && !inputsSending) closeInputs();
+});
+inputsDialog.addEventListener('cancel', (event) => {
+  if (inputsSending) event.preventDefault();
+});
+// The camera and the microphone are released whenever the dialog closes, however it closes.
+inputsDialog.addEventListener('close', () => {
+  stopCamera();
+  stopRecording({ keep: false });
+  if (media.playbackUrl) URL.revokeObjectURL(media.playbackUrl);
+  media.playbackUrl = '';
+  recordPlayback.removeAttribute('src');
+});
+
+/* staged files */
+
+const sizeText = (bytes) => (bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
+
+async function stageTranscript(file) {
+  if (!file) return;
+  const problem = await checkJsonFile(file, 'transcript');
+  if (problem) {
+    showInputsError([problem]);
+    return;
+  }
+  staged.transcript = file;
+  showInputsError();
+  renderStaged();
+}
+
+function stageVoice(file, { recorded = false, seconds = null } = {}) {
+  if (!isAudioFile(file)) {
+    showInputsError([`${file.name} is not an audio file. Voice notes can be WebM, Ogg, M4A, MP3, WAV or FLAC.`]);
+    return;
+  }
+  staged.voice = file;
+  if (media.playbackUrl) URL.revokeObjectURL(media.playbackUrl);
+  media.playbackUrl = URL.createObjectURL(file);
+  recordPlayback.src = media.playbackUrl;
+  recordPlayback.hidden = false;
+  recordAgain.hidden = false;
+  setRecorder('recorded', recorded ? `Recorded ${seconds !== null ? timerText(seconds) : ''}. Play it back, or record again.`.replace(/\s+\./, '.') : `${file.name} chosen. Play it back, or record instead.`);
+  showInputsError();
+  renderStaged();
+}
+
+// Photos staged in the dialog: { file (the original), src (thumbnail), include, kept, code, full,
+// checking, state }. Each one is checked right away (code check, then the model's view, in parallel
+// across photos); a failed or missing check leaves no badge and never blocks sending.
+async function stagePhotos(files, { replace = null } = {}) {
+  const skipped = [];
+  const added = [];
+  for (const file of files) {
+    if (!file.type.startsWith('image/')) {
+      skipped.push(file.name);
+      continue;
+    }
+    if (staged.photos.some((entry) => entry.file.name === file.name && entry.file.size === file.size)) continue;
+    try {
+      const entry = { file, ...await downscale(file, 320), include: true, kept: false, code: null, full: null, checking: 0, state: null };
+      const at = replace ? staged.photos.indexOf(replace) : -1;
+      if (at >= 0) staged.photos.splice(at, 1, entry);
+      else staged.photos.push(entry);
+      added.push(entry);
+    } catch {
+      skipped.push(file.name);
+    }
+  }
+  showInputsError(skipped.length ? [`Not added: ${skipped.join(', ')}. Only photos (JPEG, PNG, WebP) go here.`] : []);
+  renderStaged();
+  for (const entry of added) checkStagedPhoto(entry);
+  return added;
+}
+
+function checkStagedPhoto(entry) {
+  if (!api.id) return;
+  entry.checking += 2;
+  renderStaged(); // the "Checking…" badge shows from the start
+  for (const mode of ['code', 'full']) {
+    client.checkPhotos(api.id, [entry.file], mode).then((answer) => {
+      const check = answer?.photos?.find((photo) => photo.name === entry.file.name) ?? answer?.photos?.[0] ?? null;
+      entry[mode] = check;
+      const before = entry.state;
+      entry.state = photoCheckState(entry.code, entry.full);
+      // Unticked once when it first turns out not usable; the installer's own choice stays after that.
+      if (entry.state?.tone === 'bad' && before?.tone !== 'bad' && !entry.kept) entry.include = includeByDefault(entry.state);
+      if (mode === 'code' && entry.fromCamera && staged.photos.includes(entry)) showCameraToast(cameraToast(check));
+    }, (error) => {
+      if (!checkUnavailable(error)) console.warn(`VisitLens could not check ${entry.file.name}:`, error.message);
+    }).finally(() => {
+      entry.checking -= 1;
+      if (staged.photos.includes(entry)) renderStaged();
+    });
+  }
+}
+
+function removeButton(label, onClick) {
+  const remove = button('thumb-remove', onClick, '×');
+  remove.setAttribute('aria-label', label);
+  return remove;
+}
+
+const toneIcon = { good: 'check', warn: 'alert', bad: 'alert' };
+
+function photoRow(entry, index) {
+  const name = entry.file.name;
+  const tick = element('input');
+  tick.type = 'checkbox';
+  tick.checked = entry.include;
+  tick.setAttribute('aria-label', `Add ${name}`);
+  tick.addEventListener('change', () => {
+    entry.include = tick.checked;
+    if (tick.checked && entry.state?.tone !== 'good') entry.kept = true;
+    renderStaged();
+  });
+  const img = element('img');
+  img.src = entry.src;
+  img.alt = entry.state?.shows ?? name;
+  const thumb = element('label', 'check-thumb', img, tick);
+  const state = entry.state;
+  const badge = entry.checking && !entry.full
+    ? element('span', 'check-badge check-badge-busy', element('span', 'check-spinner', ''), state ? `${state.label} · checking more…` : 'Checking…')
+    : state ? element('span', `check-badge check-badge-${state.tone}`, icon(toneIcon[state.tone]), state.label) : null;
+  const head = element('div', 'check-head', element('span', 'check-name', state?.shows ?? name), badge);
+  const sub = element('p', 'check-file', state?.shows ? name : sizeText(entry.file.size));
+  const problem = state && state.tone !== 'good' && !entry.kept;
+  const details = problem ? element('div', 'check-details',
+    state.problems.length ? element('p', 'check-problems', state.problems.join(' ')) : null,
+    state.tips.length ? element('p', 'check-tips', icon('help'), element('span', '', state.tips.join(' '))) : null,
+    element('div', 'check-actions',
+      inputsMode() === 'camera' ? actionButton('Retake', () => retakePhoto(entry), { iconName: 'camera', kind: 'primary', label: `Retake ${name}` }) : null,
+      actionButton('Remove', () => removeStaged(entry), { label: `Remove ${name}` }),
+      actionButton('Keep anyway', () => {
+        entry.kept = true;
+        entry.include = true;
+        renderStaged();
+      }, { label: `Keep ${name} anyway` }))) : null;
+  const row = element('li', `check-row${state ? ` is-${state.tone}` : ''}${entry.include ? '' : ' is-off'}${retakeTarget === entry ? ' is-retake' : ''}`,
+    thumb, element('div', 'check-text', head, sub, details), removeButton(`Remove ${name}`, () => removeStaged(entry)));
+  row.dataset.index = index;
+  return row;
+}
+
+function removeStaged(entry) {
+  const at = staged.photos.indexOf(entry);
+  if (at >= 0) staged.photos.splice(at, 1);
+  if (retakeTarget === entry) setRetake(null);
+  renderStaged();
+}
+
+function renderStaged() {
+  const items = [
+    ...staged.photos.map(photoRow),
+    staged.transcript ? element('li', 'upload-chip', icon('transcript'), element('span', '', staged.transcript.name),
+      element('small', '', sizeText(staged.transcript.size)), removeButton(`Remove ${staged.transcript.name}`, () => {
+        staged.transcript = null;
+        renderStaged();
+      })) : null,
+    staged.voice ? element('li', 'upload-chip', icon('voice'), element('span', '', staged.voice.name),
+      element('small', '', sizeText(staged.voice.size)), removeButton(`Remove ${staged.voice.name}`, () => {
+        staged.voice = null;
+        resetRecorder();
+        renderStaged();
+      })) : null,
+  ].filter(Boolean);
+  inputsStaged.classList.toggle('has-photos', staged.photos.length > 0);
+  inputsStaged.replaceChildren(...items);
+  const photos = staged.photos.filter((entry) => entry.include);
+  const label = staged.transcript ? 'Add the transcript'
+    : staged.voice ? 'Add voice note'
+      : staged.photos.length ? sendPhotosLabel(staged.photos)
+        : { camera: 'Take a photo first', photos: 'Add photos', voice: 'Add voice note', transcript: 'Add the transcript' }[inputsMode()] ?? 'Add';
+  inputsSend.textContent = inputsSending ? 'Sending…' : label;
+  inputsSend.disabled = inputsSending || !hasFiles({ photos, transcript: staged.transcript, voiceNotes: staged.voice ? [staged.voice] : [] });
+}
+
+/* camera */
+
+function setCamera(state, text = '') {
+  cameraView.dataset.state = state;
+  cameraText.textContent = text;
+  cameraFallbackOpen.hidden = state !== 'unavailable';
+  cameraShutter.disabled = state !== 'live';
+}
+
+function stopCamera() {
+  media.token += 1;
+  for (const track of media.stream?.getTracks() ?? []) track.stop();
+  media.stream = null;
+  cameraVideo.srcObject = null;
+}
+
+async function startCamera(deviceId = null) {
+  stopCamera();
+  const token = media.token;
+  setCamera('starting', 'Starting the camera…');
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    setCamera('unavailable', 'The live camera needs a secure page (https or localhost). Use the camera app instead, or upload photos.');
+    return;
+  }
+  try {
+    // As large as the camera gives: the photo goes to the copilot at full resolution.
+    const video = deviceId
+      ? { deviceId: { exact: deviceId }, width: { ideal: 4096 }, height: { ideal: 3072 } }
+      : { facingMode: 'environment', width: { ideal: 4096 }, height: { ideal: 3072 } };
+    const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    if (token !== media.token || !inputsDialog.open || inputsMode() !== 'camera') {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    media.stream = stream;
+    cameraVideo.srcObject = stream;
+    await cameraVideo.play().catch(() => {});
+    // The first frames can be a placeholder of a few pixels: wait for the camera's real size.
+    for (let tries = 0; tries < 80 && cameraVideo.videoWidth < 64 && token === media.token; tries += 1) await wait(50);
+    if (token !== media.token) return;
+    setCamera('live');
+    const devices = (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === 'videoinput');
+    const current = stream.getVideoTracks()[0]?.getSettings?.().deviceId;
+    media.devices = devices;
+    media.deviceIndex = Math.max(0, devices.findIndex((device) => device.deviceId === current));
+    cameraSwitch.hidden = devices.length < 2;
+  } catch (error) {
+    if (token !== media.token) return;
+    const reason = {
+      NotAllowedError: 'Camera access was not allowed. Allow it in the browser’s site settings, or use the camera app instead.',
+      SecurityError: 'Camera access was not allowed. Allow it in the browser’s site settings, or use the camera app instead.',
+      NotFoundError: 'No camera was found on this device. Use the camera app or upload photos instead.',
+      NotReadableError: 'The camera is in use by another app. Close it and try again, or use the camera app instead.',
+    }[error.name] ?? `The camera could not start (${error.message}). Use the camera app or upload photos instead.`;
+    setCamera('unavailable', reason);
+  }
+}
+
+async function takePhoto() {
+  const width = cameraVideo.videoWidth;
+  const height = cameraVideo.videoHeight;
+  if (width < 64 || height < 64 || cameraShutter.disabled) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d').drawImage(cameraVideo, 0, 0, width, height);
+  cameraView.classList.remove('is-flash');
+  void cameraView.offsetWidth;
+  cameraView.classList.add('is-flash');
+  const blob = await new Promise((resolve) => { canvas.toBlob(resolve, 'image/jpeg', 0.92); });
+  if (!blob) {
+    showInputsError(['The photo could not be taken. Try again, or use the camera app.']);
+    return;
+  }
+  const name = captureName('photo', 'jpg', new Date(), staged.photos.map((entry) => entry.file.name));
+  const replace = retakeTarget;
+  setRetake(null);
+  const [entry] = await stagePhotos([new File([blob], name, { type: 'image/jpeg', lastModified: Date.now() })], { replace });
+  if (entry) entry.fromCamera = true;
+  announce(replace ? 'Photo retaken.' : `Photo ${staged.photos.length} taken.`);
+}
+
+// A quick word on the live view as soon as the code check flags a shot (blurry, too dark, glare).
+function showCameraToast(text) {
+  clearTimeout(cameraToastTimer);
+  cameraToastNode.textContent = text;
+  cameraToastNode.hidden = !text || inputsMode() !== 'camera';
+  if (text) cameraToastTimer = setTimeout(() => { cameraToastNode.hidden = true; }, 3500);
+}
+
+function setRetake(entry) {
+  retakeTarget = entry;
+  cameraRetakeNode.hidden = !entry;
+  cameraRetakeNode.textContent = entry ? `Retaking ${entry.state?.shows ?? entry.file.name}: the next shot replaces it.` : '';
+}
+
+function retakePhoto(entry) {
+  setRetake(entry);
+  renderStaged();
+  if (cameraView.dataset.state !== 'live') startCamera();
+  cameraView.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  cameraShutter.focus({ preventScroll: true });
+}
+
+cameraShutter.addEventListener('click', takePhoto);
+cameraSwitch.addEventListener('click', () => {
+  if (media.devices.length < 2) return;
+  media.deviceIndex = (media.deviceIndex + 1) % media.devices.length;
+  startCamera(media.devices[media.deviceIndex].deviceId);
+});
+
+/* voice note */
+
+function setRecorder(state, text) {
+  recorderBox.dataset.state = state;
+  recordStatus.textContent = text;
+  recordButton.setAttribute('aria-label', state === 'recording' ? 'Stop recording' : 'Start recording');
+  recordButton.hidden = state === 'recorded';
+}
+
+function stopRecording({ keep = true } = {}) {
+  clearInterval(media.timer);
+  media.timer = 0;
+  const recorder = media.recorder;
+  if (recorder) {
+    recorder.keep = keep;
+    if (recorder.state !== 'inactive') recorder.stop();
+  }
+  if (!keep || !recorder) {
+    for (const track of media.mic?.getTracks() ?? []) track.stop();
+    media.mic = null;
+    media.recorder = null;
+  }
+}
+
+function resetRecorder() {
+  stopRecording({ keep: false });
+  staged.voice = null;
+  recordPlayback.hidden = true;
+  recordPlayback.removeAttribute('src');
+  recordAgain.hidden = true;
+  recordTime.textContent = '0:00';
+  setRecorder('idle', 'Tap to record a voice note');
+}
+
+async function startRecording() {
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    setRecorder('unavailable', 'This browser cannot record here (it needs a secure page). Choose an audio file instead.');
+    return;
+  }
+  setRecorder('starting', 'Starting the microphone…');
+  let mic;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (error) {
+    const denied = ['NotAllowedError', 'SecurityError'].includes(error.name);
+    setRecorder('unavailable', denied ? 'Microphone access was not allowed. Allow it in the browser’s site settings, or choose an audio file.'
+      : error.name === 'NotFoundError' ? 'No microphone was found. Choose an audio file instead.' : `The microphone could not start (${error.message}). Choose an audio file instead.`);
+    return;
+  }
+  if (!inputsDialog.open || inputsMode() !== 'voice') {
+    for (const track of mic.getTracks()) track.stop();
+    return;
+  }
+  const mime = pickAudioMime((type) => MediaRecorder.isTypeSupported(type));
+  const recorder = new MediaRecorder(mic, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  media.mic = mic;
+  media.recorder = recorder;
+  recorder.keep = true;
+  recorder.addEventListener('dataavailable', (event) => {
+    if (event.data.size) chunks.push(event.data);
+  });
+  recorder.addEventListener('stop', () => {
+    for (const track of mic.getTracks()) track.stop();
+    if (media.recorder === recorder) {
+      media.recorder = null;
+      media.mic = null;
+    }
+    const seconds = (Date.now() - media.started) / 1000;
+    if (!recorder.keep || !inputsDialog.open || !chunks.length) return;
+    const type = recorder.mimeType || mime || 'audio/webm';
+    const file = new File(chunks, captureName('voice-note', audioExtension(type)), { type: type.split(';')[0], lastModified: Date.now() });
+    stageVoice(file, { recorded: true, seconds });
+  });
+  recorder.start(250);
+  media.started = Date.now();
+  recordTime.textContent = '0:00';
+  media.timer = setInterval(() => { recordTime.textContent = timerText((Date.now() - media.started) / 1000); }, 250);
+  setRecorder('recording', 'Recording… tap to stop');
+}
+
+recordButton.addEventListener('click', () => {
+  if (media.recorder?.state === 'recording') stopRecording();
+  else if (recorderBox.dataset.state !== 'starting') startRecording();
+});
+recordAgain.addEventListener('click', () => {
+  resetRecorder();
+  renderStaged();
+  startRecording();
+});
+
+/* file pickers and drag & drop */
+
+function pickedFiles(input) {
+  const files = [...input.files];
+  input.value = '';
+  return files;
+}
+
+inputsDialog.querySelector('#camera-fallback').addEventListener('change', (event) => stagePhotos(pickedFiles(event.target)));
+inputsDialog.querySelector('#inputs-photo-input').addEventListener('change', (event) => stagePhotos(pickedFiles(event.target)));
+inputsDialog.querySelector('#inputs-audio-input').addEventListener('change', (event) => {
+  const [file] = pickedFiles(event.target);
+  if (!file) return;
+  stopRecording({ keep: false });
+  stageVoice(file);
+});
+inputsDialog.querySelector('#inputs-transcript-input').addEventListener('change', (event) => stageTranscript(pickedFiles(event.target)[0]));
+
+// Files dropped anywhere on the dialog go where the open mode takes them.
+for (const type of ['dragenter', 'dragover']) {
+  inputsDialog.addEventListener(type, (event) => {
+    event.preventDefault();
+    inputsDialog.classList.add('is-over');
+  });
+}
+inputsDialog.addEventListener('dragleave', (event) => {
+  if (!inputsDialog.contains(event.relatedTarget)) inputsDialog.classList.remove('is-over');
+});
+inputsDialog.addEventListener('drop', (event) => {
+  event.preventDefault();
+  inputsDialog.classList.remove('is-over');
+  const files = [...event.dataTransfer.files];
+  const mode = inputsMode();
+  if (mode === 'transcript') stageTranscript(files.find((file) => /\.json$/i.test(file.name) || file.type === 'application/json') ?? files[0]);
+  else if (mode === 'voice') {
+    const audio = files.find(isAudioFile);
+    if (audio) {
+      stopRecording({ keep: false });
+      stageVoice(audio);
+    } else if (files[0]) stageVoice(files[0]);
+  } else stagePhotos(files);
+});
+
+/* send */
+
+inputsFormNode.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (inputsSending || media.recorder?.state === 'recording') return;
+  const files = { photos: staged.photos.filter((entry) => entry.include).map((entry) => entry.file), transcript: staged.transcript, voiceNotes: staged.voice ? [staged.voice] : [] };
+  if (!hasFiles(files)) return;
+  inputsSending = true;
+  renderStaged();
+  renderAddInputs();
+  showInputsError();
+  let response;
+  try {
+    await apiQueue;
+    response = await client.addInputs(api.id, files);
+  } catch (error) {
+    const { problems, warnings } = error instanceof ApiError ? problemList(error.status, error.body) : { problems: [error.message], warnings: [] };
+    showInputsError(problems, warnings);
+    return;
+  } finally {
+    inputsSending = false;
+    renderStaged();
+    renderAddInputs();
+  }
+  closeInputs();
+  const added = response.added ?? { photos: files.photos.map((file) => file.name), transcript: files.transcript?.name ?? null, voiceNotes: files.voiceNotes.map((file) => file.name) };
+  api.inputs = mergeInputs(api.inputs, added);
+  showEmptyState(false);
+  await followInputsRun(added, response.warnings ?? []);
+});
+
+// After a 202 from /inputs: the visit runs again; the page fills from the new result as after a run,
+// keeping the installer's "Changes".
+async function followInputsRun(added, warnings) {
+  api.busy = true;
+  renderAddInputs();
+  stopTimer();
+  closeDetail();
+  replay.hidden = false;
+  replay.dataset.state = 'api';
+  renderReplay();
+  const started = Date.now();
+  const status = (text) => { replaySource.textContent = `Copilot · ${text}`; };
+  const addedLine = `Added ${addedText(added)}.`;
+  const warningLine = warnings.length ? ` Note: ${warnings.map((warning) => String(typeof warning === 'string' ? warning : warning?.message ?? warning?.reason ?? '').replace(/\.?$/, '.')).join(' ')}` : '';
+  status('running');
+  replayMessage.textContent = `${addedLine}${warningLine} Copilot is reading the new files${cacheNote(' (cached model answers only, $0)')}…`;
+  replay.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  try {
+    const first = !api.filled;
+    const result = await client.waitForResult(api.id, { onStatus: (state) => status(`${state} · ${seconds(started)}`) });
+    status(`loading the result · ${seconds(started)}`);
+    // A new transcript (or the visit's first result) brings the lines the quotes point at.
+    await useApiSources(api.id);
+    showResult(result);
+    if (first) restoreChanges(result.filled);
+    if (detailState && detailPanel.open) renderDetail({ keepScroll: true });
+    status(`done in ${seconds(started)}`);
+    const cost = api.costSafety?.message ? `${api.costSafety.complete ? '' : 'Note: '}${api.costSafety.message}` : '';
+    const issues = model.actionable.length;
+    say(`${addedLine}${warningLine} ${cost ? `${cost} ` : ''}${issues} ${issues === 1 ? 'issue' : 'issues'} to resolve.`.replace(/\s+/g, ' ').trim());
+  } catch (error) {
+    status('not finished');
+    say(`${addedLine} ${error.message}`);
+  } finally {
+    api.busy = false;
+    renderReplay();
+    await refreshInputs();
+  }
+}
+
 /* ---------- start ---------- */
 
 async function loadJSON(path) {
@@ -2255,9 +3288,22 @@ new IntersectionObserver(([entry]) => {
   .observe(document.querySelector('#property-name'));
 
 // Is the copilot API there? Without it the page works as before (recorded sample, ?live).
+// A copilot visit on load: what it has, then its result, or the empty state when it has nothing yet.
+async function startApiVisit() {
+  await refreshInputs();
+  if (summaryStatus === 'created' && api.inputs && !hasInputs(api.inputs)) {
+    showEmptyState(true);
+    return;
+  }
+  loadApiVisit();
+}
+
 async function apiAnswers() {
   try {
-    return Boolean((await client.health())?.ok);
+    const health = await client.health();
+    api.spendAllowed = health?.spendAllowedUsd;
+    api.noteLimits = health?.voiceNotes;
+    return Boolean(health?.ok);
   } catch {
     return false;
   }
@@ -2289,6 +3335,7 @@ try {
   pdfButton.disabled = false;
   uploadOpen.disabled = false;
   void siteInputs.connect();
+  renderAddInputs();
   house.setSelected(activeArea);
   renderPanel(activeArea);
   updateNavigation();
@@ -2297,7 +3344,7 @@ try {
   // The recorded pipeline run exists for Becker only; "Run the copilot" for the visits with a test case.
   replay.hidden = !liveMode && !visit.simulation && !api.id && !(api.up && visit.testcase);
   if (liveMode) connectLive();
-  else if (api.id && api.up) loadApiVisit();
+  else if (api.id && api.up) startApiVisit();
   else if (api.id) {
     // The bar stays, so a refused edit can say why.
     replay.dataset.state = 'api';
