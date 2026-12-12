@@ -139,6 +139,69 @@ def unit_then_number(text: str) -> bool:
     return bool(_UNIT_THEN_NUMBER.search(t))
 
 
+# "a metre twenty", "one metre twenty", "1 m 20", "Metre. Ninety.", "a kilowatt twenty": a length or power unit followed
+# by a number under 100 is ONE value (1.20 m), whichever spelling and whatever `unit` the extractor declares. Only on
+# topics measured in m, cm, kW or kWp: "Meter 48213" (the electricity meter) and "In metres? 2019 we built it" keep
+# their number on reading and year topics, and a number of 100 or more after the unit is never its decimal part.
+COMPOUND_TOPIC_UNITS = {"m", "cm", "kw", "kwp"}
+_WORDS_UNDER_100 = (r"(?:(?:" + "|".join(sorted(TENS, key=len, reverse=True)) + r")(?:[\s-]+(?:"
+                    + "|".join(sorted(set(UNITS) - {"oh", "zero"}, key=len, reverse=True)) + r"))?|"
+                    + "|".join(sorted(set(TEENS) | set(UNITS) - {"oh"}, key=len, reverse=True)) + r")\b")
+# the whole number after the unit must stay under 100: "two fifty" (250) after "Meters," is not a decimal part
+_SMALL_RUN = (r"(?:\d{1,2}(?![.,]?\d)|" + _WORDS_UNDER_100 + r")(?![\s-]+(?:"
+              + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r")\b)")
+_COMPOUND_UNIT_WORD = r"(?:met(?:re|er)s?|kilowatt[ -]?peak|kwp|kilowatts?|kw)"
+_NUMBER_END = r"(?:\d|\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True)) + r"))"
+# a unit not tied to a number before it ("a metre twenty", "Metre. Ninety.", "a meter and twenty")
+# spelled-out words only: an abbreviation in front of a number is a label ("Boiler kW 24, 2005", "in kW, 11")
+_COMPOUND_UNIT = re.compile(r"\b(?:met(?:re|er)s?|kilowatt[ -]?peak|kilowatts?)\b[\s,.;:!?-]+(?:(?:and|plus)\s+)?"
+                            + _SMALL_RUN)
+# a unit tied to its number, then only a space and a small number ("one metre twenty", "1 m 20", "1 metre 20");
+# a comma or full stop ends the value ("thirty-five kilowatt, 1997", "Seven metres, 2 meters from the fence")
+_TIED_COMPOUND_UNIT = re.compile(_NUMBER_END + r"\s?-?\s?(?:" + _COMPOUND_UNIT_WORD + r"|(?<=\d)m|(?<=\d\s)m)\b\s+"
+                                 + _SMALL_RUN)
+
+
+def _without_tied_units(t: str) -> str:
+    """Units right after their number masked with '|' of the same length (positions stay valid): such a unit closes
+    its number and must not start a compound with the next one."""
+    for pattern, _ in _UNIT_WORDS:
+        t = pattern.sub(lambda m: "|" * len(m.group(0)), t)
+    return t
+
+
+def _compound_spans(text: str, topic_unit: str | None) -> list[tuple[int, int]]:
+    if (topic_unit or "").lower() not in COMPOUND_TOPIC_UNITS:
+        return []
+    t = norm_text(str(text)).replace("°", " deg ")
+    spans = [m.span() for m in _TIED_COMPOUND_UNIT.finditer(t)]
+    spans += [m.span() for m in _COMPOUND_UNIT.finditer(_without_tied_units(t))]
+    return sorted(spans)
+
+
+def compound_unit_value(text: str, topic_unit: str | None) -> str | None:
+    """The "unit then a number under 100" phrase in the text ("metre twenty", "one metre twenty"), or None, on topics
+    measured in m, cm, kW or kWp. Such a value cannot be read safely from the words: refuse it rather than store
+    20 m for 1.20 m."""
+    spans = _compound_spans(text, topic_unit)
+    if not spans:
+        return None
+    t = norm_text(str(text)).replace("°", " deg ")
+    return t[spans[0][0]:spans[0][1]]
+
+
+def strip_compound_units(quote: str, topic_unit: str | None) -> str:
+    """The quote without its "unit then number" phrases, for the round-trip check: "a metre twenty" must not verify
+    20 (with `unit: m`), "one metre twenty" neither 1 nor 20, while other numbers in the same quote still count."""
+    t = norm_text(str(quote)).replace("°", " deg ")
+    parts, pos = [], 0
+    for start, end in _compound_spans(quote, topic_unit):
+        if start >= pos:  # tied and untied matches may overlap; one cut each
+            parts += [t[pos:start], " | "]
+            pos = end
+    return "".join(parts) + t[pos:]
+
+
 def meter_after_number_word(text: str) -> bool:
     """True for "meter(s)" right after a number word: "two meters in here", "one meter for the whole house" are
     electricity meters in our transcripts (a distance is said as "metres"), so the value is not a distance."""

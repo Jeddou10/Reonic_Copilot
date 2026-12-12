@@ -17,6 +17,7 @@ from copilot.fusion.normalize import (
     parse_spelled_id,
     quote_conversion_factors,
     quote_in,
+    strip_compound_units,
 )
 from copilot.fusion.topics import Topic
 
@@ -114,7 +115,8 @@ def verify_fact(
 def _roundtrip(fact: Fact, topic: Topic, quote: str) -> bool | None:
     """True/False when the check applies, None when it does not (enum, bool and text values are judgements)."""
     if topic.value_type == "number" and isinstance(fact.value, (int, float)):
-        cands = number_candidates(quote, year=topic.is_year)
+        # "a metre twenty" is 1.20 m: its "twenty" must not verify a value of 20 (other numbers in the quote still do)
+        cands = number_candidates(strip_compound_units(quote, topic.unit), year=topic.is_year)
         if not cands:
             return False
         v = float(fact.value)
