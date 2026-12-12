@@ -5,4 +5,6 @@ the final answers and flags against the visit's sources."""
 from copilot.grounding.graph_verifier import VerificationReport, verify_facts
 from copilot.grounding.verifier import GroundingReport, check_evidence, find_verbatim, verify, verify_answer
 
-__all__ = ["GroundingReport", "VerificationReport", "check_evidence", "find_verbatim", "verify", "verify_answer", "verify_facts"]
+__all__ = [
+    "GroundingReport", "VerificationReport", "check_evidence", "find_verbatim", "verify", "verify_answer", "verify_facts",
+]

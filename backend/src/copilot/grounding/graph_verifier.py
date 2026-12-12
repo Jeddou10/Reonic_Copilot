@@ -8,11 +8,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from math import isfinite
-
-from copilot.fusion import FactStore
-from copilot.fusion.items import ItemTopicMap
+from typing import TYPE_CHECKING
 
 from .graph import EvidenceGraph
+
+if TYPE_CHECKING:
+    from copilot.fusion import FactStore
+    from copilot.fusion.items import ItemTopicMap
 
 
 def domain_error(fact: dict) -> str | None:
@@ -122,7 +124,7 @@ class VerificationReport:
 
 
 def verify_facts(store: FactStore, item_map: ItemTopicMap) -> VerificationReport:
-    """Reject impossible values, then derive a read-only graph from current claims.
+    """Reject impossible values, then derive a graph from current claims.
 
     The write gate already verifies source references and quote round-trips.
     Do not repeat its checks or reject a fact awaiting speaker identification.

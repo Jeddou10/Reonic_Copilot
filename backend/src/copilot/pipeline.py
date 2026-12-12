@@ -33,9 +33,8 @@ from typing import Any, Literal
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import FactStore, VisitContext
 from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
-from copilot.grounding import GroundingReport
+from copilot.grounding import GroundingReport, verify_facts
 from copilot.grounding import verify as ground
-from copilot.grounding import verify_facts
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
