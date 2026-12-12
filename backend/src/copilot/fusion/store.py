@@ -35,9 +35,10 @@ from copilot.fusion.models import (
     QuestionTarget,
     SpeakerRole,
     SpeakerRoleName,
+    Verification,
     WriteResult,
 )
-from copilot.fusion.resolve import ResolveSettings, question_id, resolve_topic
+from copilot.fusion.resolve import ResolveSettings, is_eligible, question_id, resolve_topic
 from copilot.fusion.topics import OTHER_PREFIX, TopicCatalog, default_catalog
 from copilot.fusion.verify import fact_time, verify_fact
 
@@ -171,17 +172,17 @@ class FactStore:
         """Used by the Grounding Verifier or a human reviewer. The fact stays in history as rejected."""
         f = self.facts[fid]
         checks = (f.verification.checks if f.verification else []) + ["rejected_by_review"]
-        self.facts[fid] = f.model_copy(update={"status": "rejected", "verification": {"passed": False, "checks": checks, "reason": reason}})
-        if f.supersedes and f.status == "active" and self.facts.get(f.supersedes, f).status == "superseded":
-            self.facts[f.supersedes] = self.facts[f.supersedes].model_copy(update={"status": "active"})  # undo the correction
+        # a real Verification object: model_copy does not validate, and a dict here crashed a later reverify()
+        self.facts[fid] = f.model_copy(update={"status": "rejected",
+                                               "verification": Verification(passed=False, checks=checks, reason=reason)})
         self._dirty.add((f.entity, f.topic))
+        self._sync_supersedes()  # a rejected correction no longer replaces what it corrected
 
     def reverify(self) -> list[str]:
-        """Re-run fact verification (e.g. after the speaker map changed). Returns ids whose status changed."""
-        changed = []
+        """Re-run fact verification (e.g. after the speaker map changed). Returns ids whose status changed.
+        Superseded facts are re-verified too: if their correction is rejected now, they count again."""
+        before = {fid: (f.status, f.speaker_role) for fid, f in self.facts.items()}
         for fid, f in list(self.facts.items()):
-            if f.status == "superseded":
-                continue
             topic = self.catalog.get(f.topic)
             auto_role = f.verification is not None and "speaker_role_filled" in f.verification.checks
             base = f.model_copy(update={"speaker_role": None if auto_role else f.speaker_role})
@@ -191,11 +192,22 @@ class FactStore:
                 new.verification, new.status = f.verification, "rejected"
             else:
                 new.status = "active" if ver.passed else "rejected"
-            if new.status != f.status or new.speaker_role != f.speaker_role:
-                changed.append(fid)
-                self._dirty.add((f.entity, f.topic))
             self.facts[fid] = new
+        self._sync_supersedes()
+        changed = [fid for fid, f in self.facts.items() if before.get(fid) != (f.status, f.speaker_role)]
+        self._dirty |= {(self.facts[fid].entity, self.facts[fid].topic) for fid in changed}
         return changed
+
+    def _sync_supersedes(self) -> None:
+        """A fact is `superseded` exactly while an active fact corrects it. Rejected facts stay rejected."""
+        correcting = {f.supersedes for f in self.facts.values() if f.supersedes and f.status == "active"}
+        for fid, f in list(self.facts.items()):
+            if f.status == "rejected":
+                continue
+            want = "superseded" if fid in correcting else "active"
+            if f.status != want:
+                self.facts[fid] = f.model_copy(update={"status": want})
+                self._dirty.add((f.entity, f.topic))
 
     def fact(self, fid: str) -> Fact | None:
         return self.facts.get(fid)
@@ -371,7 +383,11 @@ class FactStore:
             return
         present = {c for cs in cats.values() for c in cs}
         for f in self.facts.values():
-            if f.topic != "evidence.photo_announced" or f.status != "active" or f.verification and not f.verification.passed:
+            if f.topic != "evidence.photo_announced":
+                continue
+            # same rules as any claim: active, verified, from a mapped speaker that is not a video or a neighbour
+            entity = self.entities.get(f.entity) or Entity(id=f.entity, type=entity_type(f.entity))
+            if not is_eligible(f, entity, self.catalog):
                 continue
             for cat in f.value if isinstance(f.value, list) else [f.value]:
                 if cat in present:

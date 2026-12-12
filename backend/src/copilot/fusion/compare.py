@@ -1,6 +1,7 @@
 """Compare methods from `contracts/topics.json` -> `compareMethods`. Decide whether two facts agree."""
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -50,12 +51,27 @@ def agree(topic: Topic, a: Fact, b: Fact, text_judge: TextJudge | None = None) -
 
     if topic.compare == "text" or topic.value_type == "text":
         ta, tb = norm_text(str(a.value)), norm_text(str(b.value))
-        if ta == tb or ta in tb or tb in ta:
+        if ta == tb:
+            return True
+        # "Vaillant" vs "Vaillant ecoTEC" agree; "in the basement" vs "not in the basement" do not
+        short, long_ = sorted((ta, tb), key=len)
+        if short in long_ and not _negates(long_.replace(short, " ", 1), short):
             return True
         verdict = text_judge(str(a.value), str(b.value), topic) if text_judge else None
         return bool(verdict)
 
     return _same(a.value, b.value)
+
+
+NEGATIONS = {"no", "not", "none", "never", "without", "nothing", "isn't", "aren't", "wasn't", "don't", "doesn't",
+             "kein", "keine", "nicht", "ohne"}
+
+
+def _negates(extra: str, short: str) -> bool:
+    """True when the longer text adds a negation the shorter one does not have."""
+    def words(s: str) -> set[str]:
+        return set(re.findall(r"[\w']+", s))
+    return bool((words(extra) & NEGATIONS) - words(short))
 
 
 def _same(x: Any, y: Any) -> bool:

@@ -2,6 +2,20 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Fact Store rules from the second review (C3)
+
+- **Decided with the user:** fix the eight review findings that give a wrong confident answer or a fake conflict, plus the topic notes; defer the rest (listed as open work in `docs/FACT_STORE.md` section 12).
+- **The kind must fit the evidence** (write gate): `observed`/`absent_observed` need photo or OCR evidence; `stated`, `estimated`, `hedged`, `wish`, `proposal`, `announced` need transcript, voice-note or email evidence; `measured` and `inferred` may come from any source. Before, a talk fact labelled `observed` outranked every statement and tied with a real photo. Rejected: deriving the kind from the evidence (extractors still need `hedged` vs `stated`), or a soft penalty instead of a refusal (a wrong kind is a bug in the extractor; the reason tells it what to fix).
+- **`supersedes` only within one speaker's talk** (verifier): talk can no longer erase a photo fact. A fact is `superseded` exactly while an active fact corrects it, so a correction rejected later gives the corrected fact back. Rejected: keeping photo-to-photo supersedes for re-reads (a re-read is a second observation; precedence and the OCR rule handle it).
+- **A consultant's `wish` ranks just below every customer statement** (`wish:consultant`, between `stated:other_present` and `estimated`). Rejected: refusing consultant wishes (a voice note "they want a 15 kWh battery" is legitimate evidence).
+- **Confidence caps by kind: `hedged` 0.45, `estimated` 0.6.** The resolver's minimum stays 0.5: a lone hedge is `needs_human`, a lone estimate fills with low confidence, two independent hedges together fill (0.70). Rejected: dropping hedges entirely (they still help as corroboration), a higher hedge cap (the design says a lone hedge must not fill an item).
+- **A planner edit fills personal data**; before, a date of birth typed in the UI stayed `needs_human`.
+- **Free text that adds a negation does not agree by substring** ("not in the basement" vs "in the basement"); without a negation, containment still agrees ("Vaillant" vs "Vaillant ecoTEC"). Rejected: dropping substring agreement (every brand/model pair would need the model judge, which is not wired yet).
+- **Announced photos follow claim eligibility:** only from a mapped speaker that is not `media`, and only active verified facts.
+- **Topic notes no longer quote the three example transcripts** (they go into model prompts through `proposal_prompt`, which would leak the test data). Topics version unchanged: only descriptions changed.
+- **Evidence:** each finding was reproduced on `main` (5fdcca4) with an in-memory probe before the fix; `backend/tests/test_fact_store_rules.py` turns them into 14 regression tests. The tests also caught a crash on `main`: `reject_fact` stored a dict as verification, so the next speaker-map change raised `AttributeError`.
+- Owner: workstream C (decided with the user, 2026-12-12).
+
 ## 2026-12-12 — Pipeline skeleton with the photo stages wired (A3)
 
 - **`copilot.pipeline.run_visit` runs the stages that exist and says which ones do not.** Ingest, triage (cascade by default) and slot assignment run for real; photo facts, transcript facts, item answering, grounding and flag rules are listed as `not_implemented` in `run.json`. The FilledChecklist only holds items this run really answered (today the Image items). Rejected: filling the other items with `missing` (that status means "no evidence found", but nobody looked).

@@ -1496,10 +1496,11 @@
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11",
-              "detail": "A same-speaker correction applies only when the later statement is at least as strong, so a guess no longer erases a measurement (PR #7).",
+              "updated": "2026-12-12",
+              "detail": "A same-speaker correction applies only when the later statement is at least as strong, so a guess no longer erases a measurement (PR #7). Explicit supersedes only within one speaker's talk (never talk over a photo); a fact is superseded exactly while an active fact corrects it, so a rejected correction gives the corrected value back.",
               "tests": [
-                "backend/tests/test_fact_store_gaps.py"
+                "backend/tests/test_fact_store_gaps.py",
+                "backend/tests/test_fact_store_rules.py"
               ]
             },
             {
@@ -1664,7 +1665,11 @@
                 "path": "backend/src/copilot/fusion/topics.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12",
+              "detail": "A planner edit in the UI also fills personal data.",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ]
             },
             {
               "id": "fs.floor",
@@ -1679,7 +1684,11 @@
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12",
+              "detail": "Kind caps: hedged 0.45 (a lone hedge -> needs_human), estimated 0.6; two independent sources still fill.",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ]
             },
             {
               "id": "fs.questions",
@@ -1709,7 +1718,11 @@
                 "path": "backend/src/copilot/fusion/store.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12",
+              "detail": "Counts only from an eligible speaker: mapped, not media, active and verified.",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ]
             },
             {
               "id": "fs.user",
@@ -1757,14 +1770,69 @@
               "updated": "2026-12-11"
             },
             {
+              "id": "fs.kindevidence",
+              "title": "Fact kind must fit its evidence (observed needs a photo, stated needs talk)",
+              "detail": "Write gate: observed/absent_observed need photo or OCR evidence; stated, estimated, hedged, wish, proposal, announced need transcript, voice-note or email evidence. A talk fact labelled observed used to outrank every statement.",
+              "files": [
+                "backend/src/copilot/fusion/gate.py"
+              ],
+              "detect": {
+                "grep": "def _check_kind_evidence",
+                "path": "backend/src/copilot/fusion/gate.py"
+              },
+              "status": "done",
+              "task": "C3",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.wishrank",
+              "title": "A consultant's wish ranks below the customer's own words",
+              "detail": "wish:consultant sits between stated:other_present and estimated: 'so ten kWh then' no longer beats the homeowner's 'fifteen'; a wish only the consultant reports still counts.",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "detect": {
+                "grep": "wish:consultant",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "status": "done",
+              "task": "C3",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.textnegation",
+              "title": "Free text that adds a negation does not agree by substring",
+              "detail": "'not in the basement' vs 'in the basement' disagree; 'Vaillant' vs 'Vaillant ecoTEC' still agree.",
+              "files": [
+                "backend/src/copilot/fusion/compare.py"
+              ],
+              "detect": {
+                "grep": "def _negates",
+                "path": "backend/src/copilot/fusion/compare.py"
+              },
+              "status": "done",
+              "task": "C3",
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "updated": "2026-12-12"
+            },
+            {
               "id": "fs.tests",
               "title": "Unit tests incl. worked examples and review regressions",
               "status": "done",
               "task": "C0",
               "tests": [
                 "backend/tests/test_fact_store.py",
-                "backend/tests/test_fact_store_normalize.py",
                 "backend/tests/test_fact_store_gaps.py",
+                "backend/tests/test_fact_store_normalize.py",
+                "backend/tests/test_fact_store_rules.py",
                 "backend/tests/test_fact_store_scope_mapping.py"
               ],
               "detect": {
@@ -1772,7 +1840,7 @@
                 "min": 55
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12"
             },
             {
               "id": "fs.textjudge",
@@ -1785,8 +1853,57 @@
               "id": "fs.aliases",
               "title": "Entity alias merging used by the extractors",
               "status": "todo",
-              "detail": "The store supports aliases. No extractor uses them yet.",
-              "task": "C3"
+              "detail": "The store supports aliases. No extractor uses them yet. Facts recorded under an id before it becomes an alias are not re-keyed and drop out of resolution.",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.units",
+              "title": "Unit words inside a value ('seventy centimetres' without unit)",
+              "detail": "Read in the topic's unit today: 70 m instead of 0.7 m.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.multichains",
+              "title": "Self-corrections on multi-valued topics",
+              "detail": "'gas boiler... no, an instantaneous heater' keeps both values in the union.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.roundtrip",
+              "title": "Number round-trip without arbitrary power-of-ten rescales",
+              "detail": "A pitch of 4 passes for 'forty degrees'; rescale only for a unit conversion.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.ranges",
+              "title": "Ranges and lower bounds ('ten, twelve metres', 'at least 6')",
+              "detail": "Only one number per fact; photo distance bands do not fit a number topic.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.minpoint",
+              "title": "Several measurement points of one passage: the lowest wins",
+              "detail": "Transcript 3: beam 185 cm, then door 198 cm; the correction chain keeps the later 198.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.bands",
+              "title": "Number agreement on the active checklist's ranges",
+              "detail": "compare.py uses the topic's buckets copied from the example checklist; drafting already reads each checklist's ranges.",
+              "status": "todo",
+              "task": "C3",
+              "updated": "2026-12-12"
             }
           ]
         },

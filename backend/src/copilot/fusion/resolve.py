@@ -67,6 +67,10 @@ def precedence(fact: Fact, catalog: TopicCatalog) -> tuple[float, str]:
         key = "measured"
     elif fact.kind in {"observed", "absent_observed"}:
         key = "observed"
+    elif fact.kind == "wish" and fact.speaker_role == "consultant":
+        # a wish belongs to the customer: the consultant repeating it ("so ten kWh then") or noting it in a voice
+        # note still counts, but never outranks what the customer said
+        return order.index("stated:other_present") + 0.25, "wish:consultant"
     elif fact.kind in {"stated", "wish", "announced"}:
         role = fact.speaker_role if fact.speaker_role in {"consultant", "homeowner", "other_present"} else "other_present"
         key = f"stated:{role}"
@@ -191,9 +195,10 @@ def resolve_topic(
             questions.append(_missing_question(entity, topic, ctx))
         return claim, questions
 
-    # personal data only from an explicit statement by the right person
+    # personal data only from an explicit statement by the right person, or typed in by the planner
     if topic.personal_data and not any(
-        m.fact.kind == "stated" and m.fact.speaker_role in PERSONAL_DATA_ROLES for m in win.members
+        m.fact.source == "user" or (m.fact.kind == "stated" and m.fact.speaker_role in PERSONAL_DATA_ROLES)
+        for m in win.members
     ):
         claim.status = "needs_human"
         claim.explanation = "Personal data is only taken from an explicit statement by the customer side."

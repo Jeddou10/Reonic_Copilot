@@ -53,6 +53,7 @@ def check_and_normalize(
 
     if topic and fi.kind not in topic.eligible_kinds:
         errors.append(f"kind '{fi.kind}' is not allowed for topic '{topic.key}' (allowed: {', '.join(topic.eligible_kinds)})")
+    errors += _check_kind_evidence(fi)
 
     errors += _check_evidence(fi, context)
     if not allow_user and any(e.type == "user" for e in fi.evidence):
@@ -73,6 +74,24 @@ def check_and_normalize(
     elif value is None:
         errors.append("value is required")
     return ({"entity": entity, "value": value, "candidates": candidates or None, "unit": unit}, errors)
+
+
+# The kind decides the precedence, so it must fit the evidence: a talk fact labelled 'observed' would outrank
+# every statement. 'measured' and 'inferred' may come from any source (tape, drone, document, code).
+SEEN_KINDS = {"observed", "absent_observed"}
+SAID_KINDS = {"stated", "estimated", "hedged", "wish", "proposal", "announced"}
+SEEN_EVIDENCE = {"photo", "ocr"}
+SAID_EVIDENCE = {"transcript", "voice_note", "email", "user"}
+
+
+def _check_kind_evidence(fi: FactIn) -> list[str]:
+    types = {e.type for e in fi.evidence}
+    if fi.kind in SEEN_KINDS and not types & SEEN_EVIDENCE:
+        return [f"kind '{fi.kind}' means seen in a photo: it needs photo or ocr evidence (got {sorted(types)})"]
+    if fi.kind in SAID_KINDS and not types & SAID_EVIDENCE:
+        return [(f"kind '{fi.kind}' means said or written: it needs transcript, voice_note or email evidence "
+                 f"(got {sorted(types)}); use 'observed' for what a photo shows")]
+    return []
 
 
 def _check_evidence(fi: FactIn, ctx: VisitContext) -> list[str]:
