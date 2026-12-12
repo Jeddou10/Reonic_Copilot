@@ -97,7 +97,10 @@ def test_uncached_recording_reports_failure_without_fabricating_facts(tmp_path):
     assert not (result.run_dir / "voice_notes").exists()
 
 
-def test_voice_supporting_a_measurement_still_conflicts_with_opposing_meeting_statement():
+def test_voice_note_agreeing_with_a_measurement_does_not_create_a_dispute():
+    """Cross-Check rule A (DECISIONS 2026-12-12): a source disputes a claim only when its own strongest fact lost.
+    The meeting's strongest fact (measured 40) wins, the memo agrees; the homeowner's 30 lost inside the meeting, so
+    there is no meeting-vs-memo dispute. A memo that disagrees still disputes: tests/test_cross_check_rules.py."""
     ctx = VisitContext.from_transcript_json({"segments": [
         {"speaker": "I", "text": "I measured 40 degrees."},
         {"speaker": "H", "text": "The roof is 30 degrees."},
@@ -114,7 +117,7 @@ def test_voice_supporting_a_measurement_still_conflicts_with_opposing_meeting_st
         assert store.record_fact({"topic": "roof.pitch_deg", "kind": kind, "value": value, "evidence": [evidence],
                                   "extractedBy": {"stage": "test"}}).ok
     claim = store.claim("roof:main", "roof.pitch_deg")
-    assert claim.value == 40 and claim.cross_source_disagreement and len(claim.opposing) == 1
+    assert claim.value == 40 and not claim.cross_source_disagreement and len(claim.opposing) == 1
 
 
 def test_recording_cli_needs_no_manifest_or_checklist(monkeypatch, tmp_path):

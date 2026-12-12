@@ -33,6 +33,9 @@ class Topic(BaseModel):
     object_id: bool = False
     """The id names one physical object (a meter's number): a different id is another object, never a correction."""
     personal_data: bool = False
+    absence_is_local: bool = False
+    """Presence of a system that can be out of a photo's frame (a balcony PV kit, collectors on another roof face):
+    when someone says it exists, photos that did not see it rank below that statement and do not dispute it."""
     unit: str | None = None
     values: list[str] | None = None
     tolerance: float | None = None
@@ -45,6 +48,8 @@ class Topic(BaseModel):
     def _check_aggregate(self) -> Topic:
         if self.object_id and self.value_type != "id":
             raise ValueError(f"{self.key}: objectId needs an id topic")
+        if self.absence_is_local and self.compare != "presence":
+            raise ValueError(f"{self.key}: absenceIsLocal needs a presence topic")
         if self.aggregate is None:
             return self
         if self.aggregate not in AGGREGATES:
