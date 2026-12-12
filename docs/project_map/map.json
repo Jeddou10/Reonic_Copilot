@@ -2731,7 +2731,8 @@
             {
               "id": "rf.module",
               "title": "Refine module implemented (not a stub)",
-              "status": "todo",
+              "status": "done",
+              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; UI and API endpoint still to do (D3, A5).",
               "detect": {
                 "module": "backend/src/copilot/refine"
               }
@@ -2773,19 +2774,22 @@
             {
               "id": "rf.history",
               "title": "History of old values on every item",
-              "status": "todo",
+              "status": "done",
+              "detail": "A planner edit keeps the replaced answer in `history[]` (status, value, evidence, note, replacedAt).",
               "task": "D3"
             },
             {
               "id": "rf.recompute",
               "title": "Recompute only affected items and flags",
-              "status": "todo",
+              "status": "done",
+              "detail": "Edits rerun only the code stages (flag rules, grounding, assembly); triage, slots and photo facts are reused; a scope change reruns slots.",
               "task": "D3"
             },
             {
               "id": "rf.addphoto",
               "title": "Add a missing photo and re-run its stages",
-              "status": "todo",
+              "status": "done",
+              "detail": "New photos: triage and photo facts on those only, slot assignment over all photos (`refine(..., new_photos=[...])`).",
               "task": "D3"
             }
           ]
