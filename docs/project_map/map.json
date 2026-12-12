@@ -3421,21 +3421,23 @@
             {
               "id": "ui.upload",
               "title": "Upload screen: photos, transcript or voice note",
-              "status": "partial",
+              "status": "done",
               "task": "D3",
-              "detail": "'New visit' on the board adds a card. 'Add site files' shows simulated photo and text-note answers with evidence, keeps the label in the PDF, and acknowledges audio pending transcription. The browser saves answers and their quoted lines together. Pipeline upload and transcription depend on A5.",
+              "detail": "With the A5 API, 'New visit' on the board sends the original photos (thumbnails only downscaled), a transcript JSON file (checked as JSON), an optional checklist JSON and an optional voice note to POST /api/visits, starts the run and opens /visits/<id>, which loads the result with flags and edits as for a test-case run; a 422 lists every problem and warning under the form. The board lists uploaded visits from GET /api/visits, so they survive a new tab and an API restart. On an API visit 'Add site files' posts original photos. Checked live: c-001's 12 photos renamed + transcript-3 + checklist -> 65/65 cached, $0. Notes: a typed or .txt note is not analysed by the backend (simulated stand-in on non-API visits only); at $0 an uncached voice note is uploaded but reported as not analysed. Without the API the simulated flow is unchanged.",
               "files": [
                 "frontend/board.js",
+                "frontend/board.html",
+                "frontend/api-client.js",
                 "frontend/app.js",
                 "frontend/fake-extract.js",
                 "frontend/upload-files.js",
                 "frontend/visit-store.js",
                 "frontend/pdf-summary.js"
               ],
-              "tests": ["frontend/test-fake-extract.mjs"],
+              "tests": ["frontend/test-fake-extract.mjs", "frontend/test-api-client.mjs"],
               "detect": {
-                "grep": "function runUploads",
-                "path": "frontend/app.js"
+                "grep": "async function sendToCopilot",
+                "path": "frontend/board.js"
               },
               "updated": "2026-12-12",
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/78"

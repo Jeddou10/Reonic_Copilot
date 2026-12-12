@@ -15,6 +15,13 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - recording a band as a number, which invents a value.
 - **Open (pre-existing, minor):** a store correction from an earlier edit stays active when a later edit on the same item writes none (Checkbox ticked one option, then two), so its rule can still follow the earlier value.
 - Owner: C5 flags / stage 10 Refine.
+## 2026-12-12 — Board "New visit" uploads the original files to the API; the API's visit list is the board's source for them (D3)
+
+- **Decided:** with `/api/health` answering, "New visit" asks for the homeowner, address, systems, photos, a **transcript JSON file** (Reonic format, checked as JSON in the browser; the free-text box stays for the simulated flow only), an optional checklist JSON (else the API uses the example checklist and warns) and an optional voice note. It sends the **original** photo files (the 960 px copy is only the thumbnail) to `POST /api/visits` with `meta` {name, address, systems, installer, date, visitEnd} and the id `<slug of the name>-<base36 time>` (the API's slug rule, fresh per upload), starts the run and opens `/visits/<id>`, which waits for the result like a test-case run. A 422 lists every problem and the warnings under the form. The board adds a card for every `source: upload` visit `GET /api/visits` lists (with its answers once done), and a visit page whose id the tab does not know asks the API, so an uploaded visit survives a new tab and an API restart. Nothing of an API visit's photos is kept in sessionStorage (the cover is the API photo URL).
+- **Why:** a re-encoded photo misses the model cache (refused at $0, research U8); live c-001 with the 12 photos renamed `IMG_0001.jpeg`…: 65/65 calls cached, $0. The API needs the transcript as JSON (a pasted conversation is refused). Voice notes: at $0 an uncached recording is uploaded but reported "1 voice note(s) not analysed" (checked live); the form says so instead of promising a transcription.
+- **Rejected:** keeping the typed transcript box for API visits (always refused); storing uploaded photos as data URLs (tab storage limit, cache miss).
+- Owner: D3 frontend.
+
 ## 2026-12-12 — A refined measurement stands when its first figure is no fact (C2)
 
 - **Decided:** in `_commit` (`_remeasured`), a `measured` value that the model links as a correction stands as said, without `supersedes`, when all of these hold:
