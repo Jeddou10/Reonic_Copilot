@@ -2,6 +2,16 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — All submission screenshots re-captured on main d542e24 (D5)
+
+- **Decided:**
+  - All 12 screenshots in `docs/submission/img/` are re-taken from main d542e24, after #122 (plain photo notes, no API visit id, no sample badge after a live run) and #120 (plain-word conflict values, neighbour flag naming both sides, one question per item). They were captured live, cache only, $0, with every visible image loaded before the shot.
+  - The quoted numbers are re-checked with a new eval. Only two changed: evidence is 837/837 (merged flags carry fewer pieces) and 84 flags are raised. Everything else, including flag recall 37/46, is the same.
+  - The video script uses Becker's new flag counts: 10 flags, then 9 after the tile edit.
+- **Why:** the jury sees these screens; they must match what the live demo shows.
+- **Open (user decision):** "(roof.tile_type)" still appears in the conflict flag. Dropping it needs the v-001 expected keyword `control_box` changed to "control box" (an answer-key edit), so it waits for the user's OK.
+- Owner: D5 demo and submission.
+
 ## 2026-12-12 — Flag and follow-up text a planner can trust: disputed numbers name every side, one line per question (C5)
 
 - **Decided:** (1) the neighbour-distance flag on a disputed claim lists every value with its source, smallest first ("8 m estimated on a photo vs 14 m guessed in the conversation (not confirmed)"); a settled distance keeps "about X m". When it fires is unchanged (smallest value under 10 m). (2) Flag rules word topics with the answers' `label()` (no unit suffix: "tank volume", not "tank volume l"). (3) Before assembly, flags and follow-ups with the exact same text are merged into one entry naming all their items (two checklist items titled "Photo of meter 1.8.0"), and only one "Please confirm the <label>: ..." question per item and label is kept: the answer's own question (it names the unsure value) wins over the Fact Store's generic "the evidence is weak".

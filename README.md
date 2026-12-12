@@ -46,14 +46,14 @@ Stretch goals:
 
 ## Results
 
-From [docs/submission/eval_report.md](docs/submission/eval_report.md) (main 7882958): 11 test visits (6 development, 5 held out),
+From [docs/submission/eval_report.md](docs/submission/eval_report.md) (main d542e24): 11 test visits (6 development, 5 held out),
 333 scored items, run from the LLM cache. **581 of 581 model calls came from the cache; new spend $0.00.** A fresh
 run writes its own report under `eval/results/<time>-eval/` (gitignored).
 
 | Metric | Result | What it means |
 |---|---|---|
 | **Invention** | **0 of 180** | 0 of 180 answered at-risk items (0 of 107 without the 73 signatures, which stay empty by rule). At-risk items are those whose right answer is to leave them open (missing, needs a human, must not fill). Target 0. |
-| **Evidence validity** | **844 / 844** | Evidence pieces checked: every transcript quote is found verbatim in its segments, and every photo file exists in the visit. |
+| **Evidence validity** | **837 / 837** | Evidence pieces checked: every transcript quote is found verbatim in its segments, and every photo file exists in the visit. |
 | Coverage | 333 / 333 (100%) | Scored items that got an answer at all (every visible item gets a status, also on the other checklist). |
 | Status right | 277 / 333 (83%) | Answered items with the right status (`filled`, `missing`, `conflict`, `needs_human`, `not_applicable`). |
 | Fully right | 256 / 333 (77%) | Status, choice, text and exact photo slots all right. |
@@ -79,7 +79,7 @@ Weak spots the same report shows:
 - **Held-out photo items are not independent:** p-002 reuses c-001's 12 photos; c-003 and p-003 share 5 photos with
   c-001. Held-out transcript items are independent.
 - 9 expected flags were missed: light well and ceiling (2 Becker visits each), a passage, a balcony, and 3 on the
-  other checklist. False flags are not scored: the runs raised 88 flags against 46 expected, including a false asbestos alarm (see limitations).
+  other checklist. False flags are not scored: the runs raised 84 flags against 46 expected, including a false asbestos alarm (see limitations).
 
 Reproduce (needs the organizer data and the LLM cache, see [Setup](#setup)):
 
@@ -184,8 +184,8 @@ visits. So we built 11 test visits with hand-written expected answers (`data/tes
   visits, so held-out numbers are somewhat optimistic.
 - **Counting:** an item the pipeline does not output counts as "not answered", never as right. The scored item
   types are Radio, Checkbox, Freetext, Image and Signature.
-- **Unit tests:** 1152 backend tests without network or model calls (`uv run pytest -m "not llm"`: 1144 passed,
-  8 skipped on main 7882958; one more test is marked `llm`, makes real calls and is off by default), plus
+- **Unit tests:** 1157 backend tests without network or model calls (`uv run pytest -m "not llm"`: 1149 passed,
+  8 skipped on main d542e24; one more test is marked `llm`, makes real calls and is off by default), plus
   Node tests for the frontend (`npm test`, run from `frontend/`). Test-case
   integrity is tested too (`backend/tests/test_testcases.py`).
 - **Per-stage evals** for triage, slots and the photo inspector: `eval/triage_eval.py`, `eval/slots_eval.py`,
@@ -253,7 +253,7 @@ voice notes and more: [docs/DEVELOPER.md](docs/DEVELOPER.md).
   `missing` although they were said. Our grounding rules are strict on purpose: we prefer an open item to a wrong one.
 - **Flag recall is 37 of 46.** Missed flags (by keyword): light well and ceiling (2 visits each), passage, balcony,
   and nameplate, collector and neighbour on the other checklist. And we do not score false flags.
-- **False alarms exist; flag precision is not scored.** The 11 visits raised 88 flags against 46 expected. In c-002
+- **False alarms exist; flag precision is not scored.** The 11 visits raised 84 flags against 46 expected. In c-002
   and p-001 (Becker) a close-up of Frankfurt pan tiles is misread as corrugated fibre cement. That raises a high
   "Possible asbestos roof (corrugated fibre cement) (not confirmed: the sources disagree or are unclear)" flag on a
   tile roof, and a wrong tile-type conflict.
