@@ -70,9 +70,10 @@ def check_and_normalize(
 
 
 # The kind decides the precedence, so it must fit the evidence: a talk fact labelled 'observed' would outrank
-# every statement. 'measured' and 'inferred' may come from any source (tape, drone, document, code).
+# every statement. 'measured', 'estimated' and 'inferred' may come from any source (tape, drone, document, code; a
+# distance judged by eye on a photo is an estimate, which ranks below every statement and is capped at 0.6).
 SEEN_KINDS = {"observed", "absent_observed"}
-SAID_KINDS = {"stated", "estimated", "hedged", "wish", "proposal", "announced"}
+SAID_KINDS = {"stated", "hedged", "wish", "proposal", "announced"}
 SEEN_EVIDENCE = {"photo", "ocr"}
 SAID_EVIDENCE = {"transcript", "voice_note", "email", "user"}
 
@@ -83,7 +84,7 @@ def _check_kind_evidence(fi: FactIn) -> list[str]:
         return [f"kind '{fi.kind}' means seen in a photo: it needs photo or ocr evidence (got {sorted(types)})"]
     if fi.kind in SAID_KINDS and not types & SAID_EVIDENCE:
         return [(f"kind '{fi.kind}' means said or written: it needs transcript, voice_note or email evidence "
-                 f"(got {sorted(types)}); use 'observed' for what a photo shows")]
+                 f"(got {sorted(types)}); use 'observed' for what a photo shows, 'estimated' for a guess by eye")]
     return []
 
 

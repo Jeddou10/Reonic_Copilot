@@ -56,6 +56,15 @@ def test_measured_may_come_from_talk_or_photo():
     ok(store, said("hp_outdoor.distance_to_neighbour_m", "seven forty", "measured", 0, "Seven forty."))
 
 
+def test_estimate_by_eye_from_a_photo_is_allowed_and_ranks_below_a_statement():
+    # The photo inspector records a distance judged by eye as 'estimated' (B4): never 'observed', never refused.
+    store = store_with([("Speaker 1", "About twelve metres to the neighbours.")], {"Speaker 1": "consultant"})
+    ok(store, seen("hp_outdoor.distance_to_neighbour_m", 3, file="meter.jpeg", kind="estimated"))
+    ok(store, said("hp_outdoor.distance_to_neighbour_m", 12, "stated", 0, "About twelve metres to the neighbours."))
+    claim = store.claim("hp_outdoor_site:main", "hp_outdoor.distance_to_neighbour_m")
+    assert claim.value == 12  # the consultant's statement outranks the photo estimate
+
+
 # ------------------------------------------------------------------------------------------- supersedes
 
 
