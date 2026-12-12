@@ -64,15 +64,84 @@ Status: **agreed starting point, not implemented yet.** Change it through `docs/
 | # | Stage | Kind | Input | Output | Notes |
 |---|---|---|---|---|---|
 | 1 | Ingest | code | files | `VisitInput` | Accept any number of photos, a transcript JSON in Reonic format, optional audio |
-| 2 | Photo triage | code + VLM (default model) | photo | `PhotoAnalysis` | Code hard gates for extreme blur, flare and darkness; category (primary + up to two secondary), description and quality judgement from one structured call with the default (cheap) vision model. `copilot.photos.triage`. Decision 2026-12-11 |
-| 3 | Slot assignment | code + strong VLM double-check | `PhotoAnalysis[]`, checklist Image parts | slot -> files | Many-to-many over **all** triage categories; respects `maxAttachments`; each assignment has a reason; a required slot that looks empty is double-checked with the strong model before it is reported missing |
-| 4 | Photo facts | strong VLM (+ default VLM second read for digits) | photo + category | `Fact[]` | Category-specific prompts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate data, surroundings, obstacles |
+| 2 | Photo triage | code + VLM (default model) | photo | `PhotoAnalysis` | Code hard gates for extreme blur, flare and darkness; category (primary + up to two secondary), description and quality judgement from structured vision calls: two cheap reads, then the strong model only when they disagree or are unsure ([escalation ladders](#model-calls-for-photos-escalation-ladders)). `copilot.photos.triage`, `copilot.photos.vision`. Decision 2026-12-11 |
+| 3 | Slot assignment | code + strong VLM double-check | `PhotoAnalysis[]`, checklist Image parts | slot -> files | Many-to-many over **all** triage categories; respects `maxAttachments`; each assignment has a reason; a required slot that looks empty is double-checked with the strong model before it is reported missing ([ladder](#model-calls-for-photos-escalation-ladders)) |
+| 4 | Photo facts | strong VLM (+ default VLM second read for digits) | photo + category | `Fact[]` | Category-specific prompts: tile type, cabinet age signs, fuse type, meter numbers and readings, nameplate data, surroundings, obstacles. Low or xhigh reasoning first depending on the photo ([ladder](#model-calls-for-photos-escalation-ladders)) |
 | 5 | Transcript facts | LLM | segments | `Fact[]`, speaker roles | Chunk by time windows with overlap; every fact cites segment indices; keep hedges ("I think") and corrections |
 | 6 | Fusion (Fact Store) | code (+ optional text judge) | facts via `record_fact` | claims, open questions | `copilot.fusion`: write gate, verifier, resolver with precedence and compare methods; later statement beats earlier from the same speaker; photo beats a rough statement but `crossSourceDisagreement` keeps it visible. See `docs/FACT_STORE.md` |
 | 7 | Item answering | code + LLM | item-topic map + claims | `ItemAnswer[]` | Radio, Checkbox and Image items come from `draft_for_item` in code (option ids, status, fact ids; a declined product suggests `not_applicable`). The LLM is called once per segment only for what code cannot draft: Freetext wording from the drafted claims, and items the map has no topic for. Structured output from the item types; must allow `unknown` |
 | 8 | Grounding verifier | code | answers + sources | answers with final status | Rejects unverifiable quotes, invalid option ids, missing evidence; enforces signature and personal-data rules |
 | 9 | Assembly + flags | code (+ LLM wording) | answers | `FilledChecklist` | Applies `conditionalAction`; required-but-empty -> `missing`; flag rules from `backend/src/copilot/flags/rules` |
 | 10 | Refine | code | user edit | updated `FilledChecklist` | Edits are evidence of type `user` with top priority; dependency graph from conditions and fact usage |
+
+## Model calls for photos (escalation ladders)
+
+Stages 2 to 4 use two vision models, both named in `.env` (never in code):
+
+- **default model** (`COPILOT_VISION_MODEL`, today `gpt-5.6-luna`, low effort): cheap; does most of the sorting.
+- **strong model** (`COPILOT_VISION_STRONG_MODEL`, today `gpt-5.6-sol`, low effort unless a rung raises it): used
+  when the default model is unsure, or for reading details.
+
+Each component has a **ladder of calls** (`Rung`s run by `copilot.llm.run_cascade`). It climbs one rung only when a
+code rule (unit-tested) finds a reason to doubt the last answer. The model never decides when to escalate.
+
+### Stage 2, triage: what is this photo, is it usable? (`photos/vision.py`, `TRIAGE_RUNGS`)
+
+Code first: OpenCV measures blur, brightness and glare (hard gates, no call).
+
+| Rung | Call | Climb to the next rung when |
+|---|---|---|
+| 1 | default model | always: a second read is required |
+| 2 | default model, second read (effort medium) | the two reads disagree on category or quality, either is below high confidence, a retake would be asked, or code measures dark while the model says good |
+| 3 | strong model | the strong model is not highly confident |
+| 4 | strong model, effort medium, 1536 px high detail | still not confident: confidence set to low, a human checks |
+
+Most photos stop after the two cheap reads. Categories the cheap reads proposed but the strong model overruled stay
+as secondary categories, so the slot assigner still sees them.
+
+### Stage 3, slot assignment: which photo goes into which Image part? (`photos/slots.py`)
+
+Mostly code: photos match parts by triage category. No call when a required part already has a primary match.
+The **strong double-check** (`double_check_missing`) runs only for a **required** part that is empty or holds only
+secondary matches. The strong model checks up to 4 candidate photos: does the photo show the subject, and does it
+meet the requirement (e.g. "meter number readable")?
+
+| Rung | Call | Climb to the next rung when |
+|---|---|---|
+| 1 | strong model | unsure whether the photo shows the subject, or the requirement is not confirmed |
+| 2 | strong model, full resolution (original pixels) | the requirement is still unsure |
+| 3 | strong model, effort medium, full resolution | still unsure: shown as `needs_human`, never counted as found |
+
+A photo the strong model rejects is removed from the part. If every check call fails, the part is reported "not
+double-checked", never `missing`.
+
+### Stage 4, photo inspector: what facts does the photo prove? (`photos/inspect.py`, `rungs_for`)
+
+Strong model only, at two reasoning levels, low and xhigh. The order depends on the photo:
+
+| Photo | Order |
+|---|---|
+| Printed digits (meter number, fuse rating), 1536 px high detail | xhigh first, low only if xhigh fails |
+| In a required slot and degraded by triage (blur, dark, glare) | xhigh first, low only if xhigh fails |
+| In a required slot, normal quality | low first, xhigh when `doubts` finds a reason |
+| In no required slot | low only |
+
+- **Doubt** (`doubts`): a fact below high certainty, or blur, darkness, reflection, overexposure or a finger on the
+  subject. A topic the photo cannot show ("cover closed") is no reason.
+- **Merge** (`merge_answers`): xhigh wins on every topic it answered; the low answer fills topics xhigh left open.
+- **Digits second read** (`_second_read`): the default model reads a crop of the same digits again. The number is
+  trusted only when both reads agree; otherwise it stays `needs_human`.
+- **Panel check** (`photos/panels.py`): when panels are seen, the strong model decides PV or solar thermal.
+  "Unclear" gives low-certainty facts for both, so a human checks.
+
+### Rules shared by all three
+
+- **Cache first:** the same photo, prompt and settings never cost twice (`.cache/llm`). Eval runs are cache-only, $0.
+- **A failed call climbs to the next rung.** A budget refusal (`BudgetExceeded`) stops the ladder and keeps the
+  answer already in hand. With no answer at all, the item stays empty, never guessed.
+- **No answer goes straight into the checklist.** Facts go through the Fact Store (`record_fact`), which can still
+  turn them into `needs_human` or `conflict`.
+- **Cost:** rebuilding the cache for all 10 test visits cost $3.12 (2026-12-12).
 
 ## Module layout (backend)
 
