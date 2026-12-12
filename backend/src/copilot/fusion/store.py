@@ -63,6 +63,8 @@ class FactStore:
         self.text_judge = text_judge
         self.entities: dict[str, Entity] = {}
         self._alias: dict[str, str] = {}
+        self._merged_ids: dict[str, str] = {}
+        """Id a fact would get under its merged entity -> the id it keeps (ids never change, so links stay valid)."""
         self.facts: dict[str, Fact] = {}
         self.speakers: dict[str, SpeakerRole] = {}
         self.questions: dict[str, OpenQuestion] = {}
@@ -126,6 +128,16 @@ class FactStore:
                     if q.entity == alias and q.asked_by == "resolver" and q.status == "open"]:
             del self.questions[qid]  # recomputed for the merged entity at the next resolve
         self._dirty = {k for k in self._dirty if k[0] != alias}
+        self._index_merged_ids()
+
+    def _index_merged_ids(self) -> None:
+        """Facts moved by a merge keep their ids; map the id the same fact would get now to the kept id, so recording
+        it again (e.g. a rerun of the extractor) is a duplicate, not a second fact counted twice."""
+        self._merged_ids = {}
+        for fid, f in self.facts.items():
+            now = fact_id(f.entity, f.topic, f.value, f.kind, [e.dump() for e in f.evidence])
+            if now != fid:
+                self._merged_ids[now] = fid
 
     def canonical_entity(self, id: str) -> str:
         return self._alias.get(id, id)
@@ -179,6 +191,7 @@ class FactStore:
         if entity_id not in self.entities:
             self.add_entity(entity_id)
         fid = fact_id(entity_id, fi.topic, norm["value"], fi.kind, [e.dump() for e in fi.evidence])
+        fid = self._merged_ids.get(fid, fid)
         if fid in self.facts:
             existing = self.facts[fid]
             return WriteResult(ok=existing.status != "rejected", fact_id=fid, status=existing.status, duplicate=True,
@@ -486,6 +499,7 @@ class FactStore:
         for q in data["questions"]:
             store.questions[q["id"]] = OpenQuestion.model_validate(q)
         store._dirty = store._keys()
+        store._index_merged_ids()
         return store
 
 

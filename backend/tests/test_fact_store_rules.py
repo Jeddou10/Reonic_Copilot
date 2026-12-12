@@ -303,3 +303,68 @@ def test_multi_valued_replacement_needs_supersedes():
     ok(store, said("hot_water.system", ["instantaneous_heater"], "stated", 1, "it is an instantaneous heater",
                    supersedes=first))
     assert store.claim("hot_water:main", "hot_water.system").value == ["instantaneous_heater"]
+
+
+# ------------------------------------------------------------------------------------------- fast check majors 3-5
+
+
+def test_lone_hedge_does_not_fill_a_multi_valued_topic():
+    """Major 3: a lone hedge filled roof.obstacle at 0.45 through the union, although single topics need a human."""
+    lines = [("Speaker 2", "There is a chimney, I think."), ("Speaker 3", "A chimney, I believe."),
+             ("Speaker 2", "And a dormer, I think.")]
+    store = store_with(lines, {"Speaker 2": "homeowner"})
+    ok(store, said("roof.obstacle", ["chimney"], "hedged", 0, "There is a chimney, I think."))
+    claim = store.claim("roof:main", "roof.obstacle")
+    assert claim.status == "needs_human" and claim.value == [] and claim.candidates == ["chimney"]
+    assert any(q.reason == "low_quality" and q.topic == "roof.obstacle" for q in store.open_questions())
+    store.set_speaker("Speaker 3", "other_present")  # a second, independent hedge fills it, as on single topics
+    ok(store, said("roof.obstacle", ["chimney"], "hedged", 1, "A chimney, I believe."))
+    assert store.claim("roof:main", "roof.obstacle").status == "resolved"
+    # a confident value fills; a lone hedged extra value stays a candidate and is asked about
+    ok(store, seen("roof.obstacle", ["chimney"]))
+    ok(store, said("roof.obstacle", ["dormer"], "hedged", 2, "And a dormer, I think."))
+    claim = store.claim("roof:main", "roof.obstacle")
+    assert claim.status == "resolved" and claim.value == ["chimney"] and claim.candidates == ["dormer"]
+
+
+def test_a_fact_recorded_again_after_a_merge_is_a_duplicate():
+    """Major 4: after add_entity(..., aliases=...) the same fact got a second id and its confidence counted twice."""
+    store = store_with([])
+    fact = {**seen("meter_cabinet.condition_sign", ["screw_fuses"], file="meter.jpeg"), "confidence": 0.45}
+    first = ok(store, {**fact, "entity": "meter_cabinet:attic"})
+    store.add_entity("meter_cabinet:main", aliases=["meter_cabinet:attic"])
+    res = store.record_fact({**fact, "entity": "meter_cabinet:main"})  # e.g. the extractor runs again
+    assert res.ok and res.duplicate and res.fact_id == first
+    assert len([f for f in store.facts.values() if f.topic == "meter_cabinet.condition_sign"]) == 1
+    assert store.claim("meter_cabinet:main", "meter_cabinet.condition_sign").status == "needs_human"  # still 0.45
+
+
+def test_a_fact_recorded_again_after_a_merge_and_a_reload_is_a_duplicate(tmp_path):
+    store = store_with([])
+    fact = seen("meter_cabinet.condition_sign", ["screw_fuses"], file="meter.jpeg")
+    first = ok(store, {**fact, "entity": "meter_cabinet:attic"})
+    store.add_entity("meter_cabinet:main", aliases=["meter_cabinet:attic"])
+    loaded = FactStore.load(store.save(tmp_path), context=store.context)
+    res = loaded.record_fact({**fact, "entity": "meter_cabinet:main"})
+    assert res.duplicate and res.fact_id == first
+
+
+def test_negations_and_negating_prefixes_disagree():
+    """Major 5: "cannot be in the garage" and "uninsulated" used to agree with their positive form."""
+    from copilot.fusion.compare import agree
+    from copilot.fusion.models import Fact
+    from copilot.fusion.topics import default_catalog
+
+    topic = default_catalog().get("meter.location")
+
+    def f(value: str) -> Fact:
+        return Fact(id="f_" + value, entity="meter:main", topic=topic.key, value=value, kind="stated", confidence=0.8,
+                    extracted_by=EX, evidence=[{"type": "transcript", "segments": [0], "quote": value}])
+
+    for a, b in [("in the garage", "cannot be in the garage"), ("in the garage", "it can't be in the garage"),
+                 ("insulated", "uninsulated"), ("in the garage", "neither in the garage nor outside"),
+                 ("im keller", "nicht im keller")]:
+        assert not agree(topic, f(a), f(b)), (a, b)
+    for a, b in [("Vaillant", "Vaillant ecoTEC plus"), ("not insulated", "not insulated at the top"),
+                 ("in the garage", "in the garage, left wall")]:
+        assert agree(topic, f(a), f(b)), (a, b)

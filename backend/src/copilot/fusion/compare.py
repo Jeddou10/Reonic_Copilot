@@ -53,9 +53,11 @@ def agree(topic: Topic, a: Fact, b: Fact, text_judge: TextJudge | None = None) -
         ta, tb = norm_text(str(a.value)), norm_text(str(b.value))
         if ta == tb:
             return True
-        # "Vaillant" vs "Vaillant ecoTEC" agree; "in the basement" vs "not in the basement" do not
+        # "Vaillant" vs "Vaillant ecoTEC" agree; "in the basement" vs "not in the basement" do not. Containment is
+        # by whole words, so "insulated" is not inside "uninsulated" (prefix negations un-, in-, non- disagree)
         short, long_ = sorted((ta, tb), key=len)
-        if short in long_ and not _negates(long_.replace(short, " ", 1), short):
+        hit = re.search(r"(?<![\w'])" + re.escape(short) + r"(?![\w'])", long_)
+        if hit and not _negates(long_[:hit.start()] + " " + long_[hit.end():], short):
             return True
         verdict = text_judge(str(a.value), str(b.value), topic) if text_judge else None
         return bool(verdict)
@@ -63,15 +65,16 @@ def agree(topic: Topic, a: Fact, b: Fact, text_judge: TextJudge | None = None) -
     return _same(a.value, b.value)
 
 
-NEGATIONS = {"no", "not", "none", "never", "without", "nothing", "isn't", "aren't", "wasn't", "don't", "doesn't",
-             "kein", "keine", "nicht", "ohne"}
+NEGATIONS = {"no", "not", "none", "never", "without", "nothing", "nowhere", "nobody", "neither", "nor", "cannot",
+             "cant", "kein", "keine", "keinen", "nicht", "ohne", "nie", "niemals", "nein", "weder", "noch"}
+"""Any word ending in "n't" (isn't, can't, won't, didn't, ...) is a negation too."""
 
 
 def _negates(extra: str, short: str) -> bool:
     """True when the longer text adds a negation the shorter one does not have."""
-    def words(s: str) -> set[str]:
-        return set(re.findall(r"[\w']+", s))
-    return bool((words(extra) & NEGATIONS) - words(short))
+    def negations(s: str) -> set[str]:
+        return {w for w in re.findall(r"[\w']+", s) if w in NEGATIONS or w.endswith("n't")}
+    return bool(negations(extra) - negations(short))
 
 
 def _same(x: Any, y: Any) -> bool:
