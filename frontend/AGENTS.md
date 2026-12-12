@@ -54,6 +54,14 @@ cd backend && uv run uvicorn copilot.api:app --host 127.0.0.1 --port 8000   # te
 cd frontend && npm start                                                     # terminal 2
 ```
 
+The API reads the model names from `.env` (the cache key contains them). In a worktree without `.env`, pass the
+non-secret model settings as environment variables (copy the values from the shared `.env`, no key): otherwise every
+photo and the transcript are "not analysed" at $0 and the page stays nearly empty.
+
+After a reload, "Changes" is rebuilt from the API result (an edited item's `history[0]` is the copilot's draft). An
+uploaded visit whose run never finished (`/result` answers 409 `created` or `failed`) is started once more when its
+page opens; the board loads the result of visits the API lists as `stored` (after an API restart).
+
 On `/visits/hoffmann` (also Becker, Fischer) **Run the copilot** creates a new API visit from the cached test case
 with the same transcript (`testcase` in `visits.js`), runs it, and fills the page through `run-adapter.js`; photos come
 from `/api/visits/<id>/photos/<name>`. The flags panel lists the run's flags and follow-up questions. Edits and
