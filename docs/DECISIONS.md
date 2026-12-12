@@ -2,6 +2,23 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Answer accuracy: items that read every object of a kind (C4)
+
+- **Decided:** the error list of the cached eval (main 1515c22/dcd8b49) was grouped by root cause before any change: date of birth never extracted (10 items, personal-data topics are withheld from the model), items reading only `<type>:main` while the analyst puts facts on named objects (about 13), two analyst gate refusals (5), product scope overriding a settled answer (2), a photo distance guess outranking a spoken one (2), and facts the model never proposed (about 15: meter merging, both meter numbers, PV size wish, apply for a meter in c-002). Only the code-only groups are fixed here; prompts are unchanged, so the cache stays valid ($0).
+  - Four title hints get `entitySelector: "all <type>"`: "How is hot water supplied?" and "More information about the hot water" (`all hot_water`), the narrowest passage (`all hp_indoor_site`), the distance to the neighbours (`all hp_outdoor_site`).
+  - `select_claims` with `all`: visited-property entities only, `<type>:main` first, claims with no eligible fact left out unless nothing of that type is known.
+  - A Radio over several objects is filled only when every value seen on any object (resolved, or a weak one such as a photo's guess of the distance) picks the same option; otherwise it stays `needs_human`.
+  - On `aggregate: min` topics the Freetext shows the lowest point and names it ("passage height: 185 cm (beam)").
+  - Refine still records a planner's option edit on such an item, on the main entity; text over all objects (both meter numbers) stays out of the store as before.
+- **Why:** c-001's 300 l solar tank and attic instantaneous heater, c-003's boiler and solar tanks, the measured boiler-room door and the measured distances in c-001 and s-001 were in the store but on `hot_water:solar_tank`, `hp_indoor_site:boiler_room_door`, `hp_outdoor_site:side_passage`, and never reached the checklist.
+- **Result:** cache-only eval on main 7ac3337 with the C2 gate fixes below ($0): fully right 209 → 223 of 287, status right 234 → 242, choice right 65 → 75 of 94, Freetext match 23 → 27 of 52, 0 inventions, evidence 705/705, no item got worse.
+- **Rejected:**
+  - Keeping a settled answer when the customer declined the item's product ("Meter change needed?" sits in the PV block of a heat-pump-only visit, c-001/p-002). It filled s-002's heat-pump-block §14a item from the wallbox's "Module one", which the key marks must-not-fill: one invention. The two meter-change items stay `not_applicable`.
+  - Merging every `hp_outdoor_site` / `hp_indoor_site` entity into `main` in the store: a real second candidate site would be silently merged; the item-level rule keeps the objects apart and refuses when they disagree.
+  - Letting the consultant's "about fourteen metres" beat the photo's estimate of 8 m (c-002/p-001): they land in different options, so a person decides; resolver precedence is unchanged.
+  - Prompt changes for the facts the model never proposed: they need a paid refill and were not asked for.
+- Owner: C4 answer accuracy.
+
 ## 2026-12-12 — Transcript grounding: a number repeated in its own turn, and grid facts without a key (C2)
 
 - **Decided:** two changes to the checks after the model call in `copilot/transcript/analyst.py`; prompts unchanged, so the cache stays valid ($0).

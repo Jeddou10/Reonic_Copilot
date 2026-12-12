@@ -2521,6 +2521,26 @@
               "detail": "Category presenceTopic (solar thermal, existing PV; not wallbox) -> slot not_applicable only when the planner or a clear statement says False and every claim of the topic is an undisputed False with nothing opposing and no speaker waiting. Photos that saw nothing keep the slot missing with a confirm note. On a copy, before the planner's photos (planner wins)."
             },
             {
+              "id": "ans.allobjects",
+              "title": "Items that read every object of a kind (hot water, narrowest passage, distance to the neighbours)",
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "backend/src/copilot/answering/answer.py",
+                "data/catalog/item_topic_hints.json"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer_objects.py"
+              ],
+              "detect": {
+                "grep": "def is_all_selector",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "Hint entitySelector 'all <type>': visited-property entities only, main first. Checkbox ticks every object (solar tank + attic heater); Freetext names the object; aggregate-min topics answer with the lowest point ('185 cm (beam)'); a Radio fills only when every value seen on any object picks the same option. Cached eval with the C2 gate fixes: fully right 209 -> 223/287, choice 65 -> 75/94, 0 inventions."
+            },
+            {
               "id": "ans.segment",
               "title": "Model call only to map reworded items to a title hint (cut for now)",
               "status": "todo",
