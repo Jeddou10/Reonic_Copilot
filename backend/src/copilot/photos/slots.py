@@ -63,7 +63,9 @@ class Placement:
     usable: str
     confirmed_by: Literal["triage", "strong_check"] = "triage"
     retake: str | None = None
-    """Set when the strong model sees the subject but the slot's requirement is not met (e.g. unreadable text)."""
+    """Set when the subject is shown but the slot's requirement is not met (e.g. unreadable text)."""
+    retake_by: Literal["strong_check", "inspector"] = "strong_check"
+    """Who found the requirement unmet: the strong-model double-check, or the photo inspector (stage 4)."""
 
 
 @dataclass
@@ -263,6 +265,28 @@ def drop_unseen_registers(results: list[SlotResult], report: Any) -> None:
         res.notes = [n for n in res.notes if n not in stale]  # an empty slot has nothing left to confirm
         res.notes +=[f"Removed {p.file}: the inspector saw no 2.8.0 register ({unseen[p.file]})." for p in removed]
         _set_status(res)
+
+
+READING_TOPIC = "meter.reading_1_8_0"
+
+
+def flag_unreadable_readings(results: list[SlotResult], report: Any) -> None:
+    """Slots that ask for a readable 1.8.0 reading: when the inspector (stage 4) read EVERY placed photo and found the
+    1.8.0 reading not determinable on each, the photos stay (1.8.0 is on every meter, so they show the subject) but
+    each gets a retake reason, so the planner is asked for a sharper photo (a-001: glare; c-002: digits too small).
+    The double-check skips these optional slots, so nobody else would ask. Keyed on the reading only: meter serial
+    numbers are rarely legible and would flag every meter photo. Status is not changed (it is already needs_human
+    while the reading is unconfirmed); a retake the strong model already set is kept."""
+    unreadable = {p.file: next(nd.get("reason", "") for nd in p.not_determinable if nd.get("topic") == READING_TOPIC)
+                  for p in report.photos
+                  if not p.error and any(nd.get("topic") == READING_TOPIC for nd in p.not_determinable)}
+    for res in results:
+        if "meter_reading" not in res.slot.categories or "1.8.0" not in (res.slot.verify or ""):
+            continue
+        if not res.placements or not all(p.file in unreadable for p in res.placements):
+            continue
+        res.placements = [p if p.retake else replace(p, retake=unreadable[p.file] or "the 1.8.0 reading is not readable",
+                                                     retake_by="inspector") for p in res.placements]
 
 
 # ------------------------------------------------------------------------------------------------ strong-model double-check
@@ -488,6 +512,9 @@ def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> lis
     return out
 
 
+RETAKE_BY = {"strong_check": "Strong model", "inspector": "Photo inspector"}
+
+
 def flags_and_followups(results: list[SlotResult]) -> tuple[list[dict], list[dict]]:
     flags, followups = [], []
     for r in results:
@@ -505,7 +532,8 @@ def flags_and_followups(results: list[SlotResult]) -> tuple[list[dict], list[dic
         retakes = [p for p in r.placements if p.retake]
         if retakes and r.status == "needs_human" and len(retakes) == len(r.placements):
             flags.append({"id": f"photo-retake-{s.part_id[:8]}", "level": "low", "category": "quality",
-                          "text": f"{s.label}: shown, but not usable yet. Needed: {s.verify}. Strong model: {retakes[0].retake}",
+                          "text": f"{s.label}: shown, but not usable yet. Needed: {s.verify}. "
+                                  f"{RETAKE_BY[retakes[0].retake_by]}: {retakes[0].retake}",
                           "itemIds": [s.item_id],
                           "evidence": [{"type": "photo", "file": p.file, "note": p.retake} for p in retakes],
                           "suggestedAction": "Retake closer, steady and without flash or glare."})
