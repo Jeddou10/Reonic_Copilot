@@ -9,11 +9,47 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Result (cache only, $0, 514/514 calls from cache):** x-001 24/24 scored items in the output (was 4), 0 inventions, status right 5/24 (was 4), 10 consultant follow-ups (was 0). The other 9 visits: no existing item changed status or value, flags and follow-ups identical; each now also lists the "Photo quality check" Checkbox items (no topic covers them) as `needs_human`. All visits: coverage 307/307 (was 287), status right 235 (was 234), inventions 0 of 170 answered at-risk items.
 - **Rejected:** `missing` for unlinked items (claims a search that never happened); one placeholder only in assembly (loses the reason per item); fuzzy title matching of photo slots or topics to answer x-001 (attached wrong slots in an earlier review; a topic proposer is a model call, not cached, so it needs the user's OK).
 - Owner: A2 checklist assembly / C4 Item Answerer.
+## 2026-12-12 — After a Refine edit, a warning the planner's answer contradicts is settled, also when the store cannot hold the edit (C5/stage 10)
+
+- **Decided:** `flags.rules.run` takes `planner_answers` (the planner's filled Refine answers; photo slots and not_applicable excluded). It applies only when every in-scope item that asks about a warning's topics has such an answer and no planner correction for those topics reached the Fact Store; otherwise the rules already ran on the planner's value. Then:
+  - the neighbour warning goes only for a band of 10 m or more ("10-20", "20-50", ">50"), and "<5" or "5-10" keep it;
+  - the passage rule drops only its "not measured" reminder, because "too narrow" stays and free text is not parsed;
+  - a generic conflict or a Fact Store question goes on any filled answer, because the planner chose;
+  - every other rule, including the safety rules (asbestos, listed building), only follows the store.
+- **Why:** the E2E fast check found that after the planner answered the neighbour distance "Detached (> 50 m)" on c-001, the "about 3 m" flag and its question stayed. A band, a two-topic Freetext or an "other" option is not a single store value, so refine writes no correction. This is the "corrections ripple" trap. Verified through the API at $0: "> 50 m" removes the flag and its question, and "< 5 m" keeps it.
+- **Rejected:**
+  - settling every warning whose items were all answered (the first version of #95). The review showed that an N/A answer dropped the listed-building safety flag, and that a "<5" band or "60 cm wide" removed warnings the planner had just confirmed.
+  - recording a band as a number, which invents a value.
+- **Open (pre-existing, minor):** a store correction from an earlier edit stays active when a later edit on the same item writes none (Checkbox ticked one option, then two), so its rule can still follow the earlier value.
+- Owner: C5 flags / stage 10 Refine.
+## 2026-12-12 — Board "New visit" uploads the original files to the API; the API's visit list is the board's source for them (D3)
+
+- **Decided:** with `/api/health` answering, "New visit" asks for the homeowner, address, systems, photos, a **transcript JSON file** (Reonic format, checked as JSON in the browser; the free-text box stays for the simulated flow only), an optional checklist JSON (else the API uses the example checklist and warns) and an optional voice note. It sends the **original** photo files (the 960 px copy is only the thumbnail) to `POST /api/visits` with `meta` {name, address, systems, installer, date, visitEnd} and the id `<slug of the name>-<base36 time>` (the API's slug rule, fresh per upload), starts the run and opens `/visits/<id>`, which waits for the result like a test-case run. A 422 lists every problem and the warnings under the form. The board adds a card for every `source: upload` visit `GET /api/visits` lists (with its answers once done), and a visit page whose id the tab does not know asks the API, so an uploaded visit survives a new tab and an API restart. Nothing of an API visit's photos is kept in sessionStorage (the cover is the API photo URL).
+- **Why:** a re-encoded photo misses the model cache (refused at $0, research U8); live c-001 with the 12 photos renamed `IMG_0001.jpeg`…: 65/65 calls cached, $0. The API needs the transcript as JSON (a pasted conversation is refused). Voice notes: at $0 an uncached recording is uploaded but reported "1 voice note(s) not analysed" (checked live); the form says so instead of promising a transcription.
+- **Rejected:** keeping the typed transcript box for API visits (always refused); storing uploaded photos as data URLs (tab storage limit, cache miss).
+- Owner: D3 frontend.
+
+## 2026-12-12 — A refined measurement stands when its first figure is no fact (C2)
+
+- **Decided:** in `_commit` (`_remeasured`), a `measured` value that the model links as a correction stands as said, without `supersedes`, when all of these hold:
+  - the earlier figure is not a recorded fact;
+  - it was said by the same speaker, 1–3 turns before;
+  - the correcting turn has no hedge and no question.
+  - no other figure is selected on the same topic. Otherwise, on `min` topics an earlier wrong figure would still win; this guard was added after the review of PR #94.
+
+  Before, the topic was held as `unverified_correction`.
+- **Why:** after the prompt v3 refill, c-003's passage width ("Hold on. Yeah, the frame takes some off. Seventy-six clear.", linked to "The door is... eighty.") was held back by grounding, not missed by the model. The passage answer said only "185 cm".
+- **Results** (cache-only eval on main 1515c22, $0):
+  - c-003 passage has 76 again; status right 26 → 27 in c-003; Freetext 22 → 23/52; fully right 208 → 209; 0 inventions.
+  - c-002 and p-001 also get the roof pitch "The drone says twenty-eight degrees", which corrects "Earlier I said about twenty-five". It is right, but not in the key.
+- **Still held (tests):** a figure by another speaker, a figure more than 3 turns back, a value that is not `measured`, a hedge, a question.
+- **Not changed:** the c-003 "passage" flag. 76 × 185 cm is above the limits (70 / 180 cm). The flag counted before the refill only because the "not measured" reminder fired by mistake. The limits stay; c-003 is held out.
+- Owner: C2 grounding.
 
 ## 2026-12-12 — Transcript cache refilled after extract prompt v3; this laptop's budget guard raised to $22
 
 - **Decided (user-approved):** after #90 changed the extract prompt, every transcript cache key changed, so all 10 test visits were refilled on sol, with a total cap of $8 and a per-visit cap of $2. **Cost: $6.69.** Every window was read, with 0 errors and 0 contract errors. To fit it, `COPILOT_MACHINE_BUDGET_USD` on this laptop went from 15 to 22. This laptop's cost log is now at $16.70; the team total stays under the $60 guard, which is checked by hand in STATUS.
-- **Result (cache only, $0, main b9d0cf1):** the c-002 and p-001 timelines are now 4_6_months; c-003, p-003 and s-002 stay right; 0 inventions; status right 234/287 (230 before the prompt change). One regression, c-003's narrow-passage flag: the width "Seventy-six" was not extracted, only the height of 185 cm. This was sent to the C2 owner.
+- **Result (cache only, $0, main b9d0cf1):** the c-002 and p-001 timelines are now 4_6_months; c-003, p-003 and s-002 stay right; 0 inventions; status right 234/287 (230 before the prompt change). c-003's passage flag went off. That was not a regression: the old hit was a "passage not measured" gap reminder raised while the store had no passage facts, and 76 × 185 cm is within the limits. The real loss was the 76 cm width: the model read it, but grounding held it back as `unverified_correction` (it corrects "eighty", which was never a fact). Fixed in code by #94, with no refill.
 - **Rejected:** refilling only the three timeline visits (the other seven would have had no transcript facts in the eval); skipping the refill (main's eval had no transcript facts after the prompt change).
 - Owner: C4 (Cross-Check and Item Answerer), running the eval for C2.
 

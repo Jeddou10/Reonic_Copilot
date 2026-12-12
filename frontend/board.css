@@ -114,6 +114,9 @@
 .thumbs img { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; }
 .thumb-remove { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--surface); font-size: 13px; line-height: 20px; }
 .form-error { color: var(--red); font-size: 13.5px; font-weight: 500; }
+.form-error ul { margin: 4px 0 0; padding-left: 18px; }
+.form-error .form-warnings { margin-top: 6px; color: var(--ink-2); font-weight: 400; }
+.field-hint { color: var(--ink-2); font-size: 12.5px; font-weight: 400; }
 .new-visit-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---------- narrow screens ---------- */

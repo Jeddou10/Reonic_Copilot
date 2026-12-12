@@ -87,6 +87,20 @@ def test_option_shared_by_several_values_is_not_a_store_correction(first):
     assert new.filled["items"][tile["id"]]["status"] == "filled"
 
 
+def test_two_topic_freetext_edit_settles_its_rule_flag(first):
+    """A Freetext answer on two topics (passage width and height) is no store correction: the "passage not measured"
+    reminder about it must still go once the planner has answered (fast check M1: corrections ripple)."""
+    passage = item_by(first, "What are the dimensions of the narrowest", "Freetext")
+    flag = next(f for f in first.filled["flags"] if f["id"] == "rule-access_too_narrow")
+    assert passage["id"] in flag["itemIds"]
+    new, rep = refine(first, [Edit(passage["id"], "Planner", {"text": "75 cm wide, 190 cm high"})], mode="offline")
+    assert rep.applied and not rep.store_corrections
+    assert "rule-access_too_narrow" not in {f["id"] for f in new.filled["flags"]}
+    assert "rule-access_too_narrow" in rep.flags_removed
+    assert not any(passage["id"] in q.get("itemIds", []) for q in new.filled["followUps"])
+    assert new.run["contractErrors"] == []
+
+
 def test_image_edit_settles_its_photo_flags_and_checks_files(first):
     missing = [f for f in first.filled["flags"] if f["id"].startswith("photo-missing-")]
     assert missing, "c-001 should have a required photo missing"

@@ -21,11 +21,18 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
+**After the passage-width fix (#94, 2026-12-12, main bc36659, cache only, $0):** inventions 0 of 165; evidence 672/672;
+answered 287/307; status right 234/287; fully right **209/287**; choice 65/94; Freetext text match **23/52**; conflicts
+2/2; flags 25/40. c-003's narrowest passage reads 76 × 185 cm again; c-002 and p-001 also fill the roof pitch of 28
+degrees, from the drone reading that corrects "about twenty-five" (right, though not in the key). Report:
+`eval/results/<time>-eval-width-fix/report.md` (local).
+
 **After extract prompt v3 and a transcript cache refill (2026-12-12, main b9d0cf1, cache only, $0; the refill cost $6.69):**
 inventions 0 of 165 answered at-risk items; evidence 669/669; scored items answered 287/307; status right **234/287**
 (82%); fully right 208/287; choice right 65/94; Freetext text match 22/52; conflict recall 2/2; flag recall 25/40. All
-five spoken timelines are right (c-002, p-001, s-002: 4-6 months; c-003, p-003: 2-3 months). One regression: c-003's
-narrow-passage flag (width not extracted, only the 185 cm height). Report: `eval/results/<time>-eval-refill-v3/report.md` (local).
+five spoken timelines are right (c-002, p-001, s-002: 4-6 months; c-003, p-003: 2-3 months). c-003's passage flag went
+off, correctly: the old hit was a "not measured" gap reminder, and 76 × 185 cm is within the limits. The 76 cm width was
+read but held back by grounding as an unverified correction until #94. Report: `eval/results/<time>-eval-refill-v3/report.md` (local).
 
 **After the c-003 timeline fix (2026-12-12, `fix/C2-timeline-rest` on main 2677d63, cache only, $0):** inventions 0;
 evidence 657/657; status right **230/287** of answered (was 229), 230/307 of all scored (75%); fully right 206/287; choice
