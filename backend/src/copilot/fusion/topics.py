@@ -36,6 +36,10 @@ class Topic(BaseModel):
     absence_is_local: bool = False
     """Presence of a system that can be out of a photo's frame (a balcony PV kit, collectors on another roof face):
     when someone says it exists, photos that did not see it rank below that statement and do not dispute it."""
+    consultant_decides: bool = False
+    """The answer is the consultant's own technical call (do the meters need merging?): the consultant saying what
+    they would do ("then we'd merge those into one") states it, so the transcript analyst does not refuse it as a
+    mere suggestion. Only for talk topics that take `stated` facts; never for customer wishes."""
     unit: str | None = None
     values: list[str] | None = None
     tolerance: float | None = None
@@ -50,6 +54,9 @@ class Topic(BaseModel):
             raise ValueError(f"{self.key}: objectId needs an id topic")
         if self.absence_is_local and self.compare != "presence":
             raise ValueError(f"{self.key}: absenceIsLocal needs a presence topic")
+        if self.consultant_decides and (self.entity == "customer" or "talk" not in self.sources
+                                        or "stated" not in self.eligible_kinds):
+            raise ValueError(f"{self.key}: consultantDecides needs a talk topic with stated facts, not a customer one")
         if self.aggregate is None:
             return self
         if self.aggregate not in AGGREGATES:

@@ -57,6 +57,8 @@ HEDGE = re.compile(r"\b(?:i think|i guess|i believe|maybe|perhaps|probably|rough
 SUGGESTION = re.compile(r"\b(?:we would|we'd|i would|i'd|could|should|recommend\w*|suggest\w*|"
                         r"wir würden|würde ich|ich würde|könnten|sollten|empfehle\w*|schlage\w* vor|"
                         r"on pourrait|je propose|je conseille|nous pourrions|نقترح|ننصح)(?!\w)", re.IGNORECASE)
+# On a topic the consultant decides (`consultantDecides`), "we'd merge those" is the decision; "could" stays a mere option.
+POSSIBILITY = re.compile(r"\b(?:could|könnten|on pourrait|nous pourrions)(?!\w)", re.IGNORECASE)
 PHOTO_GENERIC_OPEN = re.compile(
     r"\b(?:(?:i|we)(?:['’]ll| will)|let me)\s+(?:just\s+)?(?:take|snap)\s+(?:a|another|one more)\s+"
     r"(?:photo(?:graph)?|picture)\b|\b(?:ich|wir)\s+(?:mache[n]?|werde[n]?)\s+(?:noch\s+)?(?:ein|das)\s+foto\b",
@@ -226,7 +228,8 @@ def _topics(store: FactStore) -> dict:
 
 
 def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str, str], topics: dict,
-            model: str, report: TranscriptReport) -> Grounded | None:
+            model: str, report: TranscriptReport, consultant_decides: frozenset[str] = frozenset()) -> Grounded | None:
+    """`consultant_decides`: topic keys whose answer is the consultant's own call (topics.json `consultantDecides`)."""
     c = candidate
     support = locate(c.evidence, allowed)
     context = locate(c.context, allowed) if c.context else None
@@ -273,7 +276,8 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
                 turn.text, offset, c.evidence.quote, has_context=context is not None)):
             report.refused["unverified_photo_announcement"] += 1
         elif (role == "consultant" and c.kind in {"stated", "announced"}
-              and SUGGESTION.search(_near(turn.text, offset, c.evidence.quote))):
+              and SUGGESTION.search(near := _near(turn.text, offset, c.evidence.quote))
+              and (c.topic not in consultant_decides or POSSIBILITY.search(near))):
             report.refused["consultant_suggestion"] += 1
         elif c.kind in {"stated", "measured"} and HEDGE.search(hedge_text) \
                 and "hedged" not in topic["kinds"]:
@@ -755,6 +759,7 @@ def _extract_source(store: FactStore, llm: LLM, report: TranscriptReport, file: 
         report.errors.append({"step": "extract", "file": file, "reason": "no_verified_speakers"})
         return
     topic_catalog = _topics(store)
+    consultant_decides = frozenset(t.key for t in store.catalog.topics.values() if t.consultant_decides)
     prompt = load_prompt(PROMPTS / "extract.md")
     rows: list[Grounded] = []
     for turn in source:
@@ -778,7 +783,7 @@ def _extract_source(store: FactStore, llm: LLM, report: TranscriptReport, file: 
             continue
         report.completed_windows += 1
         for candidate in batch.parsed.facts:
-            fact = _ground(candidate, allowed, roles, topic_catalog, batch.model, report)
+            fact = _ground(candidate, allowed, roles, topic_catalog, batch.model, report, consultant_decides)
             if fact:
                 rows.append(fact)
     if replay_inputs is None or (report.completed_windows and not report.errors):
