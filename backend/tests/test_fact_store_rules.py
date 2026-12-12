@@ -548,3 +548,23 @@ def test_unit_then_number_is_refused_whatever_the_unit_field_or_spelling():
     assert store.fact(fid).value == 14
     fid = ok(store, said("heating.power_kw", "thirty-five kilowatt", "measured", 4, lines[4][1]))  # unit tied to 35
     assert store.fact(fid).value == 35
+
+
+def test_one_metre_twenty_is_one_value_but_a_meter_reading_keeps_its_number():
+    """Fast check on PR #33: "One metre twenty" with `unit: m` and "1 m 20" still stored 20 (the unit is tied to "one",
+    so the first guard missed it), while the guard wrongly refused meter readings and years after "meter"/"metres"."""
+    lines = [("Speaker 1", "One metre twenty."), ("Speaker 1", "1 m 20"), ("Speaker 1", "Meter 48213"),
+             ("Speaker 1", "The meter: 48213."), ("Speaker 2", "In metres? 2019 we built the house."),
+             ("Speaker 1", "Boiler kW 24, 2005."), ("Speaker 1", "Meters, two fifty ceiling.")]
+    store = store_with(lines, {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    for value, seg, kw in [(20, 0, {"unit": "m"}), (20, 0, {}), (1, 0, {}), ("one metre twenty", 0, {}),
+                           (20, 1, {}), ("1 m 20", 1, {})]:
+        res = store.record_fact(said("hp_outdoor.distance_to_neighbour_m", value, "measured", seg, lines[seg][1], **kw))
+        assert not res.ok, (value, seg, kw)
+    res = store.record_fact(said("hp_indoor.passage_height_cm", 100, "measured", 0, lines[0][1]))
+    assert not res.ok
+    assert store.fact(ok(store, said("meter.reading_1_8_0", 48213, "stated", 2, lines[2][1]))).value == 48213
+    assert store.fact(ok(store, said("meter.reading_1_8_0", "48213", "stated", 3, lines[3][1]))).value == 48213
+    assert store.fact(ok(store, said("property.build_year", 2019, "stated", 4, lines[4][1]))).value == 2019
+    assert store.fact(ok(store, said("heating.power_kw", 24, "measured", 5, lines[5][1]))).value == 24  # a label
+    assert store.fact(ok(store, said("hp_indoor.ceiling_height_cm", 250, "measured", 6, lines[6][1]))).value == 250
