@@ -3387,9 +3387,9 @@
               "title": "Site Assistant records, reviews and submits completed installer notes",
               "status": "done",
               "task": "D8",
-              "detail": "House recorder, preview and upload fallback; source-specific evidence, prioritized follow-ups and a non-blocking alert. Chromium fake-mic smoke passed; mobile Safari is a pilot check.",
-              "files": ["frontend/site-assistant.js", "frontend/app.js"],
-              "tests": ["frontend/test-site-assistant.mjs"],
+              "detail": "House recorder, preview and upload fallback; source-specific evidence, prioritized follow-ups and a non-blocking alert. A right-hand drawer (bottom sheet on phones) opened from a floating mic button with a review-count badge; the area panel shows a clickable checklist overview while no area is picked. Chromium fake-mic smoke passed; mobile Safari is a pilot check.",
+              "files": ["frontend/site-assistant.js", "frontend/checklist-overview.js", "frontend/app.js"],
+              "tests": ["frontend/test-site-assistant.mjs", "frontend/test-checklist-overview.mjs"],
               "detect": {"grep": "function mountAssistant", "path": "frontend/site-assistant.js"},
               "updated": "2026-12-12"
             },

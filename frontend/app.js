@@ -14,6 +14,7 @@ import {
   cameraToast, checkUnavailable, includeByDefault, photoCheckState, sendPhotosLabel,
 } from './api-client.js';
 import { mountAssistant } from './site-assistant.js';
+import { checklistOverview } from './checklist-overview.js';
 
 const icons = {
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -431,9 +432,13 @@ function renderPanel(index) {
       arrived || evidence.excerpts?.length || evidence.voiceNotes?.length
         ? button('button button-quiet', () => openEvidence(area.name, { ...evidence, image: arrived ? areaPhoto(area) : undefined }), 'View evidence')
         : null));
-  areaDetail.replaceChildren(photo, body);
+  const back = button('panel-back', showChecklistGlance, icon('list'), element('span', '', 'Overview'));
+  back.setAttribute('aria-label', 'Back to the checklist overview');
+  areaDetail.replaceChildren(photo, body, back);
   areaDetail.dataset.area = area.icon;
   areaDetail.dataset.mode = 'area';
+  areaDetail.setAttribute('aria-live', 'polite');
+  areaDetail.setAttribute('aria-label', 'Selected area');
 
   pins.forEach((pin, i) => pin.setAttribute('aria-pressed', String(i === index)));
   options.forEach((option, i) => option.setAttribute('aria-pressed', String(i === index)));
@@ -443,7 +448,85 @@ function selectArea(index) {
   const changed = index !== activeArea;
   activeArea = index;
   house?.focus(index);
-  if (changed || !areaDetail.childElementCount) renderPanel(index);
+  if (changed || areaDetail.dataset.mode !== 'area') renderPanel(index);
+  assistant.render();
+}
+
+/* ---------- checklist overview: the side panel while no area is picked ---------- */
+
+let glanceSignature = '';
+
+// Progress, open issues and one clickable row per component; a row opens that component's details.
+function renderChecklistGlance({ force = false } = {}) {
+  if (!model || areaDetail.dataset.mode === 'area') return;
+  const data = checklistOverview(model);
+  const signature = JSON.stringify([data, finalized]);
+  if (!force && signature === glanceSignature && areaDetail.dataset.mode === 'overview') return;
+  glanceSignature = signature;
+  const had = areaDetail.contains(document.activeElement) ? document.activeElement.dataset.slug : null;
+
+  const ring = element('span', 'glance-ring', element('span', 'glance-ring-value', `${data.percent}%`));
+  ring.style.setProperty('--p', data.percent);
+  ring.setAttribute('aria-hidden', 'true');
+  const title = element('h2', 'glance-title', 'Checklist overview');
+  title.id = 'glance-title';
+  title.tabIndex = -1;
+  const head = element('header', 'glance-head', ring,
+    element('div', 'glance-head-text', title,
+      element('p', 'glance-sub', `${data.filled} of ${data.total} answered`, finalized ? null : ' · still drafting')));
+  const stat = (name, tone, text) => element('li', `glance-stat glance-stat-${tone}`, icon(name), element('span', '', text));
+  const stats = element('ul', 'glance-stats',
+    data.open ? stat('alert', 'open', `${data.open} to resolve`) : stat('check', 'done', finalized ? 'Nothing to resolve' : 'No issues yet'),
+    data.missingPhotos ? stat('camera', 'open', `${data.missingPhotos} ${data.missingPhotos === 1 ? 'photo' : 'photos'} missing`) : null,
+    data.conflicts ? stat('swap', 'conflict', `${data.conflicts} ${data.conflicts === 1 ? 'conflict' : 'conflicts'}`) : null);
+  stats.setAttribute('aria-label', 'Checklist status');
+
+  const marks = (row) => {
+    if (row.status === 'sign') return [element('span', 'glance-note', 'To sign')];
+    if (row.status === 'settled') return [element('span', 'glance-note glance-note-done', icon('check'), 'Done')];
+    if (row.status === 'waiting') return [element('span', 'glance-note', 'Waiting')];
+    return [
+      row.conflicts ? element('span', 'glance-mark glance-mark-conflict', icon('swap'), String(row.conflicts)) : null,
+      row.missing + row.review ? element('span', 'glance-mark glance-mark-open', icon('help'), String(row.missing + row.review)) : null,
+      row.photos ? element('span', 'glance-mark glance-mark-open', icon('camera'), String(row.photos)) : null,
+    ];
+  };
+  const rows = data.rows.map((row) => {
+    const bar = element('span', 'glance-bar', element('span', 'glance-bar-done'), element('span', 'glance-bar-open'));
+    bar.style.setProperty('--answered', row.size ? row.answered / row.size : 0);
+    bar.style.setProperty('--open', row.size ? row.open / row.size : 0);
+    const marksNode = element('span', 'glance-marks', ...marks(row));
+    const control = button(`glance-row glance-row-${row.status}`, () => openDetail(row.slug),
+      element('span', 'section-icon', icon(row.icon)),
+      element('span', 'glance-row-main',
+        element('span', 'glance-row-top', element('span', 'glance-row-name', row.name),
+          element('span', 'glance-row-count', row.status === 'sign' ? String(row.size) : `${row.answered}/${row.size}`)),
+        element('span', 'glance-row-bottom', bar, marksNode)),
+      icon('chevron-right'));
+    control.dataset.slug = row.slug;
+    control.setAttribute('aria-label', `${row.label} Open details.`);
+    return element('li', '', control);
+  });
+  const list = element('ul', 'glance-list', ...rows);
+  list.setAttribute('aria-labelledby', 'glance-title');
+  areaDetail.replaceChildren(element('div', 'glance', head, stats, list,
+    element('p', 'glance-tip', 'Pick a spot on the house for its photo and evidence.')));
+  areaDetail.dataset.mode = 'overview';
+  delete areaDetail.dataset.area;
+  // Redrawn after every edit and run: not read out each time; the rows say their own state.
+  areaDetail.setAttribute('aria-live', 'off');
+  areaDetail.setAttribute('aria-label', 'Checklist overview');
+  if (had) areaDetail.querySelector(`.glance-row[data-slug="${CSS.escape(had)}"]`)?.focus();
+}
+
+function showChecklistGlance() {
+  activeArea = -1;
+  house?.overview();
+  pins.forEach((pin) => pin.setAttribute('aria-pressed', 'false'));
+  options.forEach((option) => option.setAttribute('aria-pressed', 'false'));
+  areaDetail.dataset.mode = '';
+  renderChecklistGlance({ force: true });
+  areaDetail.querySelector('.glance-title')?.focus({ preventScroll: true });
   assistant.render();
 }
 
@@ -1624,6 +1707,7 @@ const assistant = mountAssistant(document.querySelector('#site-assistant'), {
       image: photo ? { src: apiPhotoSrc()(photo.file), alt: 'Photo evidence' } : undefined });
   },
   canAlert: () => !api.busy && !detailState?.editing && !detailPanel.open && !document.querySelector('dialog[open]'),
+  launcher: document.querySelector('.assistant-fab'),
 });
 detailPanel.addEventListener('close', () => assistant.render());
 dialog.addEventListener('close', () => assistant.render());
@@ -1679,6 +1763,7 @@ function rebuild(changed = new Set()) {
   renderOverview();
   renderVisitStatus();
   updateAreas();
+  renderChecklistGlance();
   if (detailState && detailPanel.open) renderDetail({ keepScroll: true });
   if (!changed.size) return;
   for (const component of model.components) {
@@ -1913,6 +1998,7 @@ function arrive(update, { by = 'pipeline' } = {}) {
     options.forEach((option) => option.setAttribute('aria-pressed', 'false'));
     areaDetail.replaceChildren();
     areaDetail.dataset.mode = '';
+    renderChecklistGlance({ force: true });
   }
   const issues = model.actionable.length;
   const result = update.type === 'complete'
@@ -2574,9 +2660,7 @@ function openVoiceNote() {
   const section = document.querySelector('#site-assistant');
   const record = section?.querySelector('[data-assistant="record"]');
   if (!api.filled || !section || section.hidden || !record || record.hidden || record.disabled) return false;
-  section.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
-  record.focus({ preventScroll: true });
-  return true;
+  return assistant.open({ focus: 'record' });
 }
 
 for (const control of addButtons) control.addEventListener('click', () => {
