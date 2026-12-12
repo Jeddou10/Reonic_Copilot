@@ -2,6 +2,20 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — WhatsApp and email messages fill the checklist like a voice note (A5)
+
+- **Decided:** `POST /api/visits/{id}/text-notes` takes one WhatsApp or email message's text. It runs through the post-run voice-note path with the transcript already given: one segment per sentence, then the same extraction, grounding and Refine. No speech-to-text call is made.
+  - **Evidence:** typed `voice_note`, with file `<channel>-<id>.txt`. The contract and every quote check stay the same.
+  - **Duplicates:** the same text twice is one note.
+  - **Replay:** after a restart, the note is replayed from its saved evidence without a model call.
+- **Why:** before this, WhatsApp and email submissions only got a short side-panel summary (`/api/input`). They never reached the fact store or the checklist. The user asked for them to enter the system like the transcript (12 Dec, 22:30, after the feature freeze, by the user's decision).
+- **Spend:** a new message needs one text-model call. With no `maxUsd`, it follows the server's note allowance exactly like `/voice-notes` (the user's 12 Dec decision in PR #139). With `COPILOT_API_MAX_USD=0`, the message is kept and marked `not_analysed` unless its analysis is cached; it can be retried with a `maxUsd`.
+- **Limits:**
+  - Like voice notes, a message's facts count as the consultant's. A customer's wish written in an email is therefore not recorded as the customer's wish.
+  - A dedicated `whatsapp`/`email` evidence type is left for later. It would touch the gate, verify and quote checks.
+- **Rejected:** a separate extraction for messages, which would bypass grounding.
+- Owner: A5 API (with the D3 frontend, which forwards each ready text message of the open visit).
+
 ## 2026-12-12 — No upper spend limit; photos while recording; a clear "no" needs no photo (A5, C6)
 
 - **Decided (user, 12 Dec evening):** nothing caps LLM spend by default. `COPILOT_BUDGET_USD`, `COPILOT_MACHINE_BUDGET_USD` and `COPILOT_INPUT_MAX_USD` are unset by default = no limit (the cost log still records every call); the fixed $0.10 per voice note (`NOTE_MAX_USD`) and its 3000-output-token squeeze are gone; a voice note sent without `maxUsd` (what the page sends) uses the server allowance instead of cached answers only. Any number set in `.env` still works as a limit, and an explicit 0 still means cached answers only (the eval relies on it).
