@@ -37,7 +37,7 @@ Side tables: **entities**, **speaker roles**, **item-topic map** (per checklist,
 | Fact | entity, topic, normalized `value`, `candidates`, `raw`, `kind`, `speakerRole`, `evidence[]`, `photoQuality[]`, `confidence`, `supersedes`, `status`, `verification`, `extractedBy` | Extractors via `record_fact`, Verifier sets status |
 | Claim | entity, topic, `value`, `status` resolved/conflict/unknown/needs_human, `winner`, `factIds`, `opposing`, `rule`, `explanation` | Resolver (code) |
 | Open question | entity, topic, `reason`, `target`, allowed values, candidate photos or segments, `status`, answer fact | Resolver, Cross-Check, Flags |
-| Speaker role | transcript label -> consultant/homeowner/other_present/media, evidence segments | Transcript Analyst, checked by Verifier |
+| Speaker role | transcript label -> consultant/homeowner/other_present/media/unknown, evidence segments | Transcript Analyst, checked by Verifier |
 | Item-topic link | checklist item -> topics, entity selector, value -> part id map | Generated once per checklist, verified against it |
 
 ### Fact kinds
