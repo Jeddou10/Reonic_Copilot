@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Flag numbers come from the settled claim (C5)
+
+- **Decided:** `flags.rules._number` (neighbour distance, passage width and height) uses the claim's value when the claim is settled and undisputed; only a disputed or unsettled claim falls back to the smallest value anyone gave, worded "not confirmed".
+- **Why:** p-002: the consultant's tape measure (6.20 m) beats the homeowner's guess (3 m), yet the flag said "about 3 m" because it took the minimum over every value said, the losing guess included (reported by the Cross-Check session while building #71).
+- **Rejected:** always the minimum (states a value the resolver rejected as if it were the reading).
+- Owner: C5 (supervisor session).
+
 ## 2026-12-12 — Transcript facts run before photo slots (stage order fix)
 
 - **Decided:** in `run_visit`, stage 5 (transcript facts) now runs right after ingest, before triage and slot assignment. The product-scope topics (`customer.wants_heat_pump`, `customer.wants_pv`) have `sources: ["talk"]`, and slot assignment (stage 3) asks the Fact Store which products were declined; before, it asked before any transcript fact existed, so a declined heat pump still got `missing` heat-pump photo slots with missing-photo flags and follow-ups.
