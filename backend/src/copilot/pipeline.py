@@ -49,6 +49,7 @@ from copilot.photos import slots as slotmod
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis
 from copilot.photos.panels import panel_checker
+from copilot.scores import visit_scores
 from copilot.transcript import analyst, voice_notes
 
 PIPELINE_VERSION = "0.2.0"
@@ -256,8 +257,12 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         with tracer.run("site-visit", session_id=visit.visit_id, tags=[f"mode:{mode}"], input=trace_input(visit),
                         metadata={"pipelineVersion": PIPELINE_VERSION,
                                   "checklistType": visit.checklist.get("type", "")}) as trace:
-            result = _run_visit(visit, **args, tracer=tracer)
+            ref = tracer.trace_ref()
+            result = _run_visit(visit, **args, tracer=tracer, trace_ref=ref)
             trace.update(output=trace_output(result))
+            for s in visit_scores(result.run, result.filled):  # online evaluation, code only (copilot.scores)
+                tracer.score(ref and ref["id"], s.name, s.value, data_type=s.data_type, comment=s.comment,
+                             metadata=s.metadata)
     finally:
         tracer.flush()  # also after a crash, so the ERROR trace arrives; short CLI runs exit right after
     return result
@@ -284,7 +289,7 @@ def trace_output(result: PipelineResult) -> dict[str, Any]:
 
 def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bool, llm: Any,
                max_usd: float | None, out_root: Path | None, workers: int,
-               tracer: Tracer | None = None) -> PipelineResult:
+               tracer: Tracer | None = None, trace_ref: dict[str, str] | None = None) -> PipelineResult:
     started = datetime.now(UTC)
     timer = _Timer(tracer)
 
@@ -386,6 +391,7 @@ def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bo
         "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                 "newSpendUsd": filled["stats"]["costUsd"]},
         "contractErrors": contract_errors(filled),
+        **({"trace": trace_ref} if trace_ref else {}),
     }
     if run_dir is not None:
         _save(run_dir, filled, run, slot_results, store, report, talk, grounding)

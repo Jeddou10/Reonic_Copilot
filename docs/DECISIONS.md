@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Online evaluation: code-only scores on every visit trace and planner corrections from Refine (A1)
+
+- **Decided (user chose P0 + P1):** `copilot.scores` sends Langfuse scores, named after what they measure, to each `site-visit` trace. P0, from run.json and the checklist: `evidence_dropped` and `answers_removed` (grounding verifier), `contract_errors`, `items_open_share` (missing/needs_human/conflict among the items that apply; signatures and `not_applicable` left out) and `sources_incomplete` (a transcript window, photo or voice note not analysed; the comment says which). P1: Refine adds `answer_corrected` (BOOLEAN) for every item the planner edits for the first time: 1 if the edit changed our answer, 0 if it kept it; metadata holds the status before, so "we left it open" and "we were wrong" can be told apart. Re-edits are the planner changing their own answer and are not scored. `run_visit` stores the trace id and URL in run.json (`trace`), so Refine can score the right trace later.
+- **Why:** the Langfuse skill's eval guide says to start from signals the app already has, and not to default to a model judge. These cost $0, are deterministic and testable, and `answer_corrected` is the real-world signal of answer quality once planners use the app. Checked on c-001 with two edits: 7 scores in Langfuse with the right names, types and values.
+- **Rejected / deferred:** an LLM-as-a-judge evaluator in Langfuse (e.g. "fact supported by quote"): code already checks quotes verbatim, it would cost OpenAI credit on every visit and must be calibrated first. An outcome signal (offer accepted) has no data yet.
+- Owner: A1 (LLM wrapper and tracing).
+
 ## 2026-12-12 — Langfuse: one trace per visit with a span per stage; text and voice calls traced too (A1)
 
 - **Decided:** `run_visit` wraps every visit in one `site-visit` trace (session = visit id, user from `LANGFUSE_USER_ID`, environment from `LANGFUSE_ENVIRONMENT`, default `development`). The input is a visit summary (counts and file names, no transcript text) and the output is the checklist outcome (statuses, flags, grounding, contract errors, cost). Each stage is a span, and every model call is a generation inside its stage: `vision_json` as before, now also `text_json` (instructions and window as system/user messages) and `transcribe_audio` (audio type and length only, never the recording or its file name). Thread pools in triage and the inspector use `copilot.llm.context_map`, so calls made in worker threads stay inside the trace.

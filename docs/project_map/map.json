@@ -2936,7 +2936,8 @@
           ],
           "description": "The only module that calls OpenAI.",
           "paths": [
-            "backend/src/copilot/llm"
+            "backend/src/copilot/llm",
+            "backend/src/copilot/scores.py"
           ],
           "points": [
             {
@@ -3106,6 +3107,22 @@
                 "path": "backend/src/copilot/llm/client.py"
               },
               "updated": "2026-12-11"
+            },
+            {
+              "id": "llm.online-scores",
+              "title": "Online evaluation: code-only quality scores on every visit trace, plus planner corrections from Refine",
+              "status": "done",
+              "task": "A1",
+              "detail": "copilot.scores: evidence_dropped, answers_removed, contract_errors, items_open_share (signatures and not_applicable left out), sources_incomplete on each site-visit trace; answer_corrected (BOOLEAN) per item the planner edits for the first time in Refine, on the visit's trace (run.json trace.id). $0, no model call. Checked on c-001 + 2 edits: 7 scores in Langfuse (v3 scores API).",
+              "files": [
+                "backend/src/copilot/scores.py",
+                "backend/tests/test_scores.py"
+              ],
+              "detect": {
+                "grep": "def visit_scores",
+                "path": "backend/src/copilot/scores.py"
+              },
+              "updated": "2026-12-12"
             },
             {
               "id": "llm.cascade",

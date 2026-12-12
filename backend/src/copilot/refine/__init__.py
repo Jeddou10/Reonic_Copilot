@@ -30,11 +30,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from copilot.config import REPO_ROOT
+from copilot.config import REPO_ROOT, settings
 from copilot.fusion import crosscheck
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
+from copilot.scores import correction_scores
 
 EDITABLE = {"Radio", "Checkbox", "Freetext", "Image"}
 EDIT_STATUSES = {"filled", "not_applicable"}
@@ -68,19 +69,23 @@ class RefineReport:
     flags_added: list[str] = field(default_factory=list)
     flags_removed: list[str] = field(default_factory=list)
     followups: tuple[int, int] = (0, 0)
+    corrections: list[dict] = field(default_factory=list)
+    """`answer_corrected` scores (copilot.scores): did the planner's first edit of an item change our answer?"""
 
     def summary(self) -> dict[str, Any]:
         return {"edits": len(self.applied), "rejected": len(self.rejected), "hiddenEdits": len(self.hidden_edits), "storeCorrections": len(self.store_corrections),
                 "newPhotos": len(self.new_photos), "reran": self.reran, "reused": self.reused,
                 "changedItems": len(self.changed_items), "flagsAdded": len(self.flags_added),
                 "flagsRemoved": len(self.flags_removed), "followUpsBefore": self.followups[0],
-                "followUpsAfter": self.followups[1]}
+                "followUpsAfter": self.followups[1],
+                "answersCorrected": sum(c["value"] == 1.0 for c in self.corrections),
+                "answersKept": sum(c["value"] == 0.0 for c in self.corrections)}
 
     def dump(self) -> dict[str, Any]:
         return {"summary": self.summary(), "applied": self.applied, "rejected": self.rejected,
                 "storeCorrections": self.store_corrections, "newPhotos": self.new_photos,
                 "rejectedPhotos": self.rejected_photos, "hiddenEdits": self.hidden_edits, "changedItems": self.changed_items,
-                "flagsAdded": self.flags_added, "flagsRemoved": self.flags_removed}
+                "flagsAdded": self.flags_added, "flagsRemoved": self.flags_removed, "corrections": self.corrections}
 
 
 # ------------------------------------------------------------------------------------------------ edits
@@ -337,6 +342,7 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
     report.reused = [s["stage"] for s in timer.stages if s["status"] == "reused"]
     _diff(prev.filled, filled, report)
     assembly = checked.assembly
+    score_corrections(prev, user_answers, report, by_id, llm)  # before `run`, so its summary counts them
     run = {**prev.run, "startedAt": filled["generatedAt"], "refineOf": prev.run.get("startedAt"), "stages": timer.stages,
            "answeredItems": len(assembly.items), "photos": pl.photo_counts(analyses),
            "photoFacts": inspect_report.summary() if inspect_report else None,
@@ -355,6 +361,26 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
                             items=items, item_map=item_map, user_answers=user_answers,
                             analysed=analysed)
     return out, report
+
+
+def score_corrections(prev: Any, user_answers: dict[str, dict], report: RefineReport, by_id: dict[str, dict],
+                      llm: Any = None) -> None:
+    """Online evaluation P1: an `answer_corrected` score on the visit's Langfuse trace (run.json `trace.id`) for every
+    item the planner edits for the first time. Code only; no-op without a traced visit."""
+    from copilot.llm import Tracer
+
+    scores = correction_scores(prev.filled["items"], set(prev.user_answers), user_answers,
+                               [a["itemId"] for a in report.applied], by_id)
+    report.corrections = [{"name": s.name, "value": s.value, "comment": s.comment, **s.metadata} for s in scores]
+    trace_id = (prev.run.get("trace") or {}).get("id")
+    if not scores or not trace_id:
+        return
+    tracer = getattr(llm, "tracer", None)
+    if not isinstance(tracer, Tracer):
+        tracer = Tracer(settings)
+    for s in scores:
+        tracer.score(trace_id, s.name, s.value, data_type=s.data_type, comment=s.comment, metadata=s.metadata)
+    tracer.flush()
 
 
 # ------------------------------------------------------------------------------------------------ CLI
