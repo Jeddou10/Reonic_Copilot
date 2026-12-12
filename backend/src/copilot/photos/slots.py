@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
@@ -26,7 +26,7 @@ from copilot.config import settings
 from copilot.photos.models import PhotoAnalysis
 
 SLOT_MAP_PATH = settings.data_catalog / "slot_category_map.json"
-SlotStatus = Literal["filled", "missing", "needs_human"]
+SlotStatus = Literal["filled", "missing", "needs_human", "not_applicable"]
 CONFIDENCE_RANK = {"high": 2, "medium": 1, "low": 0}
 _STOP = {"the", "and", "with", "from", "that", "this", "where", "will", "photo", "photos", "take", "shown", "visible",
          "showing", "some", "their", "into", "there", "here", "have", "your", "please"}
@@ -186,21 +186,30 @@ def _words(text: str) -> set[str]:
     return {w for w in re.findall(r"[a-zäöüß]+", text.lower()) if len(w) > 3 and w not in _STOP}
 
 
-def double_check_missing(results: list[SlotResult], analyses: list[PhotoAnalysis], photo_dir: Path,
+PhotoDir = Path | Mapping[str, Path]
+"""Folder of the visit's photos, or a map file name -> path when the photos come from several folders."""
+
+
+def _photo_path(photos: PhotoDir, file: str) -> Path:
+    return Path(photos[file]) if isinstance(photos, Mapping) else Path(photos) / file
+
+
+def double_check_missing(results: list[SlotResult], analyses: list[PhotoAnalysis], photo_dir: PhotoDir,
                          check: Checker, k: int = 4) -> list[SlotResult]:
     """For each required slot that is empty or holds only secondary matches, ask the strong model.
 
     Secondary-only slots: the placed photos are checked first; confirmed ones count, rejected ones are removed.
     Empty slots (also after that removal): up to k plausible candidates from `candidates_for` are checked."""
     for res in results:
-        if not res.slot.required or res.checked or any(p.primary for p in res.placements):
+        if not res.slot.required or res.checked or res.status == "not_applicable" \
+                or any(p.primary for p in res.placements):
             continue
         res.checked = True
         if res.placements:
             kept = []
             for p in res.placements[:k]:
                 try:
-                    v = check(res.slot, Path(photo_dir) / p.file)
+                    v = check(res.slot, _photo_path(photo_dir, p.file))
                 except Exception as exc:  # noqa: BLE001 - keep the photo, slot stays needs_human
                     res.notes.append(f"Strong-model check of {p.file} failed: {type(exc).__name__}.")
                     kept.append(p)
@@ -216,7 +225,7 @@ def double_check_missing(results: list[SlotResult], analyses: list[PhotoAnalysis
         hits, unsure, failed = [], [], 0
         for a in cands:
             try:
-                v = check(res.slot, Path(photo_dir) / a.file)
+                v = check(res.slot, _photo_path(photo_dir, a.file))
             except Exception as exc:  # noqa: BLE001 - a failed check leaves the slot missing, never filled
                 res.notes.append(f"Strong-model check of {a.file} failed: {type(exc).__name__}.")
                 failed += 1
@@ -316,8 +325,10 @@ def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> lis
     for item in (i for i in checklist_items if i["type"] == "Image" and i["id"] in by_item):
         rs = by_item[item["id"]]
         required_missing = [r for r in rs if r.slot.required and r.status == "missing"]
-        if required_missing or all(r.status == "missing" for r in rs):
-            status: str = "missing"
+        if all(r.status == "not_applicable" for r in rs):
+            status: str = "not_applicable"
+        elif required_missing or all(r.status in ("missing", "not_applicable") for r in rs):
+            status = "missing"
         elif any(r.status == "needs_human" for r in rs):
             status = "needs_human"
         else:
@@ -333,7 +344,7 @@ def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> lis
             if r.slot.note and r.placements:
                 notes.append(r.slot.note)
         placed = [p for r in rs for p in r.placements]
-        confidence = None if status == "missing" else round(
+        confidence = None if status in ("missing", "not_applicable") else round(
             0.85 if all(p.usable == "good" for p in placed) else 0.6, 2)
         out.append({"itemId": item["id"], "type": "Image", "status": status,
                     "value": {"slots": {r.slot.part_id: [p.file for p in r.placements] for r in rs}},
@@ -389,11 +400,24 @@ def slots_by_file(results: list[SlotResult]) -> dict[str, list[str]]:
     return out
 
 
-def run(analyses: list[PhotoAnalysis], checklist_items: list[dict], photo_dir: Path | None = None,
-        check: Checker | None = None) -> tuple[list[SlotResult], list[str]]:
-    """Assign, then (if a checker is given) double-check empty required slots. Returns results and warnings."""
+def run(analyses: list[PhotoAnalysis], checklist_items: list[dict], photo_dir: PhotoDir | None = None,
+        check: Checker | None = None,
+        out_of_scope: Callable[[str], str | None] | None = None) -> tuple[list[SlotResult], list[str]]:
+    """Assign, then (if a checker is given) double-check empty required slots. Returns results and warnings.
+
+    `out_of_scope(item_id)` returns why an item's product was declined (e.g. no heat pump wanted), or None. Such slots
+    are `not_applicable`: no photos, no double-check, no missing-photo flag (a planner can still change that)."""
     slots, warnings = load_slots(checklist_items)
-    results = assign(analyses, slots)
+    declined = {s.item_id: why for s in slots if out_of_scope and (why := out_of_scope(s.item_id))}
+    in_scope = [s for s in slots if s.item_id not in declined]
+    by_part = {r.slot.part_id: r for r in assign(analyses, in_scope)}
+    results = []
+    for s in slots:
+        if s.item_id in declined:
+            results.append(SlotResult(slot=s, status="not_applicable",
+                                      notes=[f"Suggested not applicable: {declined[s.item_id]}."]))
+        else:
+            results.append(by_part[s.part_id])
     if check is not None and photo_dir is not None:
         double_check_missing(results, analyses, photo_dir, check)
     return results, warnings

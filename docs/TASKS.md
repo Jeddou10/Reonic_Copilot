@@ -8,7 +8,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 |---|---|---|
 | A1 | `llm/` wrapper: structured outputs with Pydantic, disk cache keyed by request hash, retries, token and cost log, budget guard, image downscaling helper | partial: minimal slice `LLM.vision_json` (structured output, cache, cost log, budget guard, downscale, retries, reasoning effort, `strong=True` tier), branch `feat/A1-llm-min`; text and speech-to-text calls todo |
 | A2 | `checklist/`: load checklist JSON into typed models, item index by id, visibility from `conditionalAction`, required-task logic, empty `FilledChecklist` skeleton | todo |
-| A3 | `pipeline.py`: run stages in order, save every intermediate output under `out/runs/` | todo |
+| A3 | `pipeline.py`: run stages in order, save every intermediate output under `out/runs/` | partial: stages 1-3 (ingest, triage, slots) + partial assembly, saved per run; CLI `python -m copilot.pipeline` (branch `feat/A3-pipeline-photos`). Stages 4-8 plug in as they are built |
 | A4 | `grounding/`: verbatim quote check (normalized whitespace and case), file existence, option id validity, status rules, signature and personal-data rules | todo |
 | A5 | `api/`: FastAPI endpoints: create visit, upload photos/transcript/audio, run, get result, patch item, add photo | todo |
 | A6 | `eval/`: runner over `data/testcases/`, metrics from `docs/EVALUATION.md`, markdown report | todo |
