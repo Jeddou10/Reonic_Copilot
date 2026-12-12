@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test-simulation.mjs && node test-visits.mjs && node test-run-adapter.mjs && node test-fake-extract.mjs && node test-api-client.mjs",
+    "test": "node test-simulation.mjs && node test-visits.mjs && node test-run-adapter.mjs && node test-fake-extract.mjs && node test-api-client.mjs && node --test test-site-assistant.mjs",
     "simulate": "node simulate.mjs",
     "load-run": "node load-run.mjs"
   }

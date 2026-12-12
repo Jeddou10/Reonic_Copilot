@@ -60,12 +60,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
-from copilot.api import photo_check
-from copilot.api.schemas import EditIn, RunIn
-from copilot.api.state import Busy, HasTranscript, NameTaken, NoResult, RefineFn, RunFn, Visits, stamp
+from copilot.api import notes, photo_check
+from copilot.api.schemas import EditIn, NoteSpendIn, NoteStatus, RunIn
+from copilot.api.state import Busy, DuplicateNote, HasTranscript, NameTaken, NoResult, RefineFn, RunFn, Visits, stamp
 from copilot.config import REPO_ROOT, settings
 from copilot.ingest import MAX_PHOTOS, evidence_names, from_uploads, load_visit_json, slug_visit_id
 from copilot.ingest.photos import check_bytes, fold_name
+from copilot.llm import TranscriptionError
 from copilot.llm.audio import AUDIO_SUFFIXES
 
 EXAMPLE_CHECKLIST = settings.data_raw / "checklist" / "checklist.example.en.json"
@@ -163,10 +164,10 @@ def _photo_classifier(mode: str, max_usd: float | None):
     return cascade_classifier(llm) if mode == "cascade" else model_classifier(llm)
 
 
-def _refine(prev, edits, new_photos, *, mode, max_usd, out_root):
+def _refine(prev, edits, new_photos, *, mode, max_usd, out_root, **kwargs):
     from copilot.refine import refine
 
-    return refine(prev, edits, new_photos, mode=mode, max_usd=max_usd, out_root=out_root)
+    return refine(prev, edits, new_photos, mode=mode, max_usd=max_usd, out_root=out_root, **kwargs)
 
 
 def speaker_roles(result: Any) -> dict[str, str]:
@@ -231,6 +232,11 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         spend_check(max_usd, spend)
         return max_usd
 
+    def check_note_spend(max_usd: float) -> None:
+        spend_check(max_usd, spend)
+        if max_usd > notes.NOTE_MAX_USD:
+            raise HTTPException(422, f"A voice note can spend at most ${notes.NOTE_MAX_USD:.2f}.")
+
     # ---------------------------------------------------------------------------------------------- health
 
     @app.get("/api/health")
@@ -238,7 +244,11 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         from copilot.pipeline import PIPELINE_VERSION
 
         return {"ok": True, "pipelineVersion": PIPELINE_VERSION, "mode": mode,
-                "cacheDir": settings.copilot_cache_dir.is_dir(), "spendAllowedUsd": spend}
+                "cacheDir": settings.copilot_cache_dir.is_dir(), "spendAllowedUsd": spend,
+                "voiceNotes": {"maxSeconds": settings.copilot_voice_note_max_seconds,
+                               "maxBytes": min(file_cap, notes.NOTE_MAX_BYTES),
+                               "maxUsd": 0.0 if mode == "offline" else notes.NOTE_MAX_USD if spend is None
+                               else min(spend, notes.NOTE_MAX_USD)}}
 
     # ---------------------------------------------------------------------------------------------- create
 
@@ -466,7 +476,8 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             raise HTTPException(409, {"message": "no result yet: run the visit first", "status": state.status,
                                       "error": state.error})
         return {"visitId": visit_id, "status": state.status, "filled": res.filled, "run": summary["run"],
-                "costSafety": summary["run"]["costSafety"], "speakers": speaker_roles(res)}
+                 "costSafety": summary["run"]["costSafety"], "speakers": speaker_roles(res),
+                 "resultRevision": res.filled.get("generatedAt")}
 
     # ---------------------------------------------------------------------------------------------- photos
 
@@ -610,6 +621,61 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             shutil.rmtree(folder, ignore_errors=True)
             raise
         return {**out, "files": names}
+
+    # ---------------------------------------------------------------------------------------------- voice notes
+
+    def queue_voice_note(state, operation, *args) -> dict:
+        try:
+            result = operation(state, *args)
+        except Busy:
+            raise HTTPException(409, "This visit is already being updated. Wait and try again.") from None
+        except NoResult:
+            raise HTTPException(409, "Run the copilot for this visit before adding a site note.") from None
+        except DuplicateNote:
+            raise HTTPException(409, "This recording was already uploaded when the visit was created.") from None
+        if result is None:
+            raise HTTPException(404, "No such voice note in this visit.")
+        return result
+
+    @app.post("/api/visits/{visit_id}/voice-notes", status_code=202, response_model=NoteStatus)
+    async def add_voice_note(visit_id: str, audio: Annotated[UploadFile, File()],
+                             max_usd: Annotated[float, Form(alias="maxUsd", allow_inf_nan=False)] = 0.0) -> dict:
+        check_note_spend(max_usd)
+        state = with_result(visit_id)
+        cap = min(file_cap, notes.NOTE_MAX_BYTES)
+        data = await audio.read(cap + 1)
+        if len(data) > cap:
+            raise HTTPException(413, "The recording is too large. Record a shorter note.")
+        try:
+            suffix, duration = await run_in_threadpool(notes.validate_audio, audio.filename or "", data)
+        except TranscriptionError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return await run_in_threadpool(queue_voice_note, state, visits.add_note, suffix, data, duration, max_usd)
+
+    @app.get("/api/visits/{visit_id}/voice-notes", response_model=list[NoteStatus])
+    def list_voice_notes(visit_id: str) -> list[dict]:
+        return visits.list_notes(known(visit_id))
+
+    @app.get("/api/visits/{visit_id}/voice-notes/{note_id}", response_model=NoteStatus)
+    def voice_note_status(visit_id: str, note_id: str) -> dict:
+        note = visits.note_status(known(visit_id), note_id)
+        if note is None:
+            raise HTTPException(404, "No such voice note in this visit.")
+        return note
+
+    @app.post("/api/visits/{visit_id}/voice-notes/{note_id}/retry", status_code=202, response_model=NoteStatus)
+    def retry_voice_note(visit_id: str, note_id: str, body: Annotated[NoteSpendIn | None, Body()] = None) -> dict:
+        max_usd = body.maxUsd if body else 0.0
+        check_note_spend(max_usd)
+        return queue_voice_note(with_result(visit_id), visits.retry_note, note_id, max_usd)
+
+    @app.get("/api/visits/{visit_id}/voice-notes/{note_id}/audio")
+    def voice_note_audio(visit_id: str, note_id: str) -> FileResponse:
+        path = visits.note_audio(known(visit_id), note_id)
+        if path is None or not path.is_file():
+            raise HTTPException(404, "No such recording in this visit.")
+        return FileResponse(path, filename=path.name, media_type="application/octet-stream",
+                            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
     return app
 

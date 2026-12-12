@@ -24,6 +24,7 @@ Single process only: start uvicorn without `--workers` (each worker would have i
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -35,6 +36,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from copilot.api import notes
 from copilot.api.schemas import rel, run_summary
 from copilot.ingest import VisitInput, load_visit_json
 
@@ -45,6 +47,7 @@ RunFn = Callable[..., Any]
 RefineFn = Callable[..., Any]
 """`refine_fn(prev, edits, new_photos, *, mode, max_usd, out_root) -> (PipelineResult, RefineReport)`."""
 ACTIVE = ("queued", "running")
+NOTE_ACTIVE = ("queued", "transcribing", "analysing")
 
 
 class Busy(Exception):
@@ -61,6 +64,11 @@ class NameTaken(Busy):
 
 class HasTranscript(Exception):
     """The visit already has a transcript; a second one is refused."""
+
+
+class DuplicateNote(Exception):
+    """This recording was already included when the visit was created."""
+
 
 NO_PHOTOS_WARNING = "no photos: every photo item of the checklist will be missing"
 
@@ -136,6 +144,7 @@ class VisitState:
     queued_at: str | None = None
     started_at: str | None = None
     finished_at: str | None = None
+    active_note: str | None = None
 
 
 class Visits:
@@ -146,6 +155,7 @@ class Visits:
         self.refine_fn = refine_fn
         self._lock = threading.RLock()
         self.lock = self._lock  # results are swapped under it; readers take one snapshot
+        self._model_lock = threading.Lock()  # all API operations sharing the model budget and cost ledger
         self._visits: dict[str, VisitState] = {}
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="copilot-run")
         self._scan()
@@ -249,7 +259,7 @@ class Visits:
         """Queue a run on the worker thread. Raises Busy when this visit already has one queued or running."""
         with self._lock:
             state = self._visits[visit_id]
-            if state.status in ACTIVE or state.lock.locked():
+            if state.status in ACTIVE or state.active_note or state.lock.locked():
                 raise Busy(visit_id)
             return self._submit(state, max_usd, mode, rebuild=False)
 
@@ -306,9 +316,10 @@ class Visits:
             state.status, state.started_at = "running", now()
         try:
             # a rebuild saves no new run folder: the original run's folder is still on disk
-            result = self.run_fn(state.visit, mode=mode, max_usd=max_usd, out_root=None if rebuild else self.runs_dir)
-            run_dir = state.run_dir if rebuild else rel(result.run_dir)
-            result = self._replay(state, result, max_usd, mode)
+            with self._model_lock:
+                result = self.run_fn(state.visit, mode=mode, max_usd=max_usd, out_root=None if rebuild else self.runs_dir)
+                run_dir = state.run_dir if rebuild else rel(result.run_dir)
+                result = self._replay(state, result, max_usd, mode)
             with self._lock:
                 state.result, state.run_dir, state.rebuilt, state.status = result, run_dir, rebuild, "done"
             if not rebuild:
@@ -365,6 +376,8 @@ class Visits:
         ends_open = path.exists() and path.stat().st_size > 0 and not path.read_bytes().endswith(b"\n")
         with path.open("a", encoding="utf-8") as f:
             f.write(("\n" if ends_open else "") + json.dumps(line, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
 
     def edit_mode(self, result: Any) -> str:
         """Edits use the mode of the visit's latest run (its cache keys); an offline server stays offline."""
@@ -380,6 +393,14 @@ class Visits:
         problems = [f"line {n} of edits.jsonl is unreadable and was skipped" for n in bad]
         llm = dict(result.run.get("llm") or {})  # the run's own calls; each replay adds its own
         for n, line in enumerate(lines, 1):
+            if note_id := line.get("voiceNoteId"):
+                memo = notes.read_memo(self.note_folder(state, note_id), note_id)
+                new, _ = self.refine_fn(result, [], [], mode=mode, memo=memo, max_usd=0.0, out_root=None)
+                if new.run.get("contractErrors"):
+                    raise ValueError("Could not rebuild the saved voice note evidence")
+                new.run = carry_run_info(result.run, new.run, max_usd)
+                result = new
+                continue
             photos = [Path(p) for p in line.get("photos", []) if isinstance(p, str)]
             gone = {p.name for p in photos if not p.is_file()}
             dicts = [d for d in line.get("edits", []) if isinstance(d, dict)]
@@ -390,7 +411,7 @@ class Visits:
                     dicts.append(resolve_append(result, {**append, "files": files}, line.get("author") or "Planner"))
             # all replays share the run's maxUsd (None: open, only the budget guards)
             remaining = None if max_usd is None else max(0.0, max_usd - llm.get("newSpendUsd", 0.0))
-            new, report = self.refine_fn(result, [Edit.from_dict(d) for d in dicts], photos, mode=mode,
+            new, report = self.refine_fn(result, [Edit.from_dict({**d, "at": line.get("at")}) for d in dicts], photos, mode=mode,
                                          max_usd=remaining, out_root=None)
             problems += [f"edit {n} of item {r['itemId']}: {r['reason']}" for r in report.rejected]
             problems += [f"edit {n}, photo {r['file']}: {r['reason']}" for r in report.rejected_photos]
@@ -416,24 +437,156 @@ class Visits:
             state = self._visits[visit_id]
         with state.lock:
             with self._lock:
-                if state.status in ACTIVE:
+                if state.status in ACTIVE or state.active_note:
                     raise Busy(visit_id)
                 if state.result is None:
                     raise NoResult(visit_id)
                 prev = state.result
             dicts = [*edits, *([resolve_append(prev, append, author)] if append else [])]
-            new, report = self.refine_fn(prev, [Edit.from_dict(d) for d in dicts], photos, mode=self.edit_mode(prev),
-                                         max_usd=max_usd, out_root=self.runs_dir)
+            at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+            with self._model_lock:
+                new, report = self.refine_fn(prev, [Edit.from_dict({**d, "at": at}) for d in dicts], photos, mode=self.edit_mode(prev),
+                                             max_usd=max_usd, out_root=self.runs_dir)
             if report.rejected or report.rejected_photos:
                 return None, report, None
             new.run = carry_run_info(prev.run, new.run, max_usd)
-            line = {"at": now(), "edits": edits, "photos": [str(p.resolve()) for p in photos], "maxUsd": max_usd,
+            line = {"at": at, "edits": edits, "photos": [str(p.resolve()) for p in photos], "maxUsd": max_usd,
                     **({"append": append, "author": author} if append else {})}
             self._log_edit(visit_id, line)
             with self._lock:
                 state.result, state.added, state.edits = new, [*state.added, *photos], state.edits + 1
                 state.run_dir = rel(new.run_dir) or state.run_dir
                 return new, report, self.summary(state)
+
+    # -------------------------------------------------------------------------------------------- voice notes
+
+    def note_folder(self, state: VisitState, note_id: str) -> Path:
+        if not isinstance(note_id, str) or not notes.NOTE_ID.fullmatch(note_id):
+            raise ValueError("Invalid voice note ID")
+        return self.root / state.visit_id / "voice-notes" / note_id
+
+    def note_status(self, state: VisitState, note_id: str) -> dict | None:
+        if not notes.NOTE_ID.fullmatch(note_id):
+            return None
+        path = self.note_folder(state, note_id) / "note.json"
+        with self._lock:
+            if not path.is_file():
+                return None
+            data = json.loads(path.read_bytes())
+            if data["status"] in NOTE_ACTIVE and state.active_note != note_id:
+                # The log is authoritative if the process stopped after committing the evidence.
+                applied = next((line for line in self.edit_log(state.visit_id)[0]
+                                if line.get("voiceNoteId") == note_id), None)
+                if applied:
+                    data = {**data, **applied["noteResult"]}
+                else:
+                    data = {**data, "status": "failed", "reason": "Processing was interrupted. Retry when ready."}
+            return data
+
+    def list_notes(self, state: VisitState) -> list[dict]:
+        folder = self.root / state.visit_id / "voice-notes"
+        return sorted((note for f in folder.glob("*/note.json") if (note := self.note_status(state, f.parent.name))),
+                      key=lambda n: n["createdAt"], reverse=True)
+
+    def note_audio(self, state: VisitState, note_id: str) -> Path | None:
+        note = self.note_status(state, note_id)
+        if not note:
+            return None
+        file = note["file"]
+        if Path(file).name != file or Path(file).stem != f"memo-{note_id}":
+            raise ValueError("Invalid stored recording name")
+        return self.note_folder(state, note_id) / file
+
+    def add_note(self, state: VisitState, suffix: str, data: bytes, duration: float, max_usd: float) -> dict:
+        note_id = hashlib.sha256(data).hexdigest()
+        with state.lock, self._lock:
+            if existing := self.note_status(state, note_id):
+                return existing
+            self._check_note_ready(state)
+            for path in [*state.visit.raw_voice_notes, *state.visit.voice_notes] if state.visit else []:
+                if path.is_file() and path.stat().st_size == len(data) and path.read_bytes() == data:
+                    raise DuplicateNote(state.visit_id)
+            folder = self.note_folder(state, note_id)
+            file = f"memo-{note_id}{suffix}"
+            notes.persist(folder / file, data)
+            data = {"noteId": note_id, "visitId": state.visit_id, "file": file, "durationS": round(duration, 2),
+                    "createdAt": now()}
+            return self._queue_note(state, data, max_usd)
+
+    def retry_note(self, state: VisitState, note_id: str, max_usd: float) -> dict | None:
+        with state.lock, self._lock:
+            note = self.note_status(state, note_id)
+            if not note or note["status"] not in ("failed", "not_analysed"):
+                return note
+            self._check_note_ready(state)
+            return self._queue_note(state, note, max_usd)
+
+    @staticmethod
+    def _check_note_ready(state: VisitState) -> None:
+        if state.status in ACTIVE or state.active_note:
+            raise Busy(state.visit_id)
+        if state.status != "done" or state.result is None:
+            raise NoResult(state.visit_id)
+
+    def _queue_note(self, state: VisitState, note: dict, max_usd: float) -> dict:
+        note = {**note, "status": "queued", "reason": None, "delta": None, "resultRevision": None, "newSpendUsd": 0.0}
+        write_json(self.note_folder(state, note["noteId"]) / "note.json", note)
+        state.active_note = note["noteId"]
+        state.job = self._pool.submit(self._note_job, state, note, max_usd)
+        return note
+
+    def _note_job(self, state: VisitState, note: dict, max_usd: float) -> None:
+        folder = self.note_folder(state, note["noteId"])
+        path = folder / note["file"]
+        final = {"status": "failed", "reason": "Could not process the saved note. Retry when ready."}
+        spend = 0.0
+
+        def progress(status: str) -> None:
+            write_json(folder / "note.json", {**note, "status": status})
+
+        try:
+            with state.lock, self._model_lock:
+                prev = state.result
+                if self.edit_mode(prev) == "offline":
+                    raise notes.NoteNotAnalysed("The server is in offline mode.")
+                notes.verify_saved_audio(path, note["noteId"])
+                llm = notes.note_llm(max_usd)
+                log_start = len(llm.costs.records())
+                try:
+                    memo = notes.analyse(prev, path, llm, cache_only=max_usd == 0, progress=progress)
+                finally:
+                    calls = llm.costs.records()[log_start:]
+                    spend = round(sum(call.get("usd", 0) for call in calls), 6)
+                new, report = self.refine_fn(prev, [], [], mode=self.edit_mode(prev), memo=memo, max_usd=0.0,
+                                             out_root=self.runs_dir)
+                if new.run.get("contractErrors"):
+                    raise ValueError("Voice update failed contract validation")
+                final = {"status": "applied", "reason": None, "resultRevision": new.filled["generatedAt"],
+                         "newSpendUsd": spend, "delta": {"changedItemIds": [item["itemId"] for item in report.changed_items],
+                                                        "addedFlagIds": report.flags_added,
+                                                        "removedFlagIds": report.flags_removed}}
+                notes.persist(folder / "evidence.json", memo.model_dump_json().encode())
+                self._log_edit(state.visit_id, {"at": now(), "voiceNoteId": note["noteId"], "noteResult": final})
+                with self._lock:
+                    new.run = carry_run_info(prev.run, new.run, max_usd)
+                    new.run["llm"] = {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
+                                      "newSpendUsd": spend}
+                    new.filled["stats"]["llmCalls"] += len(calls)
+                    new.filled["stats"]["costUsd"] = round(new.filled["stats"]["costUsd"] + spend, 4)
+                    state.result = new
+                    state.edits += 1
+                    state.run_dir = rel(new.run_dir) or state.run_dir
+        except notes.NoteNotAnalysed as exc:
+            final = {"status": "not_analysed", "reason": str(exc)}
+        except Exception:
+            final = {"status": "failed", "reason": "Could not process the saved note. Retry when ready."}
+            log.exception("voice note %s failed", note["noteId"])
+        finally:
+            try:
+                write_json(folder / "note.json", {**note, **final, "newSpendUsd": spend})
+            finally:
+                with self._lock:
+                    state.active_note = None
 
     def photo_paths(self, state: VisitState) -> dict[str, Path]:
         """Every photo of the visit by evidence name: the uploaded ones and the ones added later."""

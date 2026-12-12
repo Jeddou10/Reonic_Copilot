@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createClient } from './api-client.js';
+import { fieldsFromRun, flagsView } from './run-adapter.js';
+import { assistantActions, recordingExtension, recordingFormat, startCapture } from './site-assistant.js';
+
+test('uses supported browser containers and stops every capture track on discard', () => {
+  class Recorder {
+    static isTypeSupported = (type) => type === 'audio/mp4';
+    constructor(_stream, { mimeType }) { this.mimeType = mimeType; }
+    start() { this.state = 'recording'; }
+    stop() {
+      this.state = 'inactive';
+      this.ondataavailable({ data: new Blob(['example'], { type: this.mimeType }) });
+      this.onstop();
+    }
+  }
+  assert.equal(recordingFormat(Recorder), 'audio/mp4');
+  assert.equal(recordingExtension('audio/webm;codecs=opus'), 'webm');
+  assert.equal(recordingExtension('video/webm'), undefined);
+  let stopped = 0;
+  const stream = { getTracks: () => [{ stop: () => stopped++ }] };
+  const output = [];
+  startCapture(stream, Recorder, { ready: (file) => output.push(file), error: assert.fail })(true);
+  assert.equal(output.length, 0);
+  assert.ok(stopped > 0);
+  startCapture(stream, Recorder, { ready: (file) => output.push(file), error: assert.fail })();
+  assert.equal(output[0].name, 'site-note.m4a');
+  assert.equal(output[0].type, 'audio/mp4');
+});
+
+test('records progress for the specific note and sends no maxUsd by default', async () => {
+  const sent = [];
+  const states = ['queued', 'transcribing', 'analysing', 'applied'];
+  const client = createClient({ wait: async () => {}, fetchFn: async (path, init) => {
+    sent.push([path, init]);
+    return new Response(JSON.stringify({ noteId: 'n1', visitId: 'house', status: states.shift() }), { status: 200 });
+  } });
+  const note = await client.addVoiceNote('house', new File(['audio'], 'clip.webm'));
+  const observed = [];
+  await client.waitForVoiceNote('house', note, (one) => observed.push(one.status));
+  assert.deepEqual(observed, ['queued', 'transcribing', 'analysing', 'applied']);
+  assert.equal(sent[0][1].body.has('maxUsd'), false);
+  assert.equal(sent[0][1].body.get('audio').name, 'clip.webm');
+  assert.ok(sent.slice(1).every(([path]) => path === '/api/visits/house/voice-notes/n1'));
+});
+
+test('prioritizes and deduplicates actions in scope without marking anything resolved', () => {
+  const entry = (id, component, kind, status) => ({ item: { id, required: true }, field: { status }, kind, component });
+  const entries = [entry('area-pitch', 'roof', 'value', 'Conflicting'), entry('other', 'other', 'photo', 'Missing'),
+    entry('hidden', 'roof', 'value', 'Not applicable')];
+  const answer = { audience: 'consultant', itemIds: ['area-pitch'], question: 'Confirm the pitch' };
+  const filled = { flags: [{ id: 'urgent', text: 'Check fuse', level: 'high', itemIds: [] },
+    { id: 'hidden', level: 'high', itemIds: ['hidden'] }], followUps: [answer, answer,
+    { audience: 'planner', itemIds: ['other'], question: 'Photo needed' }] };
+  const actions = assistantActions(filled, entries, 'roof');
+  assert.deepEqual(actions.map((item) => item.text), ['Check fuse', 'Confirm the pitch', 'Photo needed']);
+  assert.equal(actions[2].photo, true);
+  assert.equal(assistantActions(filled, entries, 'roof', new Set([actions[1].key])).length, 2);
+  assert.equal(filled.followUps.length, 3);
+});
+
+test('meeting and two voice notes citing segment 0 stay separate on answers, both conflict sides, and flags', () => {
+  const item = { id: 'roofpitch-1', type: 'Freetext', title: 'Pitch' };
+  const template = { blocks: [{ name: 'A', segments: [{ items: [item] }] }] };
+  const meeting = { type: 'transcript', segments: [0], quote: 'first' };
+  const voice = (file, quote) => ({ type: 'voice_note', file, segments: [0], time: 0, quote });
+  const a = voice('a.m4a', 'forty');
+  const b = voice('b.webm', 'thirty');
+  const filled = { items: { pitch: { itemId: item.id, status: 'conflict', type: item.type, value: { text: '40' },
+    evidence: [meeting, a], alternatives: [{ value: '30', evidence: [b] }] } },
+  flags: [{ id: '1', evidence: [meeting, a, b], itemIds: [item.id] }] };
+  const field = fieldsFromRun(filled, template)[item.id.slice(0, 8)];
+  assert.deepEqual(field.excerpts, [0]);
+  assert.equal(field.voiceNotes[0].file, 'a.m4a');
+  assert.equal(field.options[1].voiceNotes[0].file, 'b.webm');
+  const flag = flagsView(filled, template).levels[0].flags[0];
+  assert.deepEqual(flag.segments, [0]);
+  assert.deepEqual(flag.voiceNotes.map((one) => one.file), ['a.m4a', 'b.webm']);
+});

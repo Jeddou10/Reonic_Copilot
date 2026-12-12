@@ -13,6 +13,12 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Rejected:** a separate "added inputs" list replayed like edits.jsonl (the manifest is already what the rebuild loads); refusing all-duplicate uploads with 422 (the contract says duplicates are a warning, not an error); a per-run default cap when the switch is unset (the user asked for open).
 - Owner: A5 API.
 
+## 2026-12-12 — Site Assistant uses completed installer notes and existing follow-ups (D8)
+
+- **Decided:** explicit Record → Preview → Send on the House page. Save grounded memo inputs after the single-source C2 pass; replay them through the Fact Store in journal order with photo and planner edits. Render note quotes separately from meeting excerpts. Use checklist flags and questions for prompts, without another model.
+- **Why:** retain provenance and manual edits, spend only on the added note, and keep recovery independent of the memo model cache. A new note is installer evidence, not a user correction.
+- **Rejected:** always-on audio, an AI chat or mascot that obscures the house, full pipeline reruns on every note, and browser speech recognition as an invisible fallback. See [design and rollout gates](research/house-voice-assistant.md).
+
 ## 2026-12-12 — Split C2 grounding fixes from prompt and search changes
 
 - Keep the extraction prompt and request inputs identical to main in the grounding PR so existing v3 cache entries can be replayed. Keep main's next-turn correction, remeasurement and object rules alongside the inline correction and spelling-cue checks.

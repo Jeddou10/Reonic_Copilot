@@ -43,6 +43,30 @@ class EditIn(BaseModel):
                 "note": self.note}
 
 
+class NoteSpendIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    maxUsd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+
+
+class NoteDelta(BaseModel):
+    changedItemIds: list[str]
+    addedFlagIds: list[str]
+    removedFlagIds: list[str]
+
+
+class NoteStatus(BaseModel):
+    noteId: str
+    visitId: str
+    file: str
+    createdAt: str
+    durationS: float
+    status: Literal["queued", "transcribing", "analysing", "applied", "not_analysed", "failed"]
+    reason: str | None = None
+    delta: NoteDelta | None = None
+    resultRevision: str | None = None
+    newSpendUsd: float = 0.0
+
+
 def budget() -> dict[str, float]:
     """This machine's spend so far (the LLM cost log) and the global cap every uncached call checks."""
     from copilot.llm import CostLog
