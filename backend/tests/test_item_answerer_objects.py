@@ -117,3 +117,37 @@ def test_objects_of_another_property_are_never_read():
     talk(s, "hp_outdoor.distance_to_neighbour_m", 2, 5, "two metres from their wall", "hp_outdoor_site:neighbours")
     a = answer(s, "How far is the heat pump's location from neighbouring buildings?")
     assert a["status"] == "missing" and a["value"] is None
+
+
+# ------------------------------------------------------------------------------------- flags see what the item shows
+
+def flag_ids(s: FactStore) -> set[str]:
+    from copilot.flags import rules
+
+    flags, _ = rules.run(s, ITEM_MAP)
+    return {f["id"] for f in flags}
+
+
+def test_flags_read_every_object_the_item_reads():
+    """Review finding: with facts on named objects only, the passage reminder said "not measured", the neighbour
+    warning was missing and "no hot water tank" fired, while the items showed 71 cm, < 5 m and a storage tank."""
+    s = store()
+    talk(s, "hp_indoor.passage_width_cm", 71, 3, "seventy-one wide", "hp_indoor_site:boiler_room_door", kind="measured")
+    talk(s, "hp_indoor.passage_height_cm", 185, 2, "One eighty-five to the underside of the beam",
+         "hp_indoor_site:beam", kind="measured")
+    talk(s, "hp_outdoor.distance_to_neighbour_m", 3.6, 4, "Three sixty to the neighbour's kitchen window, measured",
+         "hp_outdoor_site:side_passage", kind="measured")
+    talk(s, "hot_water.system", "instantaneous_heater", 1, "a little instantaneous water heater", "hot_water:main")
+    talk(s, "hot_water.system", "storage_tank", 0, "The solar tank under the stairs", "hot_water:solar_tank")
+    ids = flag_ids(s)
+    assert "rule-outdoor_unit_close_to_neighbour" in ids
+    assert "rule-no_hot_water_tank" not in ids
+    assert "rule-access_too_narrow" not in ids  # measured and wide enough: no "not measured" reminder either
+
+
+def test_the_narrowest_point_on_any_object_raises_the_passage_warning():
+    s = FactStore(VisitContext(visit_id="narrow", segments=[Segment(0, 0.0, "Speaker 1", "The door is sixty wide.")],
+                               photos=set()))
+    s.set_speaker("Speaker 1", "consultant")
+    talk(s, "hp_indoor.passage_width_cm", 60, 0, "The door is sixty wide", "hp_indoor_site:door", kind="measured")
+    assert "rule-access_too_narrow" in flag_ids(s)

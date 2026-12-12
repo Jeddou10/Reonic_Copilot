@@ -192,6 +192,11 @@ def _filled(answer: dict, item: dict, link: ItemTopicLink | None, draft: ItemDra
                       note=f"Several values ({', '.join(_labels(item, draft.part_ids))}) for a single-choice item: please decide.")
         return
     answer["value"] = {"partIds": list(draft.part_ids), "labels": _labels(item, draft.part_ids)}
+    named = sorted({_entity_name(store, c.entity) for c in draft.claims if not c.entity.endswith(":main")})
+    if item["type"] == "Radio" and named:
+        # the value was given for a named object ("side passage"): the planner checks it is the planned one
+        where = f"Given for the {', '.join(named)}; confirm it is the planned spot."
+        answer["note"] = f"{answer['note']} {where}" if answer.get("note") else where
 
 
 def _entity_name(store: FactStore, entity: str) -> str:

@@ -175,7 +175,8 @@ def topic_value(store: Any, link: Any, item: dict, value: dict | None) -> tuple[
         return None
     if link.entity_selector and link.entity_selector.startswith("all ") and "text" in value:
         return None  # text over every entity of a type (e.g. both meter numbers): no single value to record
-    # an option over every entity of a type (the distance to the neighbours) is recorded on the main one
+    # one enum option over every entity of a type (hot water supply) is recorded on the main one; number ranges
+    # (the distance to the neighbours) are bands, not values, and stay out below
     topic = store.catalog.get(link.topics[0])
     if topic is None:
         return None

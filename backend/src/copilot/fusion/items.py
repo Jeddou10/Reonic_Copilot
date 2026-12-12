@@ -307,7 +307,7 @@ def select_claims(store: FactStore, link: ItemTopicLink) -> list[Claim]:
         if is_all_selector(link):
             etype = sel[4:].strip()
             main = f"{etype}:main"
-            found = [c for c in store.claims(topic=t) if entity_type(c.entity) == etype and _visited(store, c.entity)]
+            found = [c for c in store.claims(topic=t) if entity_type(c.entity) == etype and on_visited_property(store, c.entity)]
             found.sort(key=lambda c: (c.entity != main, c.entity))
             known = [c for c in found if c.status != "unknown"]
             out += known or found[:1]
@@ -323,7 +323,7 @@ def is_all_selector(link: ItemTopicLink | None) -> bool:
     return bool(link is not None and link.entity_selector and link.entity_selector.startswith("all "))
 
 
-def _visited(store: FactStore, entity: str) -> bool:
+def on_visited_property(store: FactStore, entity: str) -> bool:
     ent = store.entities.get(entity)
     return ent is None or ent.scope == "visited_property"
 
