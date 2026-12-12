@@ -16,6 +16,7 @@ import {
 import { mountAssistant } from './site-assistant.js';
 import { checklistOverview } from './checklist-overview.js';
 import { createSiteInputs } from './site-inputs.js';
+import { mountChannelInbox } from './channel-inbox.js';
 import { cleanText } from './text-summary.js';
 import { summaryText } from './summary-disclosure.js';
 
@@ -2307,6 +2308,14 @@ function connectLive() {
 // and arrive through run-adapter.js like a pipeline run would, labelled "Simulated".
 // The standalone demo still simulates checklist updates when FastAPI is unavailable.
 const siteInputs = createSiteInputs(visit?.id, visit && { name: visit.name ?? '', address: visit.address ?? '' });
+// WhatsApp and mail icons in the top bar: counts and short summaries of what came in on each channel. Ready text
+// messages are forwarded to the copilot API as text notes; once one is applied the checklist reloads like a voice note.
+const channelInbox = mountChannelInbox(document.querySelector('.topbar-inner'), {
+  apiId: () => api.id,
+  onApplied: (id, note) => apiQueue.then(() => refreshAssistantResult(id, note)).catch(() => {}),
+  openWhatsApp: () => siteInputs.openWhatsApp(),
+});
+siteInputs.onUpdate((result) => channelInbox.update(result));
 const uploadDialog = document.querySelector('#upload-dialog');
 const uploadForm = uploadDialog.querySelector('form');
 const uploadInput = uploadDialog.querySelector('#upload-input');

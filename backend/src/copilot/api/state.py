@@ -496,7 +496,7 @@ class Visits:
         if not note:
             return None
         file = note["file"]
-        if Path(file).name != file or Path(file).stem != f"memo-{note_id}":
+        if not notes.note_file_ok(file, note_id):
             raise ValueError("Invalid stored recording name")
         return self.note_folder(state, note_id) / file
 
@@ -515,6 +515,25 @@ class Visits:
             data = {"noteId": note_id, "visitId": state.visit_id, "file": file, "durationS": round(duration, 2),
                     "createdAt": now()}
             return self._queue_note(state, data, max_usd)
+
+    def add_text_note(self, state: VisitState, channel: str, text: str, max_usd: float,
+                      submission_id: str | None = None) -> dict:
+        """A WhatsApp or email message's text, analysed like a voice note whose transcript is already there: the
+        same extraction, grounding and Refine, evidence in `<channel>-<id>.txt`. The same text twice is one note."""
+        data = text.encode("utf-8")
+        note_id = hashlib.sha256(data).hexdigest()
+        with state.lock, self._lock:
+            if existing := self.note_status(state, note_id):
+                return existing
+            self._check_note_ready(state)
+            folder = self.note_folder(state, note_id)
+            file = f"{channel}-{note_id}.txt"
+            notes.persist(folder / file, data)
+            notes.persist(folder / "transcript.json",
+                          notes.text_transcript(channel, text).model_dump_json().encode())
+            note = {"noteId": note_id, "visitId": state.visit_id, "file": file, "durationS": 0.0,
+                    "createdAt": now(), "channel": channel, "submissionId": submission_id}
+            return self._queue_note(state, note, max_usd)
 
     def retry_note(self, state: VisitState, note_id: str, max_usd: float | None) -> dict | None:
         with state.lock, self._lock:

@@ -31,6 +31,7 @@ const publicFiles = new Map([
   ['/fake-extract.js', 'fake-extract.js'],
   ['/upload-files.js', 'upload-files.js'],
   ['/site-inputs.js', 'site-inputs.js'],
+  ['/channel-inbox.js', 'channel-inbox.js'],
   ['/email-inbox.js', 'email-inbox.js'],
   ['/text-summary.js', 'text-summary.js'],
   ['/summary-disclosure.js', 'summary-disclosure.js'],

@@ -13,10 +13,18 @@ from copilot.llm import LLM, BudgetExceeded, LLMConfigError, TranscriptionError
 from copilot.llm.audio import AUDIO_SUFFIXES, audio_duration_s
 from copilot.transcript import analyst
 from copilot.transcript.memo import MemoEvidence
-from copilot.transcript.voice_notes import VoiceNoteTranscript, transcribe_voice_note
+from copilot.transcript.voice_notes import (
+    VoiceNoteSegment,
+    VoiceNoteTranscript,
+    split_sentences,
+    transcribe_voice_note,
+)
 
 NOTE_MAX_BYTES = 10_000_000
 NOTE_ID = re.compile(r"[0-9a-f]{64}")
+TEXT_CHANNELS = ("whatsapp", "email")
+"""Written site notes: a WhatsApp or email message's text goes through the voice-note path without speech-to-text."""
+TEXT_MAX_CHARS = 8000
 
 
 class NoteNotAnalysed(Exception):
@@ -28,6 +36,22 @@ def validate_audio(name: str, data: bytes) -> tuple[str, float]:
     if suffix not in AUDIO_SUFFIXES:
         raise TranscriptionError("Choose a supported audio file such as M4A, WebM, Ogg or WAV.")
     return suffix, audio_duration_s(data, max_seconds=settings.copilot_voice_note_max_seconds, audio_only=True)
+
+
+def note_file_ok(file: str, note_id: str) -> bool:
+    """A recording `memo-<id>.<audio>` or a written note `<channel>-<id>.txt`."""
+    path = Path(file)
+    if path.name != file:
+        return False
+    if path.suffix == ".txt":
+        return path.stem in {f"{channel}-{note_id}" for channel in TEXT_CHANNELS}
+    return path.stem == f"memo-{note_id}" and path.suffix in AUDIO_SUFFIXES
+
+
+def text_transcript(channel: str, text: str) -> VoiceNoteTranscript:
+    """A written note as a note transcript: one segment per sentence, split like spoken notes, no times."""
+    return VoiceNoteTranscript(meeting_name=f"{channel} message",
+                               segments=[VoiceNoteSegment(text=piece) for _, piece in split_sentences(text)])
 
 
 def verify_saved_audio(path: Path, note_id: str) -> None:
@@ -57,8 +81,7 @@ def read_memo(folder: Path, note_id: str) -> MemoEvidence:
     if not NOTE_ID.fullmatch(note_id):
         raise ValueError("Invalid stored voice note ID")
     memo = MemoEvidence.model_validate_json((folder / "evidence.json").read_bytes())
-    if (Path(memo.file).stem != f"memo-{note_id}" or Path(memo.file).name != memo.file
-            or Path(memo.file).suffix not in AUDIO_SUFFIXES or not (folder / memo.file).is_file()):
+    if not note_file_ok(memo.file, note_id) or not (folder / memo.file).is_file():
         raise ValueError("Saved voice note audio is missing or invalid")
     verify_saved_audio(folder / memo.file, note_id)
     return memo
