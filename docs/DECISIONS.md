@@ -2,6 +2,12 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Split C2 grounding fixes from prompt and search changes
+
+- Keep the extraction prompt and request inputs identical to main in the grounding PR so existing v3 cache entries can be replayed. Keep main's next-turn correction, remeasurement and object rules alongside the inline correction and spelling-cue checks.
+- Defer the announcement prompt addition and second model pass to a stacked draft. The draft keeps the v3 homeowner-context rule and needs a fresh extraction cache after its prompt is final. No refill was approved or attempted.
+- Re-review: the original verb whitelist suppressed valid consultant commitments. Keep the grounded model's announcement unless the wording is clearly conditional, uncertain, completed, or explicitly generic without context. Do not change the v3 prompt to fix this.
+
 ## 2026-12-12 — All submission screenshots re-captured on main d542e24 (D5)
 
 - **Decided:**
@@ -69,6 +75,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - Keeping two checks with a shared test table: they would drift again.
   - Loosening grounding to fact time's rules: non-contiguous segments let a quote bridge a gap between turns, and "5 kWp" inside "6,5 kWp" is a different number.
 - Owner: A4 grounding.
+
 ## 2026-12-12 — Flag recall 25/40 -> 31/40 at $0: singleton entities, solar thermal + PV, balcony kit named, unreadable 1.8.0 retake (C5)
 
 - **Decided:**

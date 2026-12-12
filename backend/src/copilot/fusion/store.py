@@ -409,7 +409,7 @@ class FactStore:
             # the gap is filled: its question is answered, and so is the follow-up it was escalated to (a transcript
             # or photo question passed on to the consultant, then answered by the planner)
             for q in self.questions.values():
-                if (q.entity, q.topic) == key and q.status == "open" and (
+                if (q.entity, q.topic) == key and q.status == "open" and q.reason != "announced_photo_missing" and (
                         q.asked_by == "resolver" or (q.asked_by or "").startswith("escalated:")
                         or q.reason == "not_given"):
                     q.status = "answered"
@@ -497,11 +497,13 @@ class FactStore:
             if not is_eligible(f, entity, self.catalog):
                 continue
             for cat in f.value if isinstance(f.value, list) else [f.value]:
+                qid = question_id(f.entity, f.topic, "announced_photo_missing", "consultant", cat)
                 if cat in present:
+                    if qid in self.questions and self.questions[qid].status == "open":
+                        self.questions[qid].status = "answered"
                     continue
                 t = fact_time(f, self.context)
                 when = f" at {int(t // 60)}:{int(t % 60):02d}" if t is not None else ""
-                qid = question_id(f.entity, f.topic, "announced_photo_missing", "consultant", cat)
                 self.questions.setdefault(qid, OpenQuestion(
                     id=qid, entity=f.entity, topic=f.topic, reason="announced_photo_missing", target="consultant",
                     question=f"The consultant announced a photo of '{cat}'{when}, but no such photo is in the upload.",

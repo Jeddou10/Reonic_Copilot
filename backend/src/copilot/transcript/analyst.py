@@ -57,10 +57,28 @@ HEDGE = re.compile(r"\b(?:i think|i guess|i believe|maybe|perhaps|probably|rough
 SUGGESTION = re.compile(r"\b(?:we would|we'd|i would|i'd|could|should|recommend\w*|suggest\w*|"
                         r"wir würden|würde ich|ich würde|könnten|sollten|empfehle\w*|schlage\w* vor|"
                         r"on pourrait|je propose|je conseille|nous pourrions|نقترح|ننصح)(?!\w)", re.IGNORECASE)
+PHOTO_GENERIC_OPEN = re.compile(
+    r"\b(?:(?:i|we)(?:['’]ll| will)|let me)\s+(?:just\s+)?(?:take|snap)\s+(?:a|another|one more)\s+"
+    r"(?:photo(?:graph)?|picture)\b|\b(?:ich|wir)\s+(?:mache[n]?|werde[n]?)\s+(?:noch\s+)?(?:ein|das)\s+foto\b",
+    re.IGNORECASE,
+)
+PHOTO_UNCERTAIN = re.compile(
+    r"\b(?:if|unless|maybe|perhaps|not|instead|wenn|falls|vielleicht|nicht|kein\w*|si|peut[- ]être)\b|[?؟]",
+    re.IGNORECASE,
+)
+PHOTO_COMPLETED = re.compile(
+    r"\b(?:i|we)\s+(?:already\s+)?(?:took|got|snapped|shot|photographed)\s+"
+    r"(?:(?:a|some|the)\s+)?(?:photos?|pictures?|close-ups?)\b|\b(?:i|we)\s+photographed\b",
+    re.IGNORECASE,
+)
+PHOTO_GENERIC = re.compile(r"\s*(?:(?:of\s+(?:it|this|that|these|those|them|the spot)|davon)(?:\s+too)?)?[.!]?\s*",
+                           re.IGNORECASE)
+PHOTO_GENERIC_LEAD_IN = {"alright", "anyway", "fine", "good", "great", "okay", "perfect", "thanks", "well"}
 # A correction cue after the quoted number, followed by another number: the quoted number was corrected away.
 CORRECTED_AFTER = re.compile(r"(?:\b(?:correction|sorry|i mean|actually|make that|wait|ich meine|eigentlich|"
                              r"je veux dire|plutôt)\b|\bno[,!.]|" + LOCAL_CORRECTION + r").*?\d",
                              re.IGNORECASE | re.DOTALL)
+INLINE_CORRECTION_CUE = re.compile(r"\b(?:correction|korrektur)\b|" + LOCAL_CORRECTION, re.IGNORECASE)
 HEDGE_WINDOW = 60
 CONTEXT_MAX_SEGMENTS = 3
 """A context turn further than this many segments from the evidence is not about the same moment..."""
@@ -214,6 +232,10 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
     context = locate(c.context, allowed) if c.context else None
     old = locate(c.replaces, allowed) if c.replaces else None
     topic = topics.get(c.topic)
+    if topic and c.object_key and c.object_key.startswith(f"{topic['entity']}:"):
+        c = c.model_copy(update={"object_key": c.object_key.split(":", 1)[1]})
+    if c.topic == "evidence.photo_announced" and (not c.object_key or OBJECT_KEY.fullmatch(c.object_key)):
+        c = c.model_copy(update={"object_key": "main"})  # the category identifies the photo; there is only one visit
     if topic is not None and not c.object_key and c.scope == "visited_property" and topic["entity"] in KEYLESS_MAIN_ENTITIES:
         c = c.model_copy(update={"object_key": "main"})  # the customer, the grid connection: there is only one
     if topic is None:
@@ -229,19 +251,31 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
     else:
         turn, offset = support
         role = roles.get(turn.speaker)
+        assertion = c.evidence.quote
+        # An explicit local assertion in a separate sentence is not about the relative's house.
+        property_text = assertion if (re.search(r"\b(?:this|our) (?:house|property|home)\b", assertion, re.IGNORECASE)
+                                      and re.search(r"[.!?]\s*$", turn.text[:offset])) else turn.text
+        hedge_text = _near(turn.text, offset, assertion)
+        if c.kind == "measured" and MEASURE_CUE.search(assertion):
+            # A prior estimate in a separate clause doesn't qualify the explicitly measured value.
+            prefix = turn.text[max(0, offset - HEDGE_WINDOW):offset]
+            hedge_text = re.split(r"[,;.!?]", prefix)[-1] + assertion
         if role not in {"consultant", "homeowner", "other_present"}:
             report.refused["unverified_speaker"] += 1
         elif (c.kind == "proposal" or c.kind not in topic["kinds"]
               or ((c.kind == "wish" or topic["entity"] == "customer") and role != "homeowner")):
             report.refused["unsupported_kind"] += 1
         elif ((not topic["about_neighbours"]
-               and any(OTHER_PROPERTY.search(t.text) for t in (turn, context and context[0]) if t))
+               and (OTHER_PROPERTY.search(property_text) or (context and OTHER_PROPERTY.search(context[0].text))))
               or (topic["unit"] in {"kW", "kWh", "kWp"} and LIGHTING.search(turn.text))):
             report.refused["scope_needs_review"] += 1
+        elif c.kind == "announced" and (role != "consultant" or not _photo_intent(
+                turn.text, offset, c.evidence.quote, has_context=context is not None)):
+            report.refused["unverified_photo_announcement"] += 1
         elif (role == "consultant" and c.kind in {"stated", "announced"}
               and SUGGESTION.search(_near(turn.text, offset, c.evidence.quote))):
             report.refused["consultant_suggestion"] += 1
-        elif c.kind in {"stated", "measured"} and HEDGE.search(_near(turn.text, offset, c.evidence.quote)) \
+        elif c.kind in {"stated", "measured"} and HEDGE.search(hedge_text) \
                 and "hedged" not in topic["kinds"]:
             report.refused["hedge_needs_review"] += 1
         elif topic["type"] == "number" and CORRECTED_AFTER.search(turn.text[offset + len(c.evidence.quote):]):
@@ -256,7 +290,7 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
               and not _measured(turn, context)):
             report.refused["measurement_unverified"] += 1
         else:
-            if c.kind in {"stated", "measured"} and HEDGE.search(_near(turn.text, offset, c.evidence.quote)):
+            if c.kind in {"stated", "measured"} and HEDGE.search(hedge_text):
                 c = c.model_copy(update={"kind": "hedged"})  # a guess is capped like one (fusion KIND_CAPS)
             elif c.kind == "measured" and role != "consultant" and not _measured(turn, context):
                 c = c.model_copy(update={"kind": "stated"})  # nobody said it was measured
@@ -348,6 +382,11 @@ def _id_cued(turn: Turn, context: tuple[Turn, int] | None, allowed: dict[str, Tu
 SPELLED_AS = re.compile(r"\b([^\W\d_])\b,?\s+(?:as in|" + "|".join(sorted(SPELLING_LEADS)) + r"),?\s+([^\W\d_]+)",
                         re.IGNORECASE)
 """A letter confirmed with a spelling-alphabet word: "O, like Otto", "L as in Ludwig" (fusion SPELLING_WORDS only)."""
+SPLIT_WRITTEN_ID = re.compile(
+    r"\b(?P<left>[a-z]|(?=[a-z0-9]*\d)[a-z0-9]{2,}),?\s+(?:as in|" + "|".join(sorted(SPELLING_LEADS)) + r"),?\s+"
+    r"(?P<word>[^\W\d_]+),?\s+(?P<right>[a-z]{0,4}\s*\d[a-z0-9]*)\b", re.IGNORECASE,
+)
+"""An STT rendition can interrupt a compact identifier with a confirmation: `1LO like Otto G0065013377`."""
 ID_CONFIRMED = re.compile(r"^\W*(?:(?:yes|ja|right|okay|ok)\W+)*(?:(?:it|that|this)\s+)?(?:matches|is correct|stimmt)\W*$|"
                           r"^\W*(?:they(?:'re| are)|these are|those are|it'?s|that'?s)\s+(?:all\s+)?"
                           r"(?:zeros?|digits|numbers),?\s+not\s+(?:letters|o'?s)\W*$", re.IGNORECASE)
@@ -405,6 +444,17 @@ def _only_cue_then_id(sentence: str, value: str) -> bool:
     return "".join(DIGIT_WORDS.get(w.lower(), w.upper()) for w in words) in {"", value}
 
 
+def _id_has_unsafe_spelling_cue(text: str, start: int, end: int) -> bool:
+    """Reject fragments and contradictory letter confirmations in a split written ID."""
+    for match in SPLIT_WRITTEN_ID.finditer(text):
+        if match["word"].lower() not in SPELLING_WORDS:
+            continue
+        if (start < match.end() and end > match.start() and (
+                start > match.start() or end < match.end() or match["left"][-1].lower() != match["word"][0].lower())):
+            return True
+    return False
+
+
 def _about_neighbours(topic) -> bool:
     """Topics whose subject is the neighbours (distance to the next house) may name them."""
     return "neighbo" in topic.key.lower()
@@ -450,26 +500,54 @@ def _locally_supported(g: Grounded, store: FactStore) -> bool:
         if not isinstance(c.value, str) or not c.value.strip() or not _id_not_corrected(
                 g.turn.text, re.sub(r"\s+", "", c.value).upper()):
             return False
+        # The normalizer can itself pick only the longest fragment from a full raw value.
+        normalized_pattern = r"(?<!\w)" + re.escape(str(normalized)) + r"(?!\w)"
+        if any(_id_has_unsafe_spelling_cue(g.turn.text, g.offset + hit.start(), g.offset + hit.end())
+               for hit in re.finditer(normalized_pattern, c.evidence.quote, re.IGNORECASE)):
+            return False
         pattern = r"(?<!\w)" + re.escape(c.value.strip()) + r"(?!\w)"
-        if re.search(pattern, c.evidence.quote):
-            return len(re.findall(pattern, g.turn.text)) == 1
+        if written := re.search(pattern, c.evidence.quote):
+            return (len(re.findall(pattern, g.turn.text)) == 1
+                    and not _id_has_unsafe_spelling_cue(g.turn.text, g.offset + written.start(), g.offset + written.end()))
         # spelled out: the quote reads back as exactly this id, and the turn says it once
         spoken = re.sub(r"\s+", "", c.value).upper()
-        return spoken in spoken_ids(c.evidence.quote) and spoken_ids(g.turn.text).count(spoken) == 1
+        return (spoken in spoken_ids(c.evidence.quote) and spoken_ids(g.turn.text).count(spoken) == 1
+                and not _id_has_unsafe_spelling_cue(g.turn.text, g.offset, g.offset + len(c.evidence.quote)))
     if not isinstance(normalized, (int, float)):
         return normalized in (topic.special or [])
 
-    def matches(text: str, *, include_retracted: bool = False) -> int:
-        readings = roundtrip_readings(text, topic.unit, year=topic.is_year, include_retracted=include_retracted)
+    def readings_for(text: str, *, include_retracted: bool = False) -> list[tuple[set[float], set[float]]]:
+        return roundtrip_readings(text, topic.unit, year=topic.is_year, include_retracted=include_retracted)
+
+    def matches(readings: list[tuple[set[float], set[float]]]) -> int:
         return sum(any(abs(value * factor - normalized) <= 1e-6 for value in values for factor in factors)
                    for values, factors in readings)
 
-    # The quote carries the value exactly once. The turn may repeat it ("Seventy-one. Seventy-one wide."), but only
-    # when every occurrence is a standing reading: a negated or withdrawn reading of the value anywhere in the turn
-    # ("not seventy-one, seventy-two") must never license an anchor, so the count with retractions must equal the
-    # count without.
-    said = matches(g.turn.text)
-    return said >= 1 and matches(g.turn.text, include_retracted=True) == said and matches(c.evidence.quote) == 1
+    # A quote normally identifies a single occurrence, but the turn may repeat a standing reading.
+    # An explicit inline correction may cite repeated translations of the new value if they all agree.
+    affirmed = readings_for(g.turn.text)
+    quoted = affirmed if c.evidence.quote == g.turn.text else readings_for(c.evidence.quote)
+    if len(affirmed) > 1 and _inline_correction(g):
+        return (matches(quoted) == len(affirmed)
+                and matches(readings_for(g.turn.text, include_retracted=True)) == len(affirmed)
+                and all({round(v * f, 6) for v in values for f in factors} == {round(normalized, 6)}
+                        for values, factors in affirmed))
+    said = matches(affirmed)
+    return said >= 1 and matches(quoted) == 1 and matches(readings_for(g.turn.text, include_retracted=True)) == said
+
+
+def _inline_correction(g: Grounded) -> bool:
+    """A same-turn replacement cites the old words and contains an explicit correction before a new reading."""
+    c = g.candidate
+    if not g.old or not c.replaces or g.old[0].ref != g.turn.ref or _asked(g):
+        return False
+    old_start = g.old[1]
+    old_end = old_start + len(c.replaces.quote.rstrip(" .,!?;:"))
+    end = g.offset + len(c.evidence.quote)
+    if old_start < g.offset or old_end >= end:
+        return False
+    # The cue may be the last words of the old anchor ("X is no longer valid").
+    return any(old_end <= cue.end() < end for cue in INLINE_CORRECTION_CUE.finditer(g.turn.text, old_start, end))
 
 
 def _correction_targets(correction: Grounded, old: Grounded, store: FactStore) -> bool:
@@ -555,6 +633,9 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             held.add((g.entity, c.topic))
             report.refused["ambiguous_occurrence"] += 1
         if g.old:
+            if store.catalog.topics[c.topic].value_type == "number" and _inline_correction(g):
+                # The withdrawn reading never became a fact; the local numeric round-trip already checked the new one.
+                continue
             olds = mentions[(g.old[0].ref, g.entity, c.topic)]
             customer = store.catalog.topics[c.topic].entity in SINGLE_ENTITIES
             if (not olds and customer and g.old[0].speaker == g.turn.speaker and g.old[0].index < g.turn.index
@@ -639,6 +720,27 @@ def _context_note(context: Turn | None, turn: Turn) -> str | None:
     if context is None or context.ref == turn.ref:
         return None
     return f"context segment {context.index} ({context.speaker}): {context.text}"
+
+
+def _photo_intent(text: str, offset: int, quote: str, *, has_context: bool) -> bool:
+    """Keep the model's announcement reading unless the wording supplies a reason to withhold it.
+
+    Don't require a particular verb or language: commitments include "I'll photograph it" or "one close-up later".
+    Code still checks the speaker, quote, scope and category, and vetoes clear non-commitments.
+    """
+    generic_open = PHOTO_GENERIC_OPEN.search(quote)
+    if not has_context and generic_open and PHOTO_GENERIC.fullmatch(quote[generic_open.end():]):
+        # A deictic phrase can refer to the subject already named earlier in the same quote.
+        lead_in = quote[:generic_open.start()]
+        if not (_content_words(lead_in) - PHOTO_GENERIC_LEAD_IN):
+            return False
+    start = max(text.rfind(mark, 0, offset) for mark in ".!?") + 1
+    stop = offset + len(quote)
+    if quote[-1] not in ".!?":
+        end = re.search(r"[.!?]", text[stop:])
+        stop += end.end() if end else len(text) - stop
+    statement = text[start:stop]
+    return not (PHOTO_UNCERTAIN.search(statement) or PHOTO_COMPLETED.search(statement))
 
 
 def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptReport:

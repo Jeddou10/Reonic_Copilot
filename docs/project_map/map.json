@@ -1619,8 +1619,12 @@
             {
               "id": "tr.announced",
               "title": "Announced photos ('I'll take a photo of ...')",
-              "status": "todo",
-              "task": "C2"
+              "status": "partial",
+              "task": "C2",
+              "detail": "Validates existing announcement candidates and closes the missing-photo question only when the category is available. Dedicated prompt guidance is deferred so v3 cache keys remain valid.",
+              "tests": ["backend/tests/test_transcript_completion.py"],
+              "detect": {"grep": "def _photo_intent", "path": "backend/src/copilot/transcript/analyst.py"},
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.search",

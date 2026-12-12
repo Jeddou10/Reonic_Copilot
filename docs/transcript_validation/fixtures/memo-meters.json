@@ -1,0 +1,8 @@
+{
+  "segments": [
+    {"timeSeconds": 0.0, "speaker": "A", "text": "Installer memo. I'm reading the electricity meters in the visited house. The lower one is the main meter. Its meter number is one, L, O like Otto, G, zero zero six five zero one three three seven seven."},
+    {"timeSeconds": 17.09, "speaker": "A", "text": "At register one point eight point zero the main meter reads forty-one thousand seven hundred and sixty kilowatt-hours. No, correction: forty-one thousand seven hundred and sixteen kilowatt-hours at that same register. I didn't see a value at two point eight point zero."},
+    {"timeSeconds": 35.9, "speaker": "A", "text": "Oben ist der zweite Stromzähler für die Dachwohnung, nicht der Hauptzähler. Second electricity meter number: one, L, O like Otto, G, zero zero six five zero one three three one seven. I didn't take a reading from that second meter."},
+    {"timeSeconds": 53.85, "speaker": "A", "text": "The gas meter had a number too, but this memo does not give it. Across the street somebody said their annual bill was nine thousand kilowatt-hours. That is not this house and is not a register reading. The main fuse is behind a closed cover. No rating confirmed."}
+  ]
+}
