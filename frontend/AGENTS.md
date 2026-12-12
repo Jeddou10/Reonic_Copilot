@@ -40,6 +40,7 @@ for updates).
 | `run-adapter.js` | FilledChecklist (pipeline output) → live updates: statuses, values, quotes, photos, conflict options, flags and follow-ups in item notes, installer edits marked; signatures never sent. `fieldsFromRun` + `changedKeys` swap an API result in without a reset; `flagsView` for the flags panel |
 | `fake-extract.js` | **Test stand-in.** "Add site files" makes a FilledChecklist from photos and text notes using option words, title keywords and photo filenames. Voice notes show a receipt pending transcription. Simulated answers keep their label in the PDF, and conflicting notes leave installer and photo-backed answers in place. Uses `run-adapter.js` in merge mode |
 | `upload-files.js` | Photo downscaling for the thumbnails; names and formats for photos and voice notes captured in the browser |
+| `text-summary.js`, `summary-disclosure.js` | Summary-first text, display only: cleans a note (internal tags, model names, raw keys, repeated item names, duplicates) into one short line plus details (pure, `test-text-summary.mjs`), and the shared "More" / "Less" block that shows them |
 | `site-inputs.js` | Sends original files and typed notes to the shared input API, lists website and WhatsApp submissions, and opens the WhatsApp link |
 | `load-run.mjs` | `npm run load-run -- <run folder>`: posts a pipeline run to the running server, prints which visit page to open |
 | `fixtures/filled_checklist.sample.json` | Hand-written FilledChecklist (valid against the schema, verbatim quotes) for the adapter test; not pipeline output |
