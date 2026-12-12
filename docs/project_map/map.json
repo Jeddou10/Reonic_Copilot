@@ -395,7 +395,7 @@
               "title": "TypeScript types for the frontend from the contracts",
               "status": "todo",
               "task": "D2",
-              "detail": "Frontend is plain JS; the contract adapter (ui.types) replaces TypeScript types.",
+              "detail": "Frontend is plain JS; frontend/run-adapter.js (ui.types) maps the contract instead of TypeScript types.",
               "updated": "2026-12-12"
             }
           ]
@@ -3171,10 +3171,11 @@
               "title": "Frontend checks: recorded run replays cleanly; board counts match the visit page",
               "status": "done",
               "task": "D1",
-              "detail": "npm test: 4 + 5 checks.",
+              "detail": "npm test: 4 + 5 + 7 checks (recorded run, board counts, run adapter).",
               "tests": [
                 "frontend/test-simulation.mjs",
-                "frontend/test-visits.mjs"
+                "frontend/test-visits.mjs",
+                "frontend/test-run-adapter.mjs"
               ],
               "detect": {
                 "grep": "checks passed",
@@ -3205,10 +3206,13 @@
             },
             {
               "id": "ui.types",
-              "title": "Contract adapter: FilledChecklist -> VisitLens field states (and edits back)",
-              "status": "todo",
+              "title": "Contract adapter: FilledChecklist -> VisitLens field states",
+              "status": "partial",
               "task": "D2",
-              "detail": "VisitLens has its own data shape (8-char ids, own status names, excerpts, options). Planned frontend/contract-adapter.js; see HANDOFF section 4.",
+              "detail": "frontend/run-adapter.js maps a FilledChecklist to live updates: full item ids, contract statuses, values, transcript excerpts, photos, alternatives -> conflict options, flags and follow-ups into item notes; signatures never sent. load-run.mjs posts a run to the server. Tested on a schema-valid hand-written sample (no cached pipeline run on this machine). Open: edits back into contract shape (needs A5), a flags panel.",
+              "files": ["frontend/run-adapter.js", "frontend/load-run.mjs"],
+              "detect": {"grep": "export function updatesFromRun", "path": "frontend/run-adapter.js"},
+              "tests": ["frontend/test-run-adapter.mjs"],
               "updated": "2026-12-12"
             },
             {
@@ -3250,11 +3254,13 @@
               "title": "Items fill in step by step while the pipeline runs (POST /api/updates + SSE)",
               "status": "partial",
               "task": "D2",
-              "detail": "Works with the recorded run (simulate.mjs); the real pipeline does not post updates yet. Replace with A5 endpoints.",
+              "detail": "Works with the recorded run (simulate.mjs) and with pipeline output: npm run load-run -- ../out/runs/<visit> posts filled_checklist.json as updates; open the printed /visits/<id>?live. The pipeline does not post by itself yet; replace with A5 endpoints.",
               "files": [
                 "frontend/server.mjs",
                 "frontend/visit-updates.js",
-                "frontend/simulate.mjs"
+                "frontend/simulate.mjs",
+                "frontend/load-run.mjs",
+                "frontend/run-adapter.js"
               ],
               "tests": [
                 "frontend/test-simulation.mjs"
