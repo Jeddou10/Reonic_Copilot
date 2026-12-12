@@ -217,3 +217,14 @@ def test_subject_filter_reads_only_reonic_inquiries(tmp_path):
     assert intake.poll_once() == 1
     assert ("search", "SINCE", intake.since.strftime("%d-%b-%Y"), "SUBJECT", '"Reonic inquiry"') in imap.calls
     assert [row["text"].split("\n")[0] for row in store.list("x" * 43, "becker")] == ["Reonic inquiry - meter"]
+
+
+def test_street_without_its_leading_word_and_quoted_model_evidence():
+    profiles = PROFILES + [{"page": "hoffmann", "name": "Hoffmann residence", "address": "Am Mühlbach 3, Dachau"}]
+    parsed = parse_email(make_email("Roof should be replaced.", subject="Reonic inquiry: photos from Mühlbach 3, Dachau"))
+    # "Mühlbach 3" names "Am Mühlbach 3": matched by code, no model call.
+    assert match_visit(parsed, profiles, lambda payload: 1 / 0) == ("hoffmann", "The email names “Mühlbach 3”.")
+    # The real answer a model gave, with quotation marks around the quote, is accepted.
+    renamed = [dict(profiles[0]), dict(profiles[1]), {"page": "hoffmann", "name": "H. residence", "address": "Am Mühlbach 30, Dachau"}]
+    answer = EmailMatch(visit_id="hoffmann", evidence=['"Mühlbach 3, Dachau"'])
+    assert match_visit(parsed, renamed, lambda payload: answer)[0] == "hoffmann"

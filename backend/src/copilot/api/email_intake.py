@@ -42,6 +42,9 @@ MAX_BODY_CHARS = 8000
 MAX_ATTACHMENTS = 10
 # Words in a visit name that say nothing about which family it is.
 NAME_FILLER = re.compile(r"\b(residence|house|home|family|haus|familie|visit)\b", re.IGNORECASE)
+# German streets often start with a word people leave out: "Am Mühlbach 3" is written "Mühlbach 3".
+STREET_PREFIX = re.compile(r"^(am|an der|an den|im|in der|in den|auf der|auf dem|zum|zur|beim)\s+", re.IGNORECASE)
+QUOTE_MARKS = "\"'“”„‟«»‚‘’` "
 
 
 @dataclass
@@ -118,7 +121,8 @@ def clues(profile: Profile) -> list[str]:
     """The words that name a visit: its family name ("Becker") and its street ("Lindenweg 24")."""
     family = NAME_FILLER.sub(" ", profile["name"]).strip(" ,-")
     street = profile["address"].split(",")[0].strip()
-    return [clue for clue in (family, street) if len(clue) >= 4]
+    short_street = STREET_PREFIX.sub("", street)
+    return [clue for clue in dict.fromkeys((family, street, short_street)) if len(clue) >= 4]
 
 
 def match_by_code(parsed: ParsedEmail, profiles: Sequence[Profile]) -> tuple[str, str] | None:
@@ -136,7 +140,8 @@ def match_by_code(parsed: ParsedEmail, profiles: Sequence[Profile]) -> tuple[str
 def verify_model_match(parsed: ParsedEmail, profiles: Sequence[Profile], answer: EmailMatch) -> tuple[str, str] | None:
     """Accept the model's visit only when every quote is in the email and one of them names that visit."""
     profile = next((p for p in profiles if p["page"] == answer.visit_id), None)
-    quotes = [quote.strip() for quote in answer.evidence if quote.strip()]
+    # Models sometimes wrap a quote in quotation marks; the words inside are what must be in the email.
+    quotes = [quote.strip().strip(QUOTE_MARKS) for quote in answer.evidence if quote.strip().strip(QUOTE_MARKS)]
     if profile is None or not quotes or not all(contains(parsed.searchable, quote) for quote in quotes):
         return None
     # The family name or street words, not "residence" or the town alone.
