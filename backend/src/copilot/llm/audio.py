@@ -32,7 +32,7 @@ def read_audio(path: Path) -> tuple[str, bytes]:
     return suffix, data
 
 
-def audio_duration_s(data: bytes) -> float:
+def audio_duration_s(data: bytes, *, max_seconds: float | None = None, audio_only: bool = False) -> float:
     """Measure decoded audio so formats without a duration header (e.g. browser WebM) work too."""
     import av
 
@@ -41,8 +41,12 @@ def audio_duration_s(data: bytes) -> float:
         with av.open(BytesIO(data)) as container:
             if not container.streams.audio:
                 raise TranscriptionError("The recording has no audio track.")
+            if audio_only and container.streams.video:
+                raise TranscriptionError("Upload an audio-only recording.")
             for frame in container.decode(audio=0):
                 seconds += frame.samples / frame.sample_rate
+                if max_seconds is not None and seconds > max_seconds:
+                    raise TranscriptionError(f"Record a note no longer than {max_seconds:g} seconds.")
                 if not has_signal:
                     # Unsigned 8-bit PCM is centered on 128. Only reject digital silence, not quiet speech.
                     zero = 128 if frame.format.name in {"u8", "u8p"} else 0

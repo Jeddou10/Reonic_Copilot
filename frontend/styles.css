@@ -645,3 +645,24 @@ dialog::backdrop { background: #0f172aa6; }
   .dialog-header { padding: 10px 10px 10px 16px; }
   .dialog-content { padding: 16px; }
 }
+.site-assistant { margin-top: 1rem; border: 1px solid #dce3de; border-radius: 16px; padding: 1rem 1.25rem; background: #fff; }
+.site-assistant[hidden], .site-assistant [hidden] { display: none; }
+.assistant-heading { display: flex; align-items: center; gap: .7rem; color: #214939; }
+.assistant-heading h2 { margin: 0; font-size: 1.15rem; }
+.assistant-hint, .assistant-context, .assistant-status { font-size: .9rem; margin: .65rem 0; }
+.assistant-context, .assistant-status { font-weight: 550; }
+.assistant-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .65rem; }
+.assistant-timer { color: #9b291f; font-variant-numeric: tabular-nums; }
+.assistant-draft audio { max-width: 100%; display: block; margin: .6rem 0; }
+.assistant-budget { display: block; margin-top: .65rem; font-size: .85rem; }
+.assistant-questions, .assistant-saved { border-top: 1px solid #dce3de; margin-top: .75rem; padding-top: .65rem; }
+.assistant-questions summary, .assistant-saved summary { cursor: pointer; font-weight: 600; }
+.assistant-questions ul, .assistant-saved ul { margin: .4rem 0; padding-left: 1.25rem; }
+.assistant-questions li, .assistant-saved li { margin: .6rem 0; }
+.assistant-questions li .assistant-controls { margin-top: .2rem; }
+.assistant-questions li p, .assistant-saved li p { margin: .2rem 0; }
+.assistant-alert { border: 1px solid #c89755; background: #fff6e4; color: #57370e; border-radius: .6rem; padding: .5rem .75rem; margin: .5rem 0; }
+.assistant-alert p { margin: 0 0 .35rem; }
+.assistant-alert a { margin-right: .6rem; }
+.flag-memo { width: 100%; margin: .25rem 0; }
+.flag-memo blockquote { margin: 0; }

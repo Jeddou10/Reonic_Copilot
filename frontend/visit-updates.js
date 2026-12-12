@@ -21,12 +21,14 @@ export function fieldState(patch) {
   const image = photoOf(patch.photo);
   if (image) state.image = image;
   if (Array.isArray(patch.excerpts) && patch.excerpts.length) state.excerpts = patch.excerpts.map(Number);
+  if (Array.isArray(patch.voiceNotes) && patch.voiceNotes.length) state.voiceNotes = patch.voiceNotes;
   if (patch.status && patch.status !== 'Filled') state.status = patch.status;
   // The values a conflict could be settled with, each with its own evidence.
   if (Array.isArray(patch.options) && patch.options.length) {
     state.options = patch.options.map((option) => ({
       value: option.value,
       ...(Array.isArray(option.excerpts) ? { excerpts: option.excerpts.map(Number) } : {}),
+      ...(Array.isArray(option.voiceNotes) && option.voiceNotes.length ? { voiceNotes: option.voiceNotes } : {}),
     }));
   }
   // 0 to 1, when the pipeline sends one; otherwise the page judges by the evidence.

@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     copilot_api_max_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     """The most one API request may allow a run to spend (`maxUsd`). 0 = cache only: a request asking to spend gets
     403. Ask the team before raising it (rule: ask before paid LLM calls)."""
+    copilot_voice_note_max_seconds: int = Field(default=120, ge=1, le=600)
     copilot_api_cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     """Comma-separated browser origins allowed to call the API (the Node UI); no credentials are sent."""
     copilot_api_max_file_mb: float = Field(default=25.0, gt=0, allow_inf_nan=False)
