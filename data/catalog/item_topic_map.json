@@ -320,7 +320,11 @@
       ],
       "path": "2.0.5",
       "itemType": "Freetext",
-      "title": "Details of the existing system (kWp, inverter type, year installed)"
+      "title": "Details of the existing system (kWp, inverter type, year installed)",
+      "onlyIf": {
+        "topic": "pv_existing.present",
+        "equals": true
+      }
     },
     {
       "itemId": "02312763-1094-45f4-89a8-7df62a843f2e",
@@ -349,7 +353,11 @@
       "entitySelector": "all meter",
       "path": "2.0.9",
       "itemType": "Freetext",
-      "title": "If meters are merged: both meter numbers"
+      "title": "If meters are merged: both meter numbers",
+      "onlyIf": {
+        "topic": "meters.merge_needed",
+        "equals": true
+      }
     },
     {
       "itemId": "95a7efc3-2acd-4307-a42a-d973f618f6bc",

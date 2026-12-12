@@ -6,6 +6,8 @@
    through the checklist's own ranges, and a proposer's output is validated before it is used.
 7. One photo category vocabulary shared by triage, topics and the catalog.
 8. A talk fact whose speaker has no role yet does not count.
+9. A Freetext item reading several topics is filled from its settled parts; a lone hedge is listed as unsure.
+10. Conditional items ("If meters are merged: both meter numbers") apply only when their condition holds.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ import pytest
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import FactStore, ItemTopicMap, Segment, VisitContext, draft_for_item
 from copilot.fusion.mapping import (
+    Hint,
     build_item_topic_map,
     flatten_checklist,
     load_hints,
@@ -23,6 +26,7 @@ from copilot.fusion.mapping import (
     proposal_prompt,
     scope_topic,
 )
+from copilot.fusion.models import ItemTopicLink
 from copilot.fusion.normalize import band_key, parse_band, pick_band
 from copilot.fusion.topics import default_catalog, photo_category_keys
 
@@ -212,3 +216,118 @@ def test_unmapped_speaker_does_not_count_but_photos_do():
     assert store.claim("roof:main", "roof.tile_type").status == "resolved"
     store.set_speaker("Speaker 3", "other_present")
     assert store.claim("property:main", "property.listed_building").status == "resolved"
+
+
+# ------------------------------------------------------------------------------------------------- 9. freetext parts
+
+HOT_WATER = [(812.0, "Speaker 2", "Yes, the boiler heats it. That's a hundred and sixty litres, I think.")]  # T1 #114
+
+
+def hot_water_store() -> FactStore:
+    store = make_store(HOT_WATER)
+    ok(store, talk("hot_water.system", ["storage_tank"], "stated", 0, "the boiler heats it"))
+    ok(store, talk("hot_water.tank_volume_l", "a hundred and sixty", "hedged", 0, "a hundred and sixty litres, I think"))
+    return store
+
+
+def test_freetext_item_is_filled_from_its_settled_parts_and_the_hedge_stays_unconfirmed():
+    store = hot_water_store()
+    tank = store.claim("hot_water:main", "hot_water.tank_volume_l")
+    assert tank.status == "needs_human" and tank.value == 160  # a lone hedge is not an answer
+    draft = ItemTopicMap.load().draft(store, item("More information about the hot water")["id"])
+    assert draft.status == "filled"  # c-002 expects it filled; the 160 may only appear as unconfirmed
+    assert [u["topic"] for u in draft.unsure] == ["hot_water.tank_volume_l"] and draft.unsure[0]["value"] == 160
+    assert draft.unsure[0]["factIds"] == tank.fact_ids and not set(tank.fact_ids) & set(draft.fact_ids)
+    assert "hot_water.tank_volume_l" not in {c.topic for c in draft.claims} and "Not confirmed" in draft.note
+
+
+def test_freetext_item_with_only_unsure_parts_still_needs_a_human():
+    store = make_store([(900.0, "Speaker 2", "Built around 1980. We moved in when it was built.")])  # T3 #213
+    ok(store, talk("property.build_year", 1980, "hedged", 0, "Built around 1980."))
+    draft = ItemTopicMap.load().draft(store, item("More information about the building")["id"])
+    assert draft.status == "needs_human" and not draft.unsure
+
+
+def test_choice_items_with_an_unsure_part_stay_needs_human():
+    store, link = hot_water_store(), ItemTopicMap.load().get(item("More information about the hot water")["id"])
+    assert draft_for_item(store, link.model_copy(update={"item_type": "Checkbox"})).status == "needs_human"
+
+
+def test_a_conflicting_part_still_makes_the_freetext_item_a_conflict():
+    store = hot_water_store()
+    store.context.photos.add("tank.jpeg")
+    ok(store, {"topic": "hot_water.system", "value": ["instantaneous_heater"], "kind": "observed", "confidence": 0.85,
+               "extractedBy": {"stage": "photo_inspector"}, "evidence": [{"type": "photo", "file": "tank.jpeg"}]})
+    draft = ItemTopicMap.load().draft(store, item("More information about the hot water")["id"])
+    assert draft.status == "conflict" and draft.alternatives and not draft.unsure
+
+
+# ------------------------------------------------------------------------------------------------- 10. conditional items
+
+MERGED = "If meters are merged: both meter numbers"
+ONE_METER = [  # T3 #126, #128-129
+    (700.0, "Speaker 1", "The meter number is one, I, T, R, zero zero five seven, two one four eight, six nine."),
+    (705.0, "Speaker 1", "Is this the only meter? No second one, night storage or anything?"),
+    (707.0, "Speaker 2", "No, just the one."),
+]
+
+
+def meter_store(merge: bool | None) -> FactStore:
+    store = make_store(ONE_METER)
+    ok(store, talk("meter.number", "1ITR0057214869", "stated", 0, "one, I, T, R, zero zero five seven, two one four eight, six nine"))
+    if merge is not None:
+        ok(store, talk("meters.merge_needed", merge, "stated", 2, "No, just the one."))
+    return store
+
+
+def test_the_merge_item_is_conditional_in_the_map():
+    link = ItemTopicMap.load().get(item(MERGED)["id"])
+    assert link.only_if.topic == "meters.merge_needed" and link.only_if.equals is True
+    details = ItemTopicMap.load().get(item("Details of the existing system (kWp, inverter type, year installed)")["id"])
+    assert details.only_if.topic == "pv_existing.present"
+
+
+def test_condition_false_suggests_not_applicable_with_its_evidence():
+    store, item_map = meter_store(False), ItemTopicMap.load()
+    draft = item_map.draft(store, item(MERGED)["id"])  # c-001 mustNotFill
+    merge = store.claim("property:main", "meters.merge_needed")
+    assert draft.status == "not_applicable" and draft.suggested and draft.fact_ids == merge.fact_ids
+    assert "meters.merge_needed" in draft.note
+
+
+def test_condition_unknown_never_fills_from_facts():
+    item_map = ItemTopicMap.load()
+    draft = item_map.draft(meter_store(None), item(MERGED)["id"])
+    assert draft.status == "needs_human" and "not settled" in draft.note and draft.fact_ids  # shown, not filled
+    assert item_map.draft(make_store(), item(MERGED)["id"]).status == "missing"
+
+
+def test_condition_true_fills_as_before():
+    store = make_store([(10.0, "Speaker 1", "Okay, so two active meters. Then we'd merge those into one."),
+                        (12.0, "Speaker 1", "One E S Y, one one six one, two zero four nine three seven.")])
+    ok(store, talk("meters.merge_needed", True, "stated", 0, "Then we'd merge those into one."))
+    ok(store, talk("meter.number", "1ESY1161204937", "stated", 1, "One E S Y, one one six one, two zero four nine three seven."))
+    draft = ItemTopicMap.load().draft(store, item(MERGED)["id"])
+    assert draft.status != "not_applicable" and "not settled" not in (draft.note or "")
+    assert draft.status == draft_for_item(store, ItemTopicMap.load().get(item(MERGED)["id"]).model_copy(
+        update={"only_if": None})).status
+
+
+def test_required_topics_skip_a_conditional_item_whose_condition_is_false():
+    link = ItemTopicLink.model_validate({"itemId": "x", "topics": ["meter.number"], "entitySelector": "all meter",
+                                         "onlyIf": {"topic": "meters.merge_needed", "equals": True}})
+    item_map, items = ItemTopicMap([link]), [{"id": "x", "type": "Freetext", "title": MERGED, "required": True}]
+    assert item_map.required_topics(items) == {"meter.number", "meters.merge_needed"}
+    assert item_map.required_topics(items, meter_store(None)) == {"meter.number", "meters.merge_needed"}
+    assert item_map.required_topics(items, meter_store(False)) == {"meters.merge_needed"}
+
+
+def test_bad_conditions_are_refused():
+    bad = [ItemTopicLink.model_validate({"itemId": item(MERGED)["id"], "topics": ["meter.number"],
+                                         "onlyIf": {"topic": t, "equals": v}}) for t, v in
+           (("meters.nope", True), ("meters.merge_needed", "yes"))]
+    errors = ItemTopicMap(bad[:1]).validate(ITEMS) + ItemTopicMap(bad[1:]).validate(ITEMS)
+    assert any("unknown condition topic" in e for e in errors) and any("does not fit" in e for e in errors)
+    hint = Hint(title=MERGED, topics=["meter.number"], only_if={"topic": "meters.merge_needed"})
+    item_map, report = build_item_topic_map([item(MERGED)], hints=[hint])
+    assert item_map.get(item(MERGED)["id"]) is None and any("onlyIf" in p for p in report.problems)

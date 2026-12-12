@@ -191,6 +191,13 @@ class SpeakerRole(ContractModel):
     confidence: float | None = None
 
 
+class ItemCondition(ContractModel):
+    """The item only applies when this topic's claim (on its main entity) has this value."""
+
+    topic: str
+    equals: Any
+
+
 class ItemTopicLink(ContractModel):
     item_id: str
     topics: list[str]
@@ -200,6 +207,7 @@ class ItemTopicLink(ContractModel):
     path: str | None = None
     item_type: str | None = None
     title: str | None = None
+    only_if: ItemCondition | None = None
 
 
 class WriteResult(BaseModel):

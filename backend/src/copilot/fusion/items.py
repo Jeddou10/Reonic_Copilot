@@ -5,6 +5,8 @@ verified against the checklist at runtime (`validate`). Pipeline code never hard
 
 `draft_for_item` turns claims into a draft answer: part ids for Radio and Checkbox items, the claims and facts that
 support it, and a status. The Item Answerer (C4) writes Freetext values and final wording from the draft.
+A conditional item (`ItemTopicLink.only_if`, "If meters are merged: both meter numbers") is drafted only when its
+condition holds.
 """
 from __future__ import annotations
 
@@ -41,6 +43,11 @@ class ItemDraft:
     """True when the item is a conflict but one side is stronger: `part_ids` hold that side as a suggestion."""
     alternatives: list[dict[str, Any]] = field(default_factory=list)
     """The other side of a disagreement: [{topic, entity, value, source, factIds}], shown next to the suggestion."""
+    unsure: list[dict[str, Any]] = field(default_factory=list)
+    """Freetext items only: parts of a `filled` item that are not settled (a lone hedge, an ambiguous id, a photo
+    digit without a second reading): [{topic, entity, value, candidates, confidence, factIds, why}]. Never written as
+    a fact: the Item Answerer may mention them only as unconfirmed ("160 L, not confirmed"). Not in `claims` or
+    `fact_ids`, which hold only the settled parts."""
 
 
 def is_disputed(claim: Claim) -> bool:
@@ -99,14 +106,20 @@ class ItemTopicMap:
 
     def required_topics(self, checklist_items: list[dict], store: FactStore | None = None) -> set[str]:
         """Topics needed by required items: feed into FactStore(required_topics=...) to get gap questions.
-        With a store, items the customer declined (out of scope) are left out: update the store with
-        `store.set_required_topics(item_map.required_topics(items, store))` once the scope topics are known."""
+        With a store, items the customer declined (out of scope) and conditional items whose condition is known to be
+        false are left out: update the store with `store.set_required_topics(item_map.required_topics(items, store))`
+        once the scope and condition topics are known. A required conditional item also needs its condition topic."""
         by_id = {i["id"]: i for i in checklist_items}
         out: set[str] = set()
         for item_id, link in self.links.items():
             item = by_id.get(item_id)
-            if item and _is_required(item) and not (store is not None and self.out_of_scope(store, item_id)):
-                out.update(link.topics)
+            if not item or not _is_required(item) or (store is not None and self.out_of_scope(store, item_id)):
+                continue
+            if link.only_if is not None:
+                out.add(link.only_if.topic)
+                if store is not None and condition_met(store, link)[1] is False:
+                    continue
+            out.update(link.topics)
         return out
 
     def out_of_scope(self, store: FactStore, item_id: str) -> Claim | None:
@@ -146,6 +159,12 @@ class ItemTopicMap:
                     errors.append(f"{item_id}: part {part} (for {key}) is not an option of this item")
                 if not any(_value_key_valid(catalog.get(t), key) for t in link.topics if catalog.get(t)):
                     errors.append(f"{item_id}: value key {key!r} is not a value or bucket of {link.topics}")
+            if link.only_if is not None:
+                cond = catalog.get(link.only_if.topic)
+                if cond is None:
+                    errors.append(f"{item_id}: unknown condition topic {link.only_if.topic}")
+                elif not _value_fits(cond, link.only_if.equals):
+                    errors.append(f"{item_id}: condition value {link.only_if.equals!r} does not fit {cond.key}")
         return errors
 
 
@@ -153,6 +172,16 @@ def _is_required(item: dict) -> bool:
     if item.get("required"):
         return True
     return any(p.get("required") for p in item.get("parts", []) if isinstance(p, dict))
+
+
+def _value_fits(topic, value: Any) -> bool:
+    if topic.value_type == "bool":
+        return isinstance(value, bool)
+    if topic.value_type == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if topic.values:
+        return value in topic.values
+    return isinstance(value, str)
 
 
 def _value_key_valid(topic, key: str) -> bool:
@@ -186,6 +215,39 @@ def _not_applicable(item_id: str, declined: Claim) -> ItemDraft:
     )
 
 
+def condition_met(store: FactStore, link: ItemTopicLink) -> tuple[Claim | None, bool | None]:
+    """(condition claim, met) for a conditional item. `met` is True with no condition, None while the condition topic
+    is not settled (unknown, needs_human, conflict or disputed), else whether its value equals the condition's."""
+    cond = link.only_if
+    if cond is None:
+        return None, True
+    topic = store.catalog.get(cond.topic)
+    claim = store.claim(topic.default_entity(), cond.topic) if topic is not None else None
+    if claim is None or claim.status != "resolved" or is_disputed(claim):
+        return claim, None
+    value = claim.value
+    return claim, (cond.equals in value) if isinstance(value, list) else (value == cond.equals)
+
+
+def _show(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _condition_not_met(link: ItemTopicLink, claim: Claim) -> ItemDraft:
+    cond = link.only_if
+    return ItemDraft(
+        item_id=link.item_id, status="not_applicable", claims=[claim], fact_ids=list(claim.fact_ids), suggested=True,
+        note=f"Applies only if {cond.topic} is {_show(cond.equals)}; the facts say {_show(claim.value)}. "
+             "Suggested not applicable: confirm.",
+    )
+
+
+def _unsure(claim: Claim) -> dict[str, Any]:
+    out = {"topic": claim.topic, "entity": claim.entity, "value": claim.value, "candidates": claim.candidates,
+           "confidence": claim.confidence, "factIds": list(claim.fact_ids), "why": claim.explanation or claim.rule}
+    return {k: v for k, v in out.items() if v is not None}
+
+
 def select_claims(store: FactStore, link: ItemTopicLink) -> list[Claim]:
     """Claims for the item's topics, on the entities the selector names.
 
@@ -216,25 +278,55 @@ def draft_for_item(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     is preselected in `part_ids` and the other side is listed in `alternatives`. An item that reads several topics
     (e.g. "More information about the hot water") is filled when any of them is known. A resolved value with no
     checklist option (e.g. 'terraced') is `needs_human` for the planner, never forced into a wrong option.
+
+    Freetext items with several claims: a `needs_human` part (a lone hedge such as "a hundred and sixty litres, I
+    think") does not block the settled parts. The item is `filled` from the resolved claims and the unsettled ones go
+    to `unsure`, to be mentioned only as unconfirmed. A conflict on any part still makes the item a `conflict`: the
+    planner must see the disagreement. Radio, Checkbox and Number items stay `needs_human`: a tick cannot say "maybe".
+
+    Conditional items (`link.only_if`): condition resolved to another value -> `not_applicable` with
+    `suggested=True` and the condition's facts as evidence; condition not settled -> never `filled` (`needs_human`
+    when the item's own topics have values, so the planner sees them, else `missing`).
     Evidence of type `ocr` is shown as `photo` evidence in the FilledChecklist (filled_checklist.schema.json)."""
     if link.item_type in NOT_FROM_FACTS:
         return ItemDraft(item_id=link.item_id, status="needs_human", note=f"{link.item_type} items are never filled from facts.")
+    cond_claim, met = condition_met(store, link)
+    if met is False:
+        return _condition_not_met(link, cond_claim)
+    draft = _draft_from_claims(store, link)
+    if met is None and draft.status != "missing":
+        if draft.status == "filled":
+            draft.status = "needs_human"
+        why = (f"Applies only if {link.only_if.topic} is {_show(link.only_if.equals)}, which is not settled yet: "
+               "confirm before using these values.")
+        draft.note = f"{why} {draft.note}" if draft.note else why
+    return draft
+
+
+def _draft_from_claims(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     claims = select_claims(store, link)
     draft = ItemDraft(item_id=link.item_id, status="missing", claims=claims)
     if not claims:
         return draft
     statuses = [item_status(c) for c in claims]
     known = [c for c in claims if c.status == "resolved"]
-    # an item is filled when at least one topic is resolved and none is in conflict or needs a human. A claim that
-    # precedence decided against a different source is a conflict with a suggestion (the stronger side preselected).
+    unsure = [c for c, s in zip(claims, statuses, strict=True) if s == "needs_human"]
+    # an item is filled when at least one topic is resolved and none is in conflict or needs a human (Freetext:
+    # unsettled parts go to `unsure`). A claim that precedence decided against a different source is a conflict
+    # with a suggestion (the stronger side preselected).
     if "conflict" in statuses:
         draft.status = "conflict"
         draft.suggested = all(c.status != "conflict" for c in claims) and bool(known)
-    elif "needs_human" in statuses:
+    elif unsure and not (link.item_type == "Freetext" and known):
         draft.status = "needs_human"
     elif known:
         draft.status = "filled"
-    for c in claims:
+    if draft.status == "filled" and unsure:
+        draft.claims = [c for c in claims if c not in unsure]
+        draft.unsure = [_unsure(c) for c in unsure]
+        draft.note = (f"Not confirmed: {', '.join(u['topic'] for u in draft.unsure)}. Mention only as unconfirmed, "
+                      "never as a fact.")
+    for c in draft.claims:
         draft.fact_ids += [fid for fid in c.fact_ids if fid not in draft.fact_ids]
         draft.alternatives += alternatives_for(store, c)
     if draft.suggested:

@@ -140,7 +140,17 @@
         "note": { "type": "string" },
         "path": { "type": "string", "description": "block.segment.item index, for humans" },
         "itemType": { "type": "string" },
-        "title": { "type": "string" }
+        "title": { "type": "string" },
+        "onlyIf": {
+          "type": "object",
+          "description": "Conditional item ('If meters are merged: ...'): it applies only when this topic's claim on its main entity equals `equals`. Resolved to another value -> suggested not_applicable; not known -> never filled from facts",
+          "required": ["topic", "equals"],
+          "properties": {
+            "topic": { "type": "string" },
+            "equals": {}
+          },
+          "additionalProperties": false
+        }
       }
     }
   }

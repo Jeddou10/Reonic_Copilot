@@ -205,7 +205,11 @@
       "title": "Details of the existing system",
       "topics": [
         "pv_existing.detail"
-      ]
+      ],
+      "onlyIf": {
+        "topic": "pv_existing.present",
+        "equals": true
+      }
     },
     {
       "title": "Meter number",
@@ -225,7 +229,11 @@
       "topics": [
         "meter.number"
       ],
-      "entitySelector": "all meter"
+      "entitySelector": "all meter",
+      "onlyIf": {
+        "topic": "meters.merge_needed",
+        "equals": true
+      }
     },
     {
       "title": "Property type",
