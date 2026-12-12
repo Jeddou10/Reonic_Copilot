@@ -144,6 +144,10 @@
 [data-theme="christmas"] .topbar-inner .theme-toggle { color: #ffd76a; }
 [data-theme="christmas"] .topbar-inner .theme-toggle:hover { background: #ffffff1f; color: #ffe39a; }
 [data-theme="christmas"] .board-top .theme-toggle { color: var(--pine-2); }
+[data-theme="christmas"] .topbar-inner .channel-button { color: #ffd76a; }
+[data-theme="christmas"] .topbar-inner .channel-button:hover,
+[data-theme="christmas"] .topbar-inner .channel-button[aria-expanded="true"] { background: #ffffff1f; color: #ffe39a; }
+[data-theme="christmas"] .channel-badge { background: #c62828; box-shadow: 0 0 0 2px var(--pine); }
 /* a small Christmas tree in the empty part of the board sidebar */
 [data-theme="christmas"] .side-nav::after {
   content: ""; display: block; height: 110px; margin-top: 36px; pointer-events: none;

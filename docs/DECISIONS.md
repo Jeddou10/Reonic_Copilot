@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — WhatsApp and mail icons at the top right; text messages go to the checklist as text notes (D3)
+
+- **Decided:** the visit page shows a WhatsApp and a mail icon in the top bar (left of the theme switch) with a count badge per channel; a click opens a short popover (newest first, one or two lines per message, up to 3 extracted facts, status). The data comes from the existing site-inputs poll (no second fetch). The old WhatsApp button in the visit heading is gone; "Continue on WhatsApp" is inside the WhatsApp popover. Ready WhatsApp and email text messages are POSTed once per tab to `/api/visits/{id}/text-notes` (ids in sessionStorage, the server de-duplicates too), followed with `GET .../text-notes/{noteId}`; when one is applied the page reloads the result through the same `refreshAssistantResult` path as voice notes.
+- **Why:** the user wants the channel inputs visible at a glance when opening a visit, with a short summary on click, and WhatsApp/email texts should fill the checklist like voice notes.
+- **Rejected:** a separate 15 s poll for the icons (site-inputs already polls every 7 s); forwarding photos and voice messages here (photos and voice notes have their own paths); keeping two WhatsApp buttons.
+- Owner: D3 frontend (`feat/D3-channel-icons`); backend endpoint in a separate PR.
+
 ## 2026-12-12 — WhatsApp and email messages fill the checklist like a voice note (A5)
 
 - **Decided:** `POST /api/visits/{id}/text-notes` takes one WhatsApp or email message's text. It runs through the post-run voice-note path with the transcript already given: one segment per sentence, then the same extraction, grounding and Refine. No speech-to-text call is made.
@@ -38,6 +45,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Why:** the user wants to use their normal inbox and have relevant emails reach the website without typing codes; homeowner emails name their street or family, not an id. Flag, never invent: no proof means a person picks the visit.
 - **Rejected:** a code per visit in the address (`you+<visit>@gmail.com`) or the subject (people must keep it intact); a Gmail label and filter (extra Gmail setup the user did not want); matching by sender address (visits do not store the homeowner's email); the Gmail API with OAuth (a Google Cloud project for a local demo); reading the whole inbox with the model (private emails would go to OpenAI).
 - Owner: D9 (`feat/D9-email-intake`).
+
 ## 2026-12-12 — Board card actions: mark ready anyway, send, move back, delete (D3)
 
 - **Decided:** every board card gets a "⋯" button (top right over the photo, outside the card link) that opens a small menu (popover; bottom sheet under 560 px; arrow keys, Escape returns focus): Open visit, Mark ready for planner (Needs review only, after a confirmation naming the open issues; disabled with a reason while processing), Send to planner, Move back to Ready / to review, Delete visit…. "Mark ready" is a manual override `readyAt` in `visit-store.js`; `visitStage` puts such a visit under Ready (or Sent) and the card shows "marked ready · N open"; "Move back to review" clears it and `sentAt`. Dropping a card on Ready uses the same confirmation instead of the old refusal toast. Delete: API visits through the new `DELETE /api/visits/{id}` (204, 404 unknown, 409 while a run, rebuild, edit or voice note is queued or running; removes the manifest first, then `out/visits/<id>/` and the recorded latest run/refine folders inside `out/runs/<id>/`); sample visits from `visits.js` are hidden in this tab with an Undo toast and come back when the tab closes; simulated visits made in the tab are dropped from `state.created`. A deleted visit's URL says "This visit was deleted" with a link back.
@@ -58,6 +66,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Why:** the existing A5 manifests represent complete inputs to a pipeline run. Intake needs to accept individual files or messages and display their original content even when OpenAI or a media download fails. SQLite transactions keep sender links and deduplication consistent with restarts and concurrent requests.
 - **Rejected:** browser-only storage for WhatsApp uploads, writing incoming messages directly into an existing run, and exposing the whole API through the demo tunnel.
 - Owner: D7 (website and WhatsApp intake).
+
 ## 2026-12-12 — Site Assistant as a side drawer; checklist overview in the empty area panel (D8)
 
 - **Decided:** the Site Assistant leaves the House overview and becomes a right-hand drawer (a bottom sheet on phones), opened from a floating "Site Assistant" button with a mic icon and a badge with the number of review items (red when a new high-priority flag is waiting, pulsing while recording). Escape or the close button closes it; the "Voice note" add button opens it at the record button. Inside: a header with a status chip ("3 to review · 1 note"), a round record/stop button with timer and pulse, Upload as a secondary button, the spend opt-in as a switch ("Allow up to $X.XX for this note", from `/api/health` `voiceNotes.maxUsd`, so it reads right for 0.10 and for 5.25; what is sent is unchanged), the status line as an info/success/warning/error notice, review items as compact cards (risk/question/camera icon, bold headline, muted next step, an icon toolbar: evidence, open field or a numbered 1/2/3 set with the field names as tooltips, add photo or record answer, later), and saved notes with time, duration, a status chip, Retry and a download icon; Refresh is an icon in the section header. Same endpoints and payloads. While no area is picked, the area panel beside the house (empty after "Run the copilot") shows a checklist overview: a progress ring, chips for open issues, missing photos and conflicts, and one row per component (icon, mini bar, x/y, conflict/question/photo marks) that opens the component's details. An area panel gets an "Overview" control to go back. Counted by `checklist-overview.js` from `checklistStats` and the same field states as the header bar; tested in `test-checklist-overview.mjs`.
@@ -151,6 +160,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Why:** main gained #108 (flag recall), #110 (voice notes end to end, v-001) and #117 (demo path fixes) after the first package.
 - **Rejected:** keeping the add-photo step with a cached boiler photo, because the new conflict it creates would confuse the jury.
 - Owner: D5 demo and submission.
+
 ## 2026-12-12 — Quoted wishes read cleanly on screen (C4)
 
 - **Decided:** several quoted texts of one text topic are joined with "; " after dropping their own end punctuation. A quoted text that ends in a bare number with no unit or noun ("I'd hoped for forty", English number words or digits; "one" excluded, "keep the old one" is a clause) leaves the Freetext and goes to the note with the turn it answers ("reply to: ... around sixty-two thousand."); it stays cited in the evidence, and stays in the text when it is all the item has.
@@ -172,6 +182,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - Labelling the draft "Conflicting" alone: it hides what the planner chose between.
 - **Known:** edits saved before this change have no `alternatives` in history. After a reload they show the old wording, with no crash.
 - Owner: D3 frontend wiring and stage 10 Refine.
+
 ## 2026-12-12 — One verbatim quote check for the Fact Store and grounding (A4)
 
 - **Decided:** the fact-time check (`verify_fact`) and grounding (`check_evidence`) both call `copilot.fusion.quotes.check_quote`. The rule combines the strict parts of both old checks:
@@ -251,6 +262,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - Committing the whole eval run folder: large, and it duplicates pipeline output.
   - Quoting older counts (669/669 on 1515c22, 672/672 on a9b24da): main moved on, so the eval was re-run on the final main.
 - Owner: D5 demo and submission.
+
 ## 2026-12-12 — Hardening and privacy before the freeze (#99, #100, #101, #103, #105, #106)
 
 Six small fixes so the pipeline is safe to demo and to hand over. Each was a separate PR with its own test.
@@ -355,6 +367,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
 - **Result (cache only, $0, 514/514 calls from cache):** x-001 24/24 scored items in the output (was 4), 0 inventions, status right 5/24 (was 4), 10 consultant follow-ups (was 0). The other 9 visits: no existing item changed status or value, flags and follow-ups identical; each now also lists the "Photo quality check" Checkbox items (no topic covers them) as `needs_human`. All visits: coverage 307/307 (was 287), status right 235 (was 234), inventions 0 of 170 answered at-risk items.
 - **Rejected:** `missing` for unlinked items (claims a search that never happened); one placeholder only in assembly (loses the reason per item); fuzzy title matching of photo slots or topics to answer x-001 (attached wrong slots in an earlier review; a topic proposer is a model call, not cached, so it needs the user's OK).
 - Owner: A2 checklist assembly / C4 Item Answerer.
+
 ## 2026-12-12 — After a Refine edit, a warning the planner's answer contradicts is settled, also when the store cannot hold the edit (C5/stage 10)
 
 - **Decided:** `flags.rules.run` takes `planner_answers` (the planner's filled Refine answers; photo slots and not_applicable excluded). It applies only when every in-scope item that asks about a warning's topics has such an answer and no planner correction for those topics reached the Fact Store; otherwise the rules already ran on the planner's value. Then:
@@ -368,6 +381,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
   - recording a band as a number, which invents a value.
 - **Open (pre-existing, minor):** a store correction from an earlier edit stays active when a later edit on the same item writes none (Checkbox ticked one option, then two), so its rule can still follow the earlier value.
 - Owner: C5 flags / stage 10 Refine.
+
 ## 2026-12-12 — Board "New visit" uploads the original files to the API; the API's visit list is the board's source for them (D3)
 
 - **Decided:** with `/api/health` answering, "New visit" asks for the homeowner, address, systems, photos, a **transcript JSON file** (Reonic format, checked as JSON in the browser; the free-text box stays for the simulated flow only), an optional checklist JSON (else the API uses the example checklist and warns) and an optional voice note. It sends the **original** photo files (the 960 px copy is only the thumbnail) to `POST /api/visits` with `meta` {name, address, systems, installer, date, visitEnd} and the id `<slug of the name>-<base36 time>` (the API's slug rule, fresh per upload), starts the run and opens `/visits/<id>`, which waits for the result like a test-case run. A 422 lists every problem and the warnings under the form. The board adds a card for every `source: upload` visit `GET /api/visits` lists (with its answers once done), and a visit page whose id the tab does not know asks the API, so an uploaded visit survives a new tab and an API restart. Nothing of an API visit's photos is kept in sessionStorage (the cover is the API photo URL).
@@ -469,6 +483,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
   - Fixing these needs the model to link the correction: a prompt change, which changes the transcript cache keys and needs a paid re-fill (ask first).
 - **Rejected:** far questions for customer topics without the chain (see the review above); revision words for object corrections ("Let's be realistic, 30 degrees" is no measured correction).
 - Owner: C2 grounding.
+
 ## 2026-12-12 — Langfuse: one trace per visit with a span per stage; text and voice calls traced too (A1)
 
 - **Decided:** `run_visit` wraps every visit in one `site-visit` trace (session = visit id, user from `LANGFUSE_USER_ID`, environment from `LANGFUSE_ENVIRONMENT`, default `development`). The input is a visit summary (counts and file names, no transcript text) and the output is the checklist outcome (statuses, flags, grounding, contract errors, cost). Each stage is a span, and every model call is a generation inside its stage: `vision_json` as before, now also `text_json` (instructions and window as system/user messages) and `transcribe_audio` (audio type and length only, never the recording or its file name). Thread pools in triage and the inspector use `copilot.llm.context_map`, so calls made in worker threads stay inside the trace.
@@ -592,6 +607,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
 - **Rejected:** a model text judge, re-inspection and transcript-search loops, ranges and lower bounds, truth-discovery libraries (`docs/research/cross-check.md`).
 - **Eval (cache only, $0):** no change to the 10 visits: flag recall 25/40 before and after, inventions 0, 128/128 status right. Stage-5 transcript facts are not cached yet, so talk-vs-photo cases are not exercised; the cases above are unit tests on real quotes.
 - Owner: Cross-Check (stage 6); Fact Store owner reviews.
+
 ## 2026-12-12 — Flag photo-vs-talk disputes on topics no item asks about (C5, Cross-Check rule C, X2)
 
 - **Decided:** the generic conflict flag also fires for a claim with `crossSourceDisagreement` on a topic that no checklist item links. It goes on the in-scope items that ask about a topic of the **same entity type**. Its evidence comes from both sides (`claim_evidence` on each side), so grounding keeps the flag. c-001: 2 collectors on both roof photos vs "Three. Flat collectors." (#183) is flagged on the "Solar thermal" item; the key wants a "collector" flag. Before, it was dropped silently, against AGENTS rule 3.
@@ -600,6 +616,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
 - **Rejected:** flagging every unlinked disputed topic (no item to attach to, so grounding would show it without context).
 - **Eval (cache only, $0):** unchanged, flag recall 25/40. Stage-5 transcript facts are not cached, so no photo-vs-talk dispute exists in the eval runs yet.
 - Owner: Cross-Check (stage 6); C5 owner reviews.
+
 ## 2026-12-12 — Flag numbers come from the settled claim (C5)
 
 - **Decided:** `flags.rules._number` (neighbour distance, passage width and height) uses the claim's value when the claim is settled and undisputed; only a disputed or unsettled claim falls back to the smallest value anyone gave, worded "not confirmed".
@@ -646,6 +663,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
 - **The shared round-trip gate stays on for every quote**; only the false positive is removed: a cue word joined by a hyphen ("non-return") is not a negation. Rejected: limiting the gate to non-English quotes, because "48 213" with a plain space is ambiguous in any language.
 - **Text calls get `COPILOT_TEXT_MAX_OUTPUT_TOKENS`, default 16000** (was a fixed 4000). Reasoning tokens count against the cap, and a cut-off answer is paid but not cached, so every rerun paid again. A cut-off now names the setting and is logged as `incomplete` in the cost log. Changing the cap changes the cache key; no paid C2 results were cached yet.
 - Owner: workstream C (C2).
+
 ## 2026-12-12 — Checklist assembly: conditions decided only from final answers, signatures always needs_human (A2)
 
 - **Decided:** `copilot.checklist.engine.assemble` runs as the last stage of `run_visit` (after grounding). It walks the raw checklist in document order (block, segment and item `conditionalAction`; `flatten_checklist` drops block and segment conditions). A condition is decided only from a final answer of its item: `filled` gives the checked parts (Image parts count when they hold a photo), `missing` / `not_applicable` / hidden mean not filled (so hiding cascades). No answer, `needs_human` or `conflict` leave it **undecided**: the dependent item keeps whatever it has and is listed in run.json `checklist.undecidedItems`. Hidden items become `not_applicable` (value null, note naming the condition and the status they had), and flags and follow-ups that only concern hidden items are dropped. Every Signature item is output as `needs_human` with value null and a note naming who signs. A required item that is `missing` and has no follow-up gets one. Items are in checklist order. run.json `checklist` holds the counts and the required-task progress per segment (types.ts: a segment is completed as a whole). No contract change.
@@ -683,6 +701,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
 - **Handoff:** save one segment at the start of the note (no fabricated quote timings), use the existing `voiceNotes` input alongside the meeting transcript, and leave C2 extraction and numeric normalization separate. A verbatim match against the transcript is not proof the recognizer heard the audio correctly.
 - **Rejected:** machine translation or model cleanup before evidence checking; fake timestamps; diarization or a local model dependency for the first single-speaker demo. Verify actual quality with fictional phone memos including code-switching before demoing; mocked tests prove the interface, not recognition accuracy.
 - Owner: workstream C (C6).
+
 ## 2026-12-12 — Grounding verifier: exact span match, quotes rewritten from the source, status rules in code (A4)
 
 - **Decided:** stage 8 (`copilot.grounding.verify`) checks every answer and flag after they are built. A transcript or voice-note quote is accepted only if it is found as whole words in the cited, contiguous segments (whitespace, case, curly quotes and dashes ignored); the kept quote is then the exact source text and `time` the first segment's time. Photos must be files of the visit, option ids parts of the item (labels rebuilt from the checklist), Image slots parts of the item. Status rules in order: signature -> `needs_human`; filled/conflict without evidence -> `missing`; personal data (title patterns: birth date, bank, power of attorney, ID) without a quote, user edit or document photo -> `needs_human`; broken value or one-sided conflict -> `needs_human`; filled below 0.5 -> `needs_human`. Email evidence is dropped until an email source exists. Every change is reported in `grounding.json`.
@@ -718,6 +737,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
 - **A conflict answered as `filled` counts as a conflict-recall miss, not as an invention** (invention is only about items expected missing/needs_human/not_applicable or mustNotFill).
 - **Held-out photo items are not independent today:** p-002 reuses c-001's 12 photos, c-003 and p-003 share 5 photos with c-001. Held-out transcript items are independent. Noted in every report.
 - Owner: workstream A (A6).
+
 ## 2026-12-12 — A number the speaker took back does not verify (C3)
 
 - **The round-trip drops retracted numbers** (`_without_retracted` in `normalize.py`): a number right after "not" is never a reading, and after a correction cue ("no" with punctuation after it, "sorry", "I mean", "correction") the numbers before the last cue that a number follows are not readings. Transcript 3 verified a 40 deg pitch against "Thirty-five degrees. Not forty." (#285) and an install year of 2000 against "end of two thousand, sorry, ... end of 2005" (#24); both are refused now, 35 and 2005 still verify.
@@ -734,6 +754,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
 - **Dropped from the key where a careful reader could disagree:** meter 1.8.0 photo items (the meter number is not legible), the s-002 roof-surface photo item and scaffolding area (the south roof face is only visible in the window close-up; the yard side is not photographed), PV wishes in s-001 (PV undecided), meter change in s-002.
 - Rejected: copying the provided transcripts with names changed (does not test generalisation); generating photos (paid, and AI text artefacts on meters would add noise); a third synthetic visit (time).
 - Owner: workstream D (test cases).
+
 ## 2026-12-12 — A power-of-attorney photo slot with no photo is `needs_human`, not missing (B3)
 
 - **Decided:** a photo slot whose categories include `power_of_attorney` and that has no photo gets status `needs_human` with the note "Personal document not provided: a person must obtain it", no evidence and no confidence. It raises no "Required photo missing" flag. Reworded part titles beyond the slot matching rules (`x-001`) stay a documented limit in `eval/README.md`.
@@ -848,6 +869,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
 - **Topic notes no longer quote the three example transcripts** (they go into model prompts through `proposal_prompt`, which would leak the test data). Topics version unchanged: only descriptions changed.
 - **Evidence:** each finding was reproduced on `main` (5fdcca4) with an in-memory probe before the fix; `backend/tests/test_fact_store_rules.py` turns them into 21 regression tests. The tests also caught a crash on `main`: `reject_fact` stored a dict as verification, so the next speaker-map change raised `AttributeError`.
 - Owner: workstream C (decided with the user, 2026-12-12).
+
 ## 2026-12-12 — PV or solar thermal is decided by code from visible cues (B3, B4)
 
 - **Follow-up (decided with the user, same day): an unclear panel photo blocks a confident "no".** In the full pipeline run on the 48 photos, the PV roof `1q04fs` (panel check unclear) still said "no PV" and 7 other roofs agreed, so `pv_existing.present` was resolved False at 0.99. Now an unclear verdict drops that photo's `absent` readings of both kinds and gives both kinds a `present` fact at low certainty. A present fact conflicts with other photos' absent ones (topics.json, presence), so the claim is a `conflict` for a human; alone it is below `min_confidence` (needs_human). Rejected: a resolver rule that a weak opposing fact blocks every resolved claim (changes all topics, workstream C's code). Eval unchanged (29 agree, 0 wrong, from the cache).
@@ -968,6 +990,7 @@ Six small fixes so the pipeline is safe to demo and to hand over. Each was a sep
 - **Optional and fail-safe.** Tracing is off while `LANGFUSE_PUBLIC_KEY`/`LANGFUSE_SECRET_KEY` are empty, and `COPILOT_TRACING=0` turns it off even when they are set. Any SDK or network error is logged once and the run continues.
 - **The tracing calls live in the wrapper**, so no stage has to know about tracing. A stage only wraps a visit in `llm.tracer.run(...)` to group its calls. Rejected: the `langfuse.openai` drop-in client, because it never sees cache hits, our stage and prompt names, or our cost estimate. Rejected for now: OpenTelemetry instrumentation of the OpenAI Agents SDK, because we have no agents yet; add it when the first agent loop lands.
 - Owner: workstream A.
+
 ## 2026-12-11 — Merged branches stay on GitHub
 
 - **After a merge only the local branch is deleted; the branch on GitHub stays.** Every merged PR keeps its full commit history on a named branch, so anyone (including the jury) can trace how a change was built, not only the squashed commit on `main`. `/fast_check` merged with `--delete-branch`, which had removed seven merged branches; they were restored from their PR head commits. The repository setting "Automatically delete head branches" is off. Rejected: deleting merged branches to keep the branch list short (traceability matters more during the hackathon).
