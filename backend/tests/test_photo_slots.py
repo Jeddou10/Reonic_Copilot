@@ -325,3 +325,48 @@ def test_a_personal_document_slot_without_a_photo_is_for_a_human_not_missing():
     assert poa and all(r.status == "needs_human" and "Personal document" in r.notes[0] for r in results)
     answers = S.image_answers(results, ITEMS)
     assert answers and all(a["status"] == "needs_human" for a in answers)
+
+
+# ------------------------------------------------------------------ after the inspector
+
+class _Rep:
+    def __init__(self, file, nd=(), error=None):
+        self.file, self.error = file, error
+        self.not_determinable = [{"topic": t, "reason": r} for t, r in nd]
+
+
+class _Report:
+    def __init__(self, *photos):
+        self.photos = list(photos)
+
+
+def test_a_meter_photo_without_a_seen_2_8_0_register_leaves_that_slot_only():
+    slots, _ = S.load_slots(ITEMS)
+    meters = [s for s in slots if "meter_reading" in s.categories]
+    feed_in = [s for s in meters if "2.8.0" in (s.verify or "")]
+    assert feed_in and len(meters) > len(feed_in)
+    results = S.assign([photo("disc.jpg", ["meter_reading"]), photo("read.jpg", ["meter_reading"]),
+                        photo("failed.jpg", ["meter_reading"])], meters)
+    report = _Report(_Rep("disc.jpg", [("meter.reading_2_8_0", "No separate 2.8.0 register is visible.")]),
+                     _Rep("read.jpg"),
+                     _Rep("failed.jpg", [("meter.reading_2_8_0", "x")], error="RuntimeError"))
+    S.drop_unseen_registers(results, report)
+    for r in results:
+        files = [p.file for p in r.placements]
+        if r.slot in feed_in:
+            assert files == ["read.jpg", "failed.jpg"] and any("no 2.8.0 register" in n for n in r.notes)
+        else:  # 1.8.0: every meter has it, an unread photo stays for a retake
+            assert files == ["disc.jpg", "read.jpg", "failed.jpg"]
+
+
+def test_a_2_8_0_slot_emptied_by_the_inspector_is_missing_with_no_value_and_no_flag():
+    slots, _ = S.load_slots(ITEMS)
+    feed_in = [s for s in slots if "meter_reading" in s.categories and "2.8.0" in (s.verify or "")]
+    results = S.assign([photo("disc.jpg", ["meter_reading"])], feed_in)
+    S.drop_unseen_registers(results, _Report(_Rep("disc.jpg", [("meter.reading_2_8_0", "Only 1.8.0 is shown.")])))
+    assert all(r.status == "missing" and not r.placements for r in results)
+    assert not any("To confirm" in n for r in results for n in r.notes)
+    answers = S.image_answers(results, ITEMS)
+    assert answers and all(not any(a["value"]["slots"].values()) for a in answers)
+    assert not any(r.slot.required for r in results)  # example checklist: the 2.8.0 photo is optional
+    assert S.flags_and_followups(results) == ([], [])

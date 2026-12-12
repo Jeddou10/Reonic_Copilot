@@ -95,6 +95,17 @@ def test_must_not_fill_is_never_expected_filled(folder):
 
 
 @pytest.mark.parametrize("folder", FOLDERS, ids=IDS)
+def test_must_not_fill_is_never_expected_with_photos_or_a_value(folder):
+    """The eval counts any value on a mustNotFill item as an invention: an item the key expects with photos (or a
+    value) cannot be must-not-fill at the same time."""
+    _, expected = load(folder)
+    items = expected["items"]
+    clash = [i for i in expected.get("mustNotFill", []) if i in items
+             and (any(items[i].get("slots", {}).values()) or items[i].get("value") not in (None, "", [], {}))]
+    assert not clash
+
+
+@pytest.mark.parametrize("folder", FOLDERS, ids=IDS)
 def test_perturbed_visits_have_their_own_transcript(folder):
     visit, _ = load(folder)
     if visit["kind"] != "perturbed":

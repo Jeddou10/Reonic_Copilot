@@ -237,6 +237,32 @@ def check_panels(results: list[SlotResult], photo_dir: PhotoDir, panel_check) ->
         _set_status(res)
 
 
+# ------------------------------------------------------------------------------------------------ after the inspector
+
+FEED_IN_TOPIC = "meter.reading_2_8_0"
+
+
+def drop_unseen_registers(results: list[SlotResult], report: Any) -> None:
+    """Slots that ask for the 2.8.0 (feed-in) register: a meter photo stays only if the inspector (stage 4) did not
+    report that register as not determinable. Only meters that feed power in have a 2.8.0 register, so a meter
+    photo alone is no evidence for it (1.8.0 is on every meter: an unreadable photo there stays for a retake).
+    A photo the inspector did not look at, or whose inspection failed, is kept for a human."""
+    unseen = {p.file: next(nd.get("reason", "") for nd in p.not_determinable if nd.get("topic") == FEED_IN_TOPIC)
+              for p in report.photos
+              if not p.error and any(nd.get("topic") == FEED_IN_TOPIC for nd in p.not_determinable)}
+    for res in results:
+        if "meter_reading" not in res.slot.categories or "2.8.0" not in (res.slot.verify or ""):
+            continue
+        removed = [p for p in res.placements if p.file in unseen]
+        if not removed:
+            continue
+        res.placements = [p for p in res.placements if p.file not in unseen]
+        stale = (_SIDE_NOTE, f"To confirm on the photo: {res.slot.verify}.")
+        res.notes = [n for n in res.notes if n not in stale]  # an empty slot has nothing left to confirm
+        res.notes +=[f"Removed {p.file}: the inspector saw no 2.8.0 register ({unseen[p.file]})." for p in removed]
+        _set_status(res)
+
+
 # ------------------------------------------------------------------------------------------------ strong-model double-check
 
 class SlotCheckVLM(BaseModel):
