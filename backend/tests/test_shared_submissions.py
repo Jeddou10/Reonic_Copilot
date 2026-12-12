@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from copilot.api.input_routes import SubmissionAnalysis, SubmissionProcessor, input_router
+from copilot.api.input_routes import SubmissionDraft, SubmissionProcessor, input_router
 from copilot.api.submissions import ANALYSIS_FAILED, CONNECTED, INVALID_LINK, UNLINKED, Submissions
 from copilot.api.whatsapp import whatsapp_router
 from copilot.config import Settings
@@ -72,15 +72,14 @@ def test_link_and_website_have_one_durable_feed(intake, monkeypatch):
 
     def analyze(**kwargs):
         text = kwargs["payload"]["submission"]
-        return SimpleNamespace(parsed=SubmissionAnalysis.model_validate({
-            "summary": "Potentially inaccurate",
+        return SimpleNamespace(parsed=SubmissionDraft.model_validate({
             "extracted_information": [
                 {"label": "Location", "value": "basement", "evidence": "heating in the basement"},
                 {"label": "Year", "value": "2021", "evidence": "installed in 2021"},
             ],
-            "follow_up_message": "Please send a photo of the heating system.",
-        })) if "basement" in text else SimpleNamespace(parsed=SubmissionAnalysis(
-            summary=None, extracted_information=[], follow_up_message=None,
+            "follow_up": "equipment_photo",
+        })) if "basement" in text else SimpleNamespace(parsed=SubmissionDraft(
+            extracted_information=[], follow_up=None,
         ))
 
     monkeypatch.setattr(processor.__class__, "llm", lambda self: SimpleNamespace(text_json=analyze))
@@ -91,15 +90,16 @@ def test_link_and_website_have_one_durable_feed(intake, monkeypatch):
     send(client, config, "note", "There is heating in the basement.")
     send(client, config, "note", "Ignored retry")
     assert [row["text"]["body"] for row in outgoing] == [
-        UNLINKED, CONNECTED, INVALID_LINK, "“heating in the basement” Please send a photo of the heating system.",
+        UNLINKED, CONNECTED, INVALID_LINK, "Submitted: “There is heating in the basement.” Please send a photo of the equipment.",
     ]
     feed = client.get(f"{VISIT}/submissions").json()
     schema_file = Path(__file__).resolve().parents[2] / "contracts" / "site_submission.schema.json"
     jsonschema.validate(feed, json.loads(schema_file.read_text(encoding="utf-8")))
     items = feed["submissions"]
     assert [item["channel"] for item in items] == ["website", "whatsapp"]
-    assert items[1]["summary"] == "“heating in the basement”"
+    assert items[1]["summary"] == "Submitted: “There is heating in the basement.”"
     assert [item["value"] for item in items[1]["extracted_information"]] == ["basement"]
+    assert items[1]["extracted_information"][0]["evidence"] == "There is heating in the basement."
     reopened = Submissions(store.root)
     assert len(reopened.list(client.cookies["reonic_input"], "becker")) == 2
     assert reopened.receive_whatsapp("wamid.note", "491611111111", "text", text="Retry") == (None, None)

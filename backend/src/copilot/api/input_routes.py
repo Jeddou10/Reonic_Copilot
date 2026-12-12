@@ -5,9 +5,10 @@ import json
 import logging
 import re
 import secrets
+from collections.abc import Callable
 from pathlib import Path
 from threading import Lock
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, File, Form, HTTPException, Response, UploadFile
@@ -25,6 +26,11 @@ COOKIE = "reonic_input"
 COOKIE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 PAGE_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,80}")
 OwnerCookie = Annotated[str | None, Cookie(alias=COOKIE)]
+FOLLOW_UPS = {
+    "equipment_photo": "Please send a photo of the equipment.",
+    "label_photo": "Please send a closer photo of the equipment label.",
+    "closer_photo": "Please send a closer photo.",
+}
 
 
 class ExtractedInformation(BaseModel):
@@ -33,10 +39,15 @@ class ExtractedInformation(BaseModel):
     evidence: str
 
 
-class SubmissionAnalysis(BaseModel):
-    summary: str | None
+class SubmissionDraft(BaseModel):
     extracted_information: list[ExtractedInformation]
-    follow_up_message: str | None
+    follow_up: Literal["equipment_photo", "label_photo", "closer_photo"] | None
+
+
+def text_observations(text: str, entries: list[ExtractedInformation]) -> list[ExtractedInformation]:
+    # Retain surrounding text, including hedges, negation, and corrections after the cited substring.
+    return [entry.model_copy(update={"evidence": text}) for entry in entries[:5]
+            if entry.value and entry.evidence and entry.value in entry.evidence and entry.evidence in text]
 
 
 class SubmissionProcessor:
@@ -88,25 +99,29 @@ class SubmissionProcessor:
             self.store.save_transcript(submission, text)
         if row["type"] == "image":
             result = llm.vision_json(stage="submission", prompt=prompt, image_path=path,
-                                     schema=SubmissionAnalysis, strong=True, long_side=1024, max_output_tokens=900)
+                                     schema=SubmissionDraft, strong=True, long_side=1024, max_output_tokens=900)
         else:
             result = llm.text_json(stage="submission", prompt=prompt, payload={"submission": text},
-                                   schema=SubmissionAnalysis, max_output_tokens=900)
-        analysis = result.parsed
-        if row["type"] != "image":
-            analysis.extracted_information = [
-                entry for entry in analysis.extracted_information
-                if entry.value and entry.evidence and entry.value in entry.evidence and entry.evidence in text
-            ]
-            quotes = list(dict.fromkeys(entry.evidence for entry in analysis.extracted_information))
-            analysis.summary = " ".join(f"“{quote}”" for quote in quotes[:2]) or None
-        self.store.finish(submission, analysis.model_dump_json())
+                                   schema=SubmissionDraft, max_output_tokens=900)
+        draft = result.parsed
+        if row["type"] == "image":
+            entries = [entry for entry in draft.extracted_information[:5] if entry.value.strip() and entry.evidence.strip()]
+            summary = f"Unverified photo observation: {entries[0].value}. Visible cue: {entries[0].evidence}" if entries else None
+        else:
+            entries = text_observations(text, draft.extracted_information)
+            # Long notes are visible in full on the website. A short reply should not quote a fragment as a fact.
+            summary = f"Submitted: “{text}”" if entries and len(text) <= 400 else None
+        follow_up = FOLLOW_UPS.get(draft.follow_up)
+        self.store.finish(submission, json.dumps({
+            "summary": summary, "extracted_information": [entry.model_dump() for entry in entries],
+            "follow_up_message": follow_up,
+        }, ensure_ascii=False))
         fallback = {"text": "Note received.", "image": "Photo received.", "voice": "Voice note received."}[row["type"]]
-        reply = " ".join(part for part in (analysis.summary or fallback, analysis.follow_up_message) if part)
-        return reply[:700]
+        reply = summary if summary and len(summary) <= 550 else fallback
+        return " ".join(part for part in (reply, follow_up) if part)
 
 
-def input_router(store: Submissions, config: Settings, process) -> APIRouter:
+def input_router(store: Submissions, config: Settings, process: Callable[[str], str]) -> APIRouter:
     router = APIRouter(prefix="/api/input")
 
     def owner(page: str, token: str | None) -> str:

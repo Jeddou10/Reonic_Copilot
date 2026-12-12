@@ -45,15 +45,20 @@ function row(item, prefix) {
       audio.src = item.media_url;
       audio.setAttribute('aria-label', title);
       record.append(audio);
+    } else if (item.type === 'text' && item.filename) {
+      const original = node('a', '', 'Download original note');
+      original.href = item.media_url;
+      original.download = item.filename;
+      record.append(original);
     }
   }
   if (item.text) record.append(node('p', 'input-text', item.text));
   if (item.transcript) record.append(node('strong', '', 'Transcript'), node('p', 'input-text', item.transcript));
   if (item.summary) record.append(node('strong', '', 'AI summary'), node('p', 'input-text', item.summary));
-  if (item.extracted_information?.length) {
+  if (item.type === 'image' && item.extracted_information?.length) {
     const extracted = node('ul', 'input-details');
-    for (const { label, value } of item.extracted_information) {
-      extracted.append(node('li', '', `${label}: ${value}`));
+    for (const { label, value, evidence } of item.extracted_information) {
+      extracted.append(node('li', '', `${label}: ${value}. Visible cue: ${evidence}`));
     }
     record.append(extracted);
   }
