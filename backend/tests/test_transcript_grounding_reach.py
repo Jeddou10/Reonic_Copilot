@@ -220,6 +220,32 @@ def test_a_customer_answer_after_a_new_consultant_question_is_refused():
     assert not store.facts and report.refused["context_out_of_reach"] == 1
 
 
+REAL = [("H", "You won't get an answer from me today."), ("I", "Okay."), ("H", "When is your group installation?"),
+        ("I", "End of August, actually.")]
+
+
+@pytest.mark.parametrize("cites_date", [True, False])
+def test_c002_answer_citing_the_turn_it_responds_to_is_kept_and_wins(cites_date):
+    """Extract prompt v3: a homeowner wish cites the nearest turn it responds to (or none), not the question seven
+    turns back. Grounding keeps it, and the later wish of the same speaker wins over the earlier "as soon as possible"
+    (c-002, p-001; transcript-1 turns 12 and 294)."""
+    segments = [INSTALLER, OWNER, ("I", "So. When do we install? That's the question."), *REAL, ("H", ANSWER)]
+    store, report = _run(segments, [candidate(7, QUOTE, topic="customer.timeline", value="4_6_months", kind="wish",
+                                              context=cites_date and anchor(6, "End of August, actually.") or None)])
+    assert [f.value for f in store.facts.values()] == ["4_6_months"], report.refused
+
+    early = [INSTALLER, OWNER, ("I", "When would you be ready to install?"),
+             ("H", "Honestly, as soon as possible. The old boiler is really struggling."),
+             ("I", "So. When do we install? That's the question."), *REAL, ("H", ANSWER)]
+    store, report = _run(early, [
+        candidate(3, "Honestly, as soon as possible.", topic="customer.timeline", value="asap", kind="wish",
+                  context=anchor(2, "When would you be ready to install?")),
+        candidate(9, QUOTE, topic="customer.timeline", value="4_6_months", kind="wish",
+                  context=cites_date and anchor(8, "End of August, actually.") or None)])
+    [claim] = store.resolve("customer:main", "customer.timeline")
+    assert (claim.status, claim.value) == ("resolved", "4_6_months"), report.refused
+
+
 # ------------------------------------------------------------------------------------------------ p-003, c-003, s-002: changes of mind
 
 ASKED = ("I", "When would you want it done?")
