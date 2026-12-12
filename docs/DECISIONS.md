@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — A power-of-attorney photo slot with no photo is `needs_human`, not missing (B3)
+
+- **Decided:** a photo slot whose categories include `power_of_attorney` and that has no photo gets status `needs_human` with the note "Personal document not provided: a person must obtain it", no evidence and no confidence. It raises no "Required photo missing" flag. Reworded part titles beyond the slot matching rules (`x-001`) stay a documented limit in `eval/README.md`.
+- **Why:** AGENTS.md rule 5 (personal data is never guessed, only filled from an explicit source, otherwise `needs_human`). The tester found that the held-out visit `a-001` expects `needs_human` for both power-of-attorney items, and the pipeline said `missing`.
+- **Rejected:** a fixed list of item ids (breaks on new checklists); fuzzy title matching for `x-001` (attached wrong slots in an earlier review).
+- Owner: B3 (supervisor session, from the tester's report).
+
 ## 2026-12-12 — Adversarial visit a-001 and other-checklist visit x-001 (D4)
 
 - **`a-001-hedges-bad-photos` (held out)**: a transcript we wrote ourselves (fictional people, 91 segments, 3 speakers incl. a neighbour who drops in) on the example checklist, with 6 photos from the catalog's "deliberately bad" list, checked by eye. Every trap has one unambiguous reading in the text: numbers about another property or person (brother's 10 kWp barn, neighbour's heat pump 4 m from the fence, his 40 degree roof and 80 cm cellar door, an aunt's birth year on a phone call, the customer number read instead of the meter number, a main fuse "or was that at my mother's old flat"), questions asked and never answered (date of birth, §14a, power of attorney), one self-correction that settles an answer (detached -> semi-detached, filled) and one that unsettles it ("no panels" -> "a balcony panel, maybe still up": `needs_human`).
@@ -10,6 +17,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **`x-001-hoffmann-other-checklist`**: our own `checklist.json` built from the example's blocks (Radio, Checkbox, Freetext, Image, Signature, Title, Description), fresh UUIDs for every item and part, reworded titles, a new order, and three `conditionalAction`s covering show/hide and filled/hidden outcomes: solar thermal photos shown on Yes (shown, filled), merged meter numbers hidden on "No" (hidden), 2.8.0 photo shown on existing PV Yes (never said: hidden). Paired with transcript 3 and c-001's photos so the answers are c-001's checked answers mapped to new ids; the key is written as it SHOULD be, not as the pipeline does today (0 items answered).
 - **Rejected:** a fully synthetic other-checklist visit (would mix two unknowns: new checklist and new data); keeping the example's titles (would hide that the item-topic map matches by title); conditions on the example checklist (it has none; editing a copy of it would keep the old ids); bending either key to the pipeline output; more than 6 photos in a-001 (two basements with two different boilers would contradict the transcript).
 - Owner: workstream D (asked by the supervisor, 2026-12-12).
+
 ## 2026-12-12 — Photo slots for any checklist: a part is found by its title when its id is unknown (B3)
 
 - **Decided:** `load_slots` looks a checklist Image part up by its id in `data/catalog/slot_category_map.json` and, when the id is unknown (any checklist other than the example), by its part title: the same words (case, punctuation and a plural -s ignored), or a map title of 25+ characters that the part title extends. Anything else is reported as "no category map entry", never guessed. A match that is not word-for-word is reported in the warnings. A title whose map entries disagree on categories, `verify` or note matches nothing.
