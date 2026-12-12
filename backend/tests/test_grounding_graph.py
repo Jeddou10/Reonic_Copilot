@@ -305,3 +305,39 @@ def test_streaming_writer_preserves_extractor_contract_and_caches_judge():
     live.refresh()
     assert len(calls) == 1
     assert writer.context is store.context
+
+
+def test_store_owns_graph_and_rebuilds_after_loading(tmp_path):
+    import json
+    from copilot.config import REPO_ROOT
+    import jsonschema
+
+    store, _, mapping = fixture()
+    absent(store)
+    report = verify_facts(store, mapping)
+    assert store.evidence_graph.dump() == report.graph.dump()
+    collectors(store)
+    new = store.evidence_graph
+    assert len(new.facts) == 2
+    snapshot = store.snapshot()
+    assert snapshot["evidenceGraph"]["edges"] == new.dump()["edges"]
+    schema = json.loads((REPO_ROOT / "contracts" / "fact_store.schema.json").read_text())
+    jsonschema.validate(snapshot, schema)
+    path = store.save(tmp_path)
+    restored = FactStore.load(path, context=store.context)
+    assert restored.evidence_graph.dump() == new.dump()
+    assert restored.evidence_graph.affected_items([("topic", "customer.wants_heat_pump")]) == ["hp", "photos"]
+
+
+def test_new_source_and_fact_are_visible_in_live_graph():
+    from copilot.grounding import LiveVerifier
+    store, items, mapping = fixture()
+    live = LiveVerifier(store, mapping, items)
+    i = live.append_segment("There is no solar thermal system.", "A", 4)
+    event = live.submit_fact({"topic": "solar_thermal.present", "value": False, "kind": "stated",
+                              "evidence": [talk(i, "There is no solar thermal system.")],
+                              "confidence": .95, "extractedBy": {"stage": "test"}})
+    assert event["items"]["presence"]["status"] == "filled"
+    assert store.evidence_graph.affected_items([("segment", "transcript", "", str(i))]) == ["count", "presence"]
+    assert live.register_photo("new.jpg")["revision"] > event["revision"]
+    assert store.context.has_photo("new.jpg")

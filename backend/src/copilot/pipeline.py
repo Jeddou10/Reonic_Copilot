@@ -106,6 +106,7 @@ class PipelineResult:
     run_dir: Path | None
     inspect: inspector.InspectReport | None = None
     verification: VerificationReport | None = None
+    live: LiveVerifier | None = None
 
 
 class _Timer:
@@ -212,8 +213,13 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 
     # 9 assembly (partial)
-    answers = timer.stage("grounding", lambda: verify_answers(
-        slotmod.image_answers(slot_results, items), items, store, item_map, verification))
+    def ground_answers():
+        candidates = slotmod.image_answers(slot_results, items)
+        if live is not None:
+            candidates += list(live.snapshot()["items"].values())
+        return verify_answers(candidates, items, store, item_map, verification)
+
+    answers = timer.stage("grounding", ground_answers)
     flags, followups = slotmod.flags_and_followups(slot_results)
     graph_flags, graph_followups = verification.flags_and_followups()
     flags += graph_flags
@@ -253,7 +259,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         _save(run_dir, filled, run, slot_results, store, report)
         (run_dir / "verification.json").write_text(json.dumps(verification.dump(), indent=1, ensure_ascii=False),
                                                     encoding="utf-8")
-    return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report, verification)
+    return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report, verification, live)
 
 
 def _count(analyses: list[PhotoAnalysis], usable: str) -> int:

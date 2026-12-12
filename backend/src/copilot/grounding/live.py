@@ -44,7 +44,7 @@ class LiveVerifier:
         with self._lock:
             write = self.store.record_fact(fact)
             event = self.refresh()
-            event["write"] = write.model_dump(mode="json")
+            event["write"] = self._write_result(write)
             return event
 
     def submit_correction(self, topic: str, value: Any, *, author: str, **kwargs) -> dict:
@@ -52,8 +52,38 @@ class LiveVerifier:
         with self._lock:
             write = self.store.record_user_correction(topic, value, author=author, **kwargs)
             event = self.refresh()
-            event["write"] = write.model_dump(mode="json")
+            event["write"] = self._write_result(write)
             return event
+
+    def _write_result(self, write) -> dict:
+        # The graph audit can reject a fact even after the initial write gate accepted it.
+        result = write.model_dump(mode="json")
+        fact = self.store.fact(write.fact_id) if write.fact_id else None
+        if fact and fact.status == "rejected":
+            result.update(ok=False, status="rejected", reasons=[fact.verification.reason or "Rejected by verification"])
+        return result
+
+    def append_segment(self, text: str, speaker: str, time_s: float) -> int:
+        """Register an incoming transcript segment without renumbering existing evidence."""
+        from copilot.fusion.context import Segment
+
+        with self._lock:
+            index = len(self.store.context.segments)
+            self.store.context.segments.append(Segment(index, time_s, speaker, text))
+            return index
+
+    def register_photo(self, file: str, description: str = "") -> dict:
+        """Call only after ingest has received the actual photo."""
+        from pathlib import Path
+
+        with self._lock:
+            if self.store.context.photos is None:
+                self.store.context.photos = set()
+            name = Path(file).name
+            self.store.context.photos.add(name)
+            if description:
+                self.photo_descriptions[name] = description
+            return self.refresh()
 
     def set_speaker(self, label: str, role: str, **kwargs) -> dict:
         with self._lock:

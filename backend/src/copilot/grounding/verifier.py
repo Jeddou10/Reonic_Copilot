@@ -47,7 +47,9 @@ def source_error(ev: dict, ctx: VisitContext) -> str | None:
     if kind in {"transcript", "voice_note"}:
         text = _talk_text(ev, ctx)
         quote = _space(ev.get("quote") or "")
-        if not text or not quote or quote.casefold() not in _space(text).casefold():
+        from copilot.fusion.normalize import quote_in
+
+        if not text or not quote or not quote_in(quote, text):
             return "Quote is not verbatim in contiguous cited segments."
     elif kind in {"photo", "ocr"}:
         if not ev.get("file") or not ctx.has_photo(ev["file"]):
@@ -148,7 +150,15 @@ class VerificationReport:
             ids = sorted(set(draft.fact_ids).union(*(f.fact_ids for f in findings)))
             return replace(draft, status="conflict", part_ids=[], fact_ids=ids, suggested=False,
                            alternatives=[], note=" ".join(f.message for f in findings))
-        if draft.status in {"filled", "not_applicable"} and set(draft.fact_ids) & self.review.keys():
+        dependencies = set(draft.fact_ids)
+        link = item_map.get(item_id)
+        topics = [item_map.scopes.get(item_id), link.only_if.topic if link and link.only_if else None]
+        for topic in filter(None, topics):
+            spec = store.catalog.get(topic)
+            claim = store.claim(spec.default_entity(), topic) if spec else None
+            if claim:
+                dependencies.update(claim.fact_ids)
+        if draft.status in {"filled", "not_applicable"} and dependencies & self.review.keys():
             return replace(draft, status="needs_human", part_ids=[], suggested=False,
                            note="Semantic evidence is inconclusive; confirm before using this answer.")
         return draft
@@ -195,7 +205,7 @@ def verify_facts(
     checked = 0
     photos = photo_descriptions or {}
     # Audit superseded history too: a rejected correction may reactivate an older fact.
-    for fact in store.snapshot()["facts"]:
+    for fact in store.snapshot(include_graph=False)["facts"]:
         if fact["status"] == "rejected":
             continue
         fid = fact["id"]
@@ -231,7 +241,7 @@ def verify_facts(
                     verdicts.append("unknown")
         if not verdicts or "contradicted" in verdicts or "supported" not in verdicts:
             review[fid] = "Semantic judge found disagreement or insufficient support."
-    graph = EvidenceGraph(store.snapshot(), item_map.dump(), item_map.scopes)
+    graph = store.configure_evidence_graph(item_map.dump(), item_map.scopes)
     # Historical facts are retained for audit but do not block a corrected claim.
     review = {fid: why for fid, why in review.items() if graph.facts[fid]["status"] == "active"}
     return VerificationReport(graph, rejected, review, cross_fact_findings(graph), checked,
@@ -349,6 +359,7 @@ def verify_answers(answers: list[dict], items: list[dict], store: FactStore,
             else:
                 answer["value"] = None
                 answer["confidence"] = None
+                answer["evidence"] = report.evidence(draft.fact_ids)
         elif answer["status"] == "conflict":
             clear("needs_human", "No current verified conflict supports this answer.")
         elif answer["status"] in {"missing", "needs_human"} and answer.get("value") is not None:
