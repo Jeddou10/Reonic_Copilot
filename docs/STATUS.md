@@ -37,6 +37,8 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Sat 12 Dec — D8 compact assistant: tap the mic, then **Stop & send** to process the memo and refresh the checklist without an audio player. Closing while recording cancels the unsent audio. Uploads, saved notes and alert settings are behind More. The VM pilot permits explicitly requested analysis up to $0.10 per note only.
+
 - Sat 12 Dec — D8 Site Assistant side drawer (`feat/D8-assistant-side`, $0): floating mic button with review badge opens a right drawer / phone bottom sheet (round record button, spend switch, toned notices, icon-toolbar review cards, saved-note chips); the empty area panel shows a clickable checklist overview (`checklist-overview.js`, tested). Cards, flags, 3D view unchanged.
 - Sat 12 Dec — D3 flags compact (`feat/D3-flags-compact`, $0): flags as one-line accordion rows per level (icon, headline, photo/quote counts, level, chevron) that open in place to the detail, next step, item chips, photos and quote; Missing photos as one row; follow-up questions clamped to 2 lines, open on click, first 6 then Show all. Filter, low fold, asked ticks, Copy and links kept. Helpers `evidenceCounts`, `previewFollowUps` tested; checked live on Becker and Brandl at 1440 and 390 px. Not merged.
 - Sat 12 Dec — A5 voice-note spend (`fix/D8-note-budget-open`): with API spending open, a Site Assistant note may spend up to the laptop budget headroom (health `voiceNotes.maxUsd`), not a fixed $0.10 that blocked the analysis step. Capped servers unchanged. Tests in test_site_voice_notes.py.

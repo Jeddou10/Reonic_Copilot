@@ -481,7 +481,7 @@ class Visits:
                     data = {**data, **applied["noteResult"]}
                 else:
                     data = {**data, "status": "failed", "reason": "Processing was interrupted. Retry when ready."}
-            return data
+            return {**data, "hasTranscript": (path.parent / "transcript.json").is_file()}
 
     def list_notes(self, state: VisitState) -> list[dict]:
         folder = self.root / state.visit_id / "voice-notes"

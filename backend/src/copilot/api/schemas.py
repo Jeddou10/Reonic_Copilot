@@ -65,6 +65,7 @@ class NoteStatus(BaseModel):
     delta: NoteDelta | None = None
     resultRevision: str | None = None
     newSpendUsd: float = 0.0
+    hasTranscript: bool = False
 
 
 def budget() -> dict[str, float]:
