@@ -13,8 +13,9 @@ asked ONLY those topics (`prompts/inspect.md`, structured output `InspectVLM`). 
 
 Model and effort (escalation, `rungs_for`): sol at low effort first; sol at xhigh effort is the stronger step.
 Photos with printed digits and degraded photos in required slots go to xhigh directly; other photos in required slots
-go to xhigh when the low answer is unsure, the model saw a problem on the subject, a topic was not determinable, or
-the call failed. When xhigh fails, the low answer (if any) is used.
+go to xhigh when the low answer is unsure, the model saw blur, darkness or glare on the subject, or the call failed.
+After an escalation xhigh wins on every topic it answered; the low answer is kept on topics xhigh left open. When
+xhigh fails, the low answer (if any) is used.
 
 A failed or refused call never fails the visit: the photo is listed in the report and gives no facts.
 Which model and why: docs/DECISIONS.md (2026-12-11, vision models; 2026-12-12, photo inspector; 2026-12-12, xhigh).
@@ -94,6 +95,9 @@ CROP_MIN_PX = 256
 # readings (low: 2 + 1 caught by the second read) at about 3x the cost; gpt-5.5-pro was no better at 25x.
 XHIGH = "xhigh"
 OUTPUT_TOKENS = {None: 6000, XHIGH: 16000}  # xhigh reasoning truncated one answer at 6000
+# Subject problems that more reasoning can help with. Not partial_view or obstructed: on whole-roof photos they are
+# normal and escalated 28 of 46 photos in the dry run.
+ESCALATE_ISSUES = {"blur", "dark", "reflection", "overexposed", "finger"}
 
 
 # ---------------------------------------------------------------------------------- what the model returns
@@ -335,18 +339,26 @@ def rungs_for(analysis: PhotoAnalysis, topics: list[str], required: bool) -> lis
 
 
 def doubts(vlm: InspectVLM, asked: set[str]) -> str | None:
-    """Why a low-effort answer is not good enough (None: accept it): an answer below high certainty, a problem the
-    model saw on the subject, or an asked topic it could not determine."""
+    """Why a low-effort answer is not good enough (None: accept it): an answer below high certainty, or blur,
+    darkness or glare the model saw on the subject. A topic the photo cannot show ("cover closed") is no reason."""
     why = []
     unsure = sorted({f.topic for f in vlm.facts if f.topic in asked and f.certainty != "high"})
     if unsure:
         why.append("unsure about " + ", ".join(unsure))
-    if vlm.subject_issues:
-        why.append("subject " + ", ".join(dict.fromkeys(vlm.subject_issues)))
-    unknown = sorted({n.topic for n in vlm.not_determinable if n.topic in asked})
-    if unknown:
-        why.append("could not determine " + ", ".join(unknown))
+    issues = [i for i in dict.fromkeys(vlm.subject_issues) if i in ESCALATE_ISSUES]
+    if issues:
+        why.append("subject " + ", ".join(issues))
     return "; ".join(why) or None
+
+
+def merge_answers(low: InspectVLM, stronger: InspectVLM) -> InspectVLM:
+    """xhigh wins on every topic it answered; low's facts stay on topics xhigh left open (xhigh abstains more often:
+    on the catalog it kept 4 tile types where low had 7 right ones). Subject issues come from the stronger look."""
+    answered = {f.topic for f in stronger.facts}
+    facts = list(stronger.facts) + [f for f in low.facts if f.topic not in answered]
+    known = {f.topic for f in facts}
+    return InspectVLM(facts=facts, not_determinable=[n for n in stronger.not_determinable if n.topic not in known],
+                      subject_issues=list(stronger.subject_issues))
 
 
 def inspect_judge(rungs: list[Rung], asked: set[str]):
@@ -392,6 +404,9 @@ def inspect_photo(analysis: PhotoAnalysis, path: Path, topics: list[str], store:
     r = step.result
     rep.cache_hit = all(s.result.cache_hit for s in res.steps if s.result is not None)
     vlm: InspectVLM = r.parsed
+    earlier = [s for s in res.steps if s is not step and s.result is not None]
+    if step.rung.effort == XHIGH and earlier:
+        vlm = merge_answers(earlier[0].parsed, vlm)
     quality = photo_quality(analysis, vlm)
     rep.not_determinable = [{"topic": n.topic, "reason": n.reason} for n in vlm.not_determinable if n.topic in asked]
 
