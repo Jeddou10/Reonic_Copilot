@@ -1520,33 +1520,75 @@
             {
               "id": "tr.kinds",
               "title": "Hedges, estimates and measurements kept apart",
-              "status": "todo",
-              "task": "C2"
+              "status": "partial",
+              "task": "C2",
+              "detail": "A hedge word before the quote turns stated/measured into hedged (capped, needs a human); a homeowner's measured needs a measuring word, else stated; the kind must be eligible for the topic. Estimated vs hedged still follows the model's label; live accuracy not measured.",
+              "files": [
+                "backend/src/copilot/transcript/analyst.py"
+              ],
+              "tests": [
+                "backend/tests/test_transcript_review_fixes.py",
+                "backend/tests/test_transcript_grounding_followups.py"
+              ],
+              "detect": {
+                "grep": "HEDGE = re.compile",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/65",
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.corrections",
               "title": "Corrections linked with supersedes (same speaker)",
               "status": "partial",
               "task": "C2",
-              "detail": "Links anchored corrections within a recording and recognizes selected localized cues; unresolved links and distinct passage points are held. No separate long-range search.",
-              "detect": {"grep": "def _correction_targets", "path": "backend/src/copilot/transcript/analyst.py"},
-              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
+              "detect": {
+                "grep": "def _correction_targets",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "tests": [
+                "backend/tests/test_transcript_analyst.py",
+                "backend/tests/test_transcript_review_fixes.py",
+                "backend/tests/test_transcript_grounding_followups.py"
+              ],
               "updated": "2026-12-12"
             },
             {
               "id": "tr.wishes",
               "title": "Customer wishes kept apart from consultant proposals",
-              "status": "todo",
-              "task": "C2"
+              "status": "done",
+              "task": "C2",
+              "detail": "Wishes and customer topics only from the homeowner; proposals refused; a consultant's suggestion labelled stated/announced is refused.",
+              "files": [
+                "backend/src/copilot/transcript/analyst.py"
+              ],
+              "tests": [
+                "backend/tests/test_transcript_analyst.py",
+                "backend/tests/test_transcript_review_fixes.py"
+              ],
+              "detect": {
+                "grep": "consultant_suggestion",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/61",
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.otherprop",
               "title": "Facts about other houses do not answer the visit",
               "status": "partial",
               "task": "C2",
-              "detail": "Non-visit scopes are withheld in V1. Full semantic scope accuracy has not been measured.",
-              "detect": {"grep": "unverified_scope_or_object", "path": "backend/src/copilot/transcript/analyst.py"},
-              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "detail": "Non-visit scopes are withheld; other-property cues in English, German, French and Arabic, checked in the evidence and the context turn (neighbour-distance topics exempt, from the catalog). Full semantic scope accuracy not measured.",
+              "detect": {
+                "grep": "unverified_scope_or_object",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "tests": [
+                "backend/tests/test_transcript_analyst.py",
+                "backend/tests/test_transcript_review_fixes.py",
+                "backend/tests/test_transcript_grounding_followups.py"
+              ],
               "updated": "2026-12-12"
             },
             {

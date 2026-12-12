@@ -10,6 +10,12 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Rejected:** flagging every unlinked disputed topic (no item to attach to, so grounding would show it without context).
 - **Eval (cache only, $0):** unchanged, flag recall 25/40. Stage-5 transcript facts are not cached, so no photo-vs-talk dispute exists in the eval runs yet.
 - Owner: Cross-Check (stage 6); C5 owner reviews.
+## 2026-12-12 — Flag numbers come from the settled claim (C5)
+
+- **Decided:** `flags.rules._number` (neighbour distance, passage width and height) uses the claim's value when the claim is settled and undisputed; only a disputed or unsettled claim falls back to the smallest value anyone gave, worded "not confirmed".
+- **Why:** p-002: the consultant's tape measure (6.20 m) beats the homeowner's guess (3 m), yet the flag said "about 3 m" because it took the minimum over every value said, the losing guess included (reported by the Cross-Check session while building #71).
+- **Rejected:** always the minimum (states a value the resolver rejected as if it were the reading).
+- Owner: C5 (supervisor session).
 
 ## 2026-12-12 — Transcript facts run before photo slots (stage order fix)
 
