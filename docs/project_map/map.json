@@ -1940,6 +1940,45 @@
               "updated": "2026-12-11"
             },
             {
+              "id": "fs.freetextparts",
+              "title": "Freetext items fill from their settled parts; unsure parts listed, never stated",
+              "detail": "A Freetext item with several claims is filled when one is resolved even if another is needs_human (a lone hedge: 'a hundred and sixty litres, I think'). The unsettled claims go to ItemDraft.unsure, to be mentioned only as unconfirmed. Radio/Checkbox stay needs_human; a conflict on any part keeps the item a conflict.",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/items.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_scope_mapping.py"
+              ],
+              "detect": {
+                "grep": "def _unsure",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.onlyif",
+              "title": "Conditional items (onlyIf): 'If meters are merged: both meter numbers' only when merging",
+              "detail": "ItemTopicLink.onlyIf {topic, equals} from the hint. Condition false -> suggested not_applicable with its evidence; not settled -> never filled; required_topics drops the item's topics once false. Set for the merged-meters item and the existing-PV details item.",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "backend/src/copilot/fusion/mapping.py",
+                "contracts/fact_store.schema.json",
+                "data/catalog/item_topic_hints.json"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_scope_mapping.py"
+              ],
+              "detect": {
+                "grep": "def condition_met",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12"
+            },
+            {
               "id": "fs.kindevidence",
               "title": "Fact kind must fit its evidence (observed needs a photo, stated needs talk)",
               "detail": "Write gate: observed/absent_observed need photo or OCR evidence; stated, estimated, hedged, wish, proposal, announced need transcript, voice-note or email evidence. A talk fact labelled observed used to outrank every statement.",
@@ -2204,6 +2243,25 @@
               ],
               "detect": {
                 "grep": "aggregate == \"min\"",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.secondobject",
+              "title": "Second meter or tank: its own entity; ids are never corrected automatically",
+              "detail": "Transcripts 1 and 2: the main meter's number, then the attic's (or the mother's) on meter:main; the correction chain kept the later one and \"Meter number\" got the wrong meter. exact_id topics skip the automatic same-speaker correction (a misread id needs supersedes); two ids on one entity are a conflict whose question asks about a second meter (consultant when one speaker read both). A second meter or tank goes on its own entity (meter:attic, hot_water:boiler); the fact-store skill says so, tests cover both on real segments.",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py",
+                ".claude/skills/fact-store/SKILL.md"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_second_objects.py"
+              ],
+              "detect": {
+                "grep": "def _second_object_hint",
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "updated": "2026-12-12"
