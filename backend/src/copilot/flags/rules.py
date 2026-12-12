@@ -1,0 +1,366 @@
+"""Stage 9 flag rules (task C5): planner warnings and follow-up questions from the Fact Store. Code only.
+
+Each rule reads one topic's claim (photo and transcript facts alike; today only photo facts exist) and decides
+from the claim's value and status, never from raw model output:
+
+| flag id (contracts/topics.json `flags`) | topic | fires when |
+|---|---|---|
+| asbestos | roof.asbestos_suspect | True, or a disputed / unsure claim where True is a candidate |
+| meter_cabinet_replacement | meter_cabinet.replacement_needed | yes (high), not_sure (medium) |
+| main_fuse_unknown | scb.main_fuse_rating | not settled (cover closed, not photographed, unsure) and a heat pump or wallbox is in scope |
+| no_hot_water_tank | hot_water.system | an instantaneous heater or combi boiler and no storage tank |
+| access_too_narrow | hp_indoor.passage_width_cm / _height_cm | below MIN_PASSAGE_*; not measured -> low reminder |
+| outdoor_unit_close_to_neighbour | hp_outdoor.distance_to_neighbour_m | under 10 m (DOMAIN buckets "<5", "5-10") |
+| listed_building | property.listed_building | True |
+| existing_system_undocumented | pv_existing.present / solar_thermal.present | True, but no photo shows it |
+| (generic) conflict | any topic | sources disagree (`conflict` or `crossSourceDisagreement`) and no rule above covers it |
+
+A rule only fires when this checklist asks about the topic (an item links it) and the customer has not declined that
+item's product; safety rules (asbestos, listed building) fire regardless. Evidence comes from the facts behind the
+claim; the grounding verifier (stage 8) checks it afterwards. Open questions the Fact Store addresses to the
+consultant or homeowner become follow-ups. Thresholds and wording: docs/DOMAIN.md "Typical flags a planner wants".
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from copilot.fusion import FactStore
+from copilot.fusion.items import ItemTopicMap
+from copilot.fusion.models import Claim, Fact
+
+MIN_PASSAGE_WIDTH_CM = 70
+"""Tower indoor units and tanks are about 60 cm wide and 62-68 cm deep (Clivet, Ecoforest data sheets): narrower
+than 70 cm leaves no room to carry them. A guess to confirm with a Reonic installer (docs/DECISIONS.md)."""
+MIN_PASSAGE_HEIGHT_CM = 180
+"""Tower units are 1.7-2.0 m tall: below 180 cm they must be tilted, which not every unit allows."""
+NEIGHBOUR_CLOSE_M = 10
+SETTLED = ("resolved",)
+
+
+@dataclass(frozen=True)
+class Hit:
+    level: str
+    category: str
+    text: str
+    action: str
+    claims: tuple[Claim, ...] = ()
+    question: str | None = None
+    audience: str = "consultant"
+
+
+Rule = Callable[["Ctx"], Hit | None]
+
+
+@dataclass
+class Ctx:
+    """What a rule may ask: the claim of a topic, whether this checklist asks about it, and which products
+    (scope topics such as customer.wants_heat_pump) still have items in scope."""
+    store: FactStore
+    in_scope_topics: set[str]
+    products: set[str] = field(default_factory=set)
+
+    def claim(self, topic: str) -> Claim | None:
+        t = self.store.catalog.get(topic)
+        return self.store.claim(t.default_entity(), topic) if t is not None else None
+
+    def asked(self, *topics: str) -> bool:
+        return any(t in self.in_scope_topics for t in topics)
+
+
+# ------------------------------------------------------------------------------------------------ helpers
+
+def _values(claim: Claim | None) -> list[Any]:
+    """The claim's value; when it is unsure or disputed also its candidates (the value first)."""
+    if claim is None:
+        return []
+    vals: list[Any] = []
+    for v in [claim.value, *([] if claim.status in SETTLED else claim.candidates or [])]:
+        for x in (v if isinstance(v, list) else [v]):
+            if x is not None and x not in vals:
+                vals.append(x)
+    return vals
+
+
+def _facts(store: FactStore, claim: Claim | None) -> list[Fact]:
+    """Active facts behind the claim, both sides of a dispute."""
+    if claim is None:
+        return []
+    facts = [store.fact(f) for f in dict.fromkeys([*claim.fact_ids, *claim.opposing])]
+    return [f for f in facts if f is not None and f.status == "active"]
+
+
+def _said(store: FactStore, claim: Claim | None) -> list[Any]:
+    """Every value any source gave (a photo that saw nothing counts as False): a warning must not miss one side."""
+    vals: list[Any] = []
+    for f in _facts(store, claim):
+        v = False if f.kind == "absent_observed" and f.value is None else f.value
+        for x in (v if isinstance(v, list) else [v]):
+            if x is not None and x not in vals:
+                vals.append(x)
+    return vals
+
+
+def _disputed(claim: Claim | None) -> bool:
+    return claim is None or claim.status not in SETTLED or claim.cross_source_disagreement
+
+
+def _number(store: FactStore, claim: Claim | None) -> float | None:
+    vals = [v for v in [*_values(claim), *_said(store, claim)] if isinstance(v, int | float) and not isinstance(v, bool)]
+    return min(vals) if vals else None
+
+
+def _unsure(claim: Claim | None) -> str:
+    return " (not confirmed)" if _disputed(claim) else ""
+
+
+def _label(topic: str) -> str:
+    return topic.split(".", 1)[-1].replace("_", " ")
+
+
+# ------------------------------------------------------------------------------------------------ rules
+
+def asbestos(c: Ctx) -> Hit | None:
+    claim = c.claim("roof.asbestos_suspect")
+    if True not in [*_values(claim), *_said(c.store, claim)]:
+        return None
+    sure = not _disputed(claim) and claim.value is True
+    return Hit("high", "safety", "Possible asbestos roof (corrugated fibre cement)" + ("" if sure else
+               " (not confirmed: the sources disagree or are unclear)") + ". Do not drill or walk on it before an "
+               "assessment.", "Have the roof sheets assessed for asbestos before planning any roof work.", (claim,),
+               "Is the roof covered with corrugated fibre cement sheets, and from which year is the building?")
+
+
+def meter_cabinet(c: Ctx) -> Hit | None:
+    claim = c.claim("meter_cabinet.replacement_needed")
+    if claim is None or not (c.asked("meter_cabinet.replacement_needed", "meter_cabinet.condition_sign") or c.products):
+        return None
+    vals = [*_values(claim), *_said(c.store, claim)]
+    if "yes" not in vals and "not_sure" not in vals:
+        return None
+    signs = c.claim("meter_cabinet.condition_sign")
+    sign_text = ", ".join(str(v).replace("_", " ") for v in _values(signs)) if signs else ""
+    level = "high" if claim.value == "yes" and not _disputed(claim) else "medium"
+    return Hit(level, "overlooked", "Meter cabinet replacement likely" + (f": {sign_text}" if sign_text else "")
+               + _unsure(claim) + ".", "Plan a meter cabinet replacement in the offer; confirm with an electrician.",
+               tuple(x for x in (claim, signs) if x is not None))
+
+
+LOAD_PRODUCT_SCOPES = {"customer.wants_heat_pump"}
+WALLBOX_TOPIC = "customer.wallbox_wish"
+"""A heat pump in scope or a wallbox wish makes the main fuse matter (DOMAIN: 'heat pump plus wallbox load')."""
+
+
+def main_fuse(c: Ctx) -> Hit | None:
+    wallbox = c.claim(WALLBOX_TOPIC)
+    if not (c.asked("scb.main_fuse_rating") or c.products & LOAD_PRODUCT_SCOPES
+            or (wallbox is not None and wallbox.value is True)):
+        return None
+    claim = c.claim("scb.main_fuse_rating")
+    if claim is not None and not _disputed(claim) and claim.value:
+        return None
+    cover = c.claim("scb.cover_closed")
+    facts = _facts(c.store, claim)
+    readings = [v for v in _said(c.store, claim) if v]
+    if len(readings) > 1:
+        head = "Main fuse rating unclear: the readings disagree (" + " vs ".join(map(str, readings)) + ")"
+    elif readings:
+        source = {f.source for f in facts}
+        where = "a photo" if source == {"photo"} else "the conversation" if source == {"talk"} else "the sources"
+        head = f"Main fuse rating not confirmed: {readings[0]} from {where}, not double-checked"
+    elif cover is not None and True in _values(cover):
+        head = "Main fuse rating unknown: the service connection box is closed"
+    else:
+        head = "Main fuse rating unknown: no fuse rating recorded yet"
+    return Hit("medium", "missing", f"{head}. It decides whether a heat pump or wallbox fits the grid connection.",
+               "Ask for a photo of the open box or the rating from the grid operator.",
+               tuple(x for x in (cover, claim) if x is not None),
+               "Could you send a photo of the main fuse in the service connection box (cover open, rating readable)?")
+
+
+def hot_water_tank(c: Ctx) -> Hit | None:
+    claim = c.claim("hot_water.system")
+    if not c.asked("hot_water.system") or claim is None or claim.status not in SETTLED:
+        return None
+    vals = set(_values(claim))
+    if "storage_tank" in vals or not vals & {"instantaneous_heater", "combi_boiler"}:
+        return None
+    kind = "a combi boiler" if "combi_boiler" in vals else "an instantaneous heater"
+    if "storage_tank" in [*(claim.candidates or []), *_said(c.store, claim)] or claim.cross_source_disagreement:
+        return Hit("medium", "conflict", f"Possibly no hot water tank (not confirmed: {kind} seen, but a source "
+                   "mentions a tank). A heat pump usually needs one.", "Check on site whether there is a hot water "
+                   "tank.", (claim,), "Is there a hot water storage tank in the house?")
+    return Hit("medium", "overlooked", f"No hot water tank: the house uses {kind}. A heat pump usually needs a new "
+               "hot water tank.", "Include a hot water tank in the offer and check the space for it.", (claim,))
+
+
+def passage(c: Ctx) -> Hit | None:
+    topics = ("hp_indoor.passage_width_cm", "hp_indoor.passage_height_cm")
+    if not c.asked(*topics):
+        return None
+    width, height = (c.claim(t) for t in topics)
+    w, h = _number(c.store, width), _number(c.store, height)
+    narrow = w is not None and w < MIN_PASSAGE_WIDTH_CM
+    low = h is not None and h < MIN_PASSAGE_HEIGHT_CM
+    small = ([f"width {w:g} cm"] if narrow else []) + ([f"height {h:g} cm"] if low else [])
+    claims = tuple(x for x in (width, height) if x is not None)
+    if small:
+        return Hit("medium", "overlooked", f"Access too narrow for the indoor unit or tank: passage {' and '.join(small)}"
+                   f"{_unsure(width if narrow else height)}.",
+                   "Check the narrowest passage on site; plan a smaller or split unit if needed.", claims)
+    if w is None and h is None:
+        return Hit("low", "missing", "Passage to the boiler room not measured (width and height of the narrowest "
+                   "point).", "Ask the consultant for the clear width and height of the narrowest passage.", claims,
+                   "What are the clear width and height of the narrowest passage to the boiler room?")
+    return None
+
+
+def neighbour(c: Ctx) -> Hit | None:
+    claim = c.claim("hp_outdoor.distance_to_neighbour_m")
+    d = _number(c.store, claim)
+    if not c.asked("hp_outdoor.distance_to_neighbour_m") or d is None or d >= NEIGHBOUR_CLOSE_M:
+        return None
+    return Hit("medium", "overlooked", f"Outdoor unit close to neighbours: about {d:g} m{_unsure(claim)}. Noise "
+               "limits may apply.", "Check the noise limits and the distance to the neighbour's windows.", (claim,),
+               "How far is the planned outdoor unit spot from the neighbour's house and windows?")
+
+
+def listed_building(c: Ctx) -> Hit | None:
+    claim = c.claim("property.listed_building")
+    if True not in [*_values(claim), *_said(c.store, claim)]:
+        return None
+    unsure = "" if not _disputed(claim) and claim.value is True else " (not confirmed: the sources disagree)"
+    return Hit("high", "overlooked", f"Listed building{unsure}: permits are needed for visible changes.",
+               "Check the monument protection rules before planning the roof or outdoor unit.", (claim,))
+
+
+def undocumented_system(c: Ctx) -> Hit | None:
+    hits = []
+    for topic, name in (("pv_existing.present", "existing PV system"), ("solar_thermal.present", "solar thermal system")):
+        claim = c.claim(topic)
+        if claim is None or claim.status not in SETTLED or claim.value is not True or not (c.asked(topic) or c.products):
+            continue
+        if any(f.source == "photo" for f in _facts(c.store, claim)):
+            continue
+        hits.append((name, claim))
+    if not hits:
+        return None
+    names = " and ".join(n for n, _ in hits)
+    return Hit("medium", "missing", f"The {names} was mentioned but no photo shows it.",
+               "Ask for photos and details (size, age, where it is).", tuple(cl for _, cl in hits),
+               f"Could you send photos of the {names}?")
+
+
+RULES: list[tuple[str, tuple[str, ...], Rule]] = [
+    ("asbestos", ("roof.asbestos_suspect",), asbestos),
+    ("meter_cabinet_replacement", ("meter_cabinet.replacement_needed", "meter_cabinet.condition_sign"), meter_cabinet),
+    ("main_fuse_unknown", ("scb.main_fuse_rating", "scb.cover_closed"), main_fuse),
+    ("no_hot_water_tank", ("hot_water.system",), hot_water_tank),
+    ("access_too_narrow", ("hp_indoor.passage_width_cm", "hp_indoor.passage_height_cm"), passage),
+    ("outdoor_unit_close_to_neighbour", ("hp_outdoor.distance_to_neighbour_m",), neighbour),
+    ("listed_building", ("property.listed_building",), listed_building),
+    ("existing_system_undocumented", ("pv_existing.present", "solar_thermal.present"), undocumented_system),
+]
+"""(flag id, topics it covers, rule). Topics of a rule that fired get no extra generic conflict flag."""
+
+
+# ------------------------------------------------------------------------------------------------ evidence
+
+def claim_evidence(store: FactStore, claims: tuple[Claim, ...] | list[Claim], limit: int = 4) -> list[dict]:
+    """Output evidence (filled_checklist.schema.json) from the facts behind the claims, both sides of a dispute.
+    OCR evidence is shown as photo evidence. At most `limit` entries, no duplicates."""
+    out: list[dict] = []
+    for claim in claims:
+        for fid in [*claim.fact_ids, *claim.opposing]:
+            f = store.fact(fid)
+            if f is None or f.status == "rejected":
+                continue
+            for ev in f.evidence:
+                e = ev.dump()
+                if e.get("type") == "ocr":
+                    e["type"] = "photo"
+                if e.get("type") == "photo":
+                    seen = "not seen" if f.kind == "absent_observed" and f.value in (None, False) else f.value
+                    e.setdefault("note", f"{_label(claim.topic)}: {seen}")
+                if e not in out:
+                    out.append(e)
+    return out[:limit]
+
+
+# ------------------------------------------------------------------------------------------------ run
+
+QUESTION_WORDING = {
+    "conflict": "The sources disagree on the {label}: which is right?",
+    "low_quality": "Please confirm the {label}: the evidence is weak (a poor photo or a hedged statement).",
+    "ambiguous_id": "Please confirm the {label}: it could be read in more than one way.",
+    "announced_photo_missing": "A photo of the {label} was announced but is not in the upload: could you add it?",
+}
+"""Planner wording for Fact Store questions (their own `question` text is a resolver note, not for people)."""
+
+def _topic_items(item_map: ItemTopicMap, store: FactStore) -> dict[str, list[str]]:
+    """Topic -> item ids of this checklist that ask for it and are in scope (product not declined)."""
+    out: dict[str, list[str]] = {}
+    for item_id, link in item_map.links.items():
+        if item_map.out_of_scope(store, item_id) is not None:
+            continue
+        for t in link.topics:
+            out.setdefault(t, []).append(item_id)
+    return out
+
+
+def run(store: FactStore, item_map: ItemTopicMap,
+        photo_items: dict[str, list[str]] | None = None) -> tuple[list[dict], list[dict]]:
+    """(flags, follow-ups) from the Fact Store, in contract shape (contracts/filled_checklist.schema.json).
+    `photo_items` (file -> Image item ids, from slot assignment) also links a flag to the photo items whose photos
+    it cites, e.g. the main-fuse flag to "Photo of the service connection box"."""
+    topic_items = _topic_items(item_map, store)
+    products = {t for i, t in item_map.scopes.items() if item_map.out_of_scope(store, i) is None}
+    ctx = Ctx(store, set(topic_items), products)
+    flags: list[dict] = []
+    followups: list[dict] = []
+    covered: set[str] = set()
+
+    def items_for(topics: tuple[str, ...], evidence: list[dict] | None = None) -> list[str]:
+        by_photo = [i for e in evidence or [] if e.get("type") == "photo"
+                    for i in (photo_items or {}).get(e.get("file", ""), [])]
+        return list(dict.fromkeys([*(i for t in topics for i in topic_items.get(t, [])), *by_photo]))
+
+    questioned: set[str] = set()
+    for flag_id, topics, rule in RULES:
+        hit = rule(ctx)
+        if hit is None:  # a rule that stays silent leaves its topics to the generic conflict flag and questions
+            continue
+        covered.update(topics)
+        evidence = claim_evidence(store, hit.claims)
+        item_ids = items_for(topics, evidence)
+        flags.append({"id": f"rule-{flag_id}", "level": hit.level, "category": hit.category, "text": hit.text,
+                      "itemIds": item_ids, "evidence": evidence, "suggestedAction": hit.action})
+        if hit.question:
+            followups.append({"itemIds": item_ids, "audience": hit.audience, "question": hit.question})
+            questioned.update(topics)
+
+    for claim in store.claims():  # generic: disputed topics no rule covers
+        if claim.topic in covered or not (claim.status == "conflict" or claim.cross_source_disagreement):
+            continue
+        if claim.topic not in ctx.in_scope_topics:
+            continue
+        sides = " vs ".join(str(v) for v in _said(store, claim)) or "different values"
+        flags.append({"id": f"rule-conflict-{claim.topic}", "level": "medium", "category": "conflict",
+                      "text": f"Sources disagree on the {_label(claim.topic)} ({claim.topic}): {sides}.",
+                      "itemIds": items_for((claim.topic,), claim_evidence(store, [claim])),
+                      "evidence": claim_evidence(store, [claim]),
+                      "suggestedAction": "Check which source is right; a photo usually beats a spoken guess."})
+
+    asked = {q["question"] for q in followups}
+    for q in store.open_questions():
+        # "missing" questions are left out: while transcript facts are not extracted, "no evidence" only means
+        # "not analysed yet"; conflicts and low-quality evidence are real questions for a person
+        if q.target not in ("consultant", "homeowner") or q.reason == "missing" or q.topic in questioned \
+                or q.topic not in ctx.in_scope_topics:
+            continue
+        text = QUESTION_WORDING.get(q.reason, "Please confirm the {label}.").format(label=_label(q.topic))
+        if text not in asked:
+            asked.add(text)
+            followups.append({"itemIds": items_for((q.topic,)), "audience": q.target, "question": text})
+    return flags, followups
