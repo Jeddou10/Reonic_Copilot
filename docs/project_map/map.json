@@ -2982,17 +2982,20 @@
             },
             {
               "id": "tc.composed",
-              "title": "3 composed visits (real transcript + real photos): 1 of 3 built (c-001 Hoffmann heat pump)",
-              "status": "partial",
+              "title": "3 composed visits (real transcript + real photos)",
+              "status": "done",
               "task": "D4",
-              "detail": "c-001-hoffmann-heatpump: transcript 3 + 12 matching catalog photos, 25 scored items, 4 expected flags, 9 must-not-fill items. Pipeline from the cache: 6 of 6 photo items right, nothing invented; transcript items wait for C2/C4/C5.",
+              "detail": "c-001-hoffmann-heatpump (transcript 3), c-002-becker-hp-pv (transcript 1), c-003-fischer-pv-battery-hp (transcript 2, held out); 11-12 catalog photos each, 25/39/34 scored items. Pipeline from the cache: photo items right, nothing invented; transcript items wait for C2/C4/C5.",
               "files": [
-                "data/testcases/c-001-hoffmann-heatpump/"
+                "data/testcases/c-001-hoffmann-heatpump/",
+                "data/testcases/c-002-becker-hp-pv/",
+                "data/testcases/c-003-fischer-pv-battery-hp/"
               ],
               "detect": {
                 "file": [
-                  "data/testcases/c-001-hoffmann-heatpump/visit.json",
-                  "data/testcases/c-001-hoffmann-heatpump/expected.json"
+                  "data/testcases/c-001-hoffmann-heatpump/expected.json",
+                  "data/testcases/c-002-becker-hp-pv/expected.json",
+                  "data/testcases/c-003-fischer-pv-battery-hp/expected.json"
                 ]
               },
               "updated": "2026-12-12"
@@ -3000,8 +3003,22 @@
             {
               "id": "tc.perturbed",
               "title": "3 perturbed visits (changed corrections, numbers, removed sections)",
-              "status": "todo",
-              "task": "D4"
+              "status": "done",
+              "task": "D4",
+              "detail": "p-001 (transcript 1 without the tile correction: conflict), p-002 (transcript 3 distance 3.60 -> 6.20 m, held out), p-003 (transcript 2 without the meter walk-through, 23 must-not-fill items, held out). Transcript copied into the test folder, one change each, recorded in visit.json.",
+              "files": [
+                "data/testcases/p-001-becker-tile-uncorrected/",
+                "data/testcases/p-002-hoffmann-distance-6m20/",
+                "data/testcases/p-003-fischer-no-meter-walkthrough/"
+              ],
+              "detect": {
+                "file": [
+                  "data/testcases/p-001-becker-tile-uncorrected/transcript.json",
+                  "data/testcases/p-002-hoffmann-distance-6m20/transcript.json",
+                  "data/testcases/p-003-fischer-no-meter-walkthrough/transcript.json"
+                ]
+              },
+              "updated": "2026-12-12"
             },
             {
               "id": "tc.synthetic",

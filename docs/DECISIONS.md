@@ -10,6 +10,26 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Rejected:** keep the latest value (wrong on transcript 3: the narrowest point decides whether the unit fits); always a conflict between different values (asks the consultant something they already answered: "the lowest point is the beam"); the minimum over all ranks (a customer's guess of 60 would beat a measured 71).
 - Owner: workstream C (C3).
 
+## 2026-12-12 — Perturbed test visits p-001..p-003; held-out set complete (D4)
+
+- **One change per visit, recorded in `visit.json.changes`**, transcript copied to the test folder, photos reused from the composed visit of the same house, answer key = that visit's key with only the perturbation applied:
+  - `p-001-becker-tile-uncorrected`: transcript 1 without the consultant's tile correction (#212-213). Only the homeowner's hedged "beaver tails, I think" remains against the Frankfurt pan close-up, so the tile item is **`conflict` with Frankfurt pan preselected** (FACT_STORE.md: a photo vs talk disagreement is shown, not resolved silently).
+  - `p-002-hoffmann-distance-6m20` (held out): transcript 3 with the measured distance "Three sixty" changed to "Six twenty" (#169, and #170 reworded to still fit). The distance moves from < 5 m to 5-10 m and the under-5-m noise flag is no longer expected.
+  - `p-003-fischer-no-meter-walkthrough` (held out): transcript 2 without the meter-cabinet walk-through (#105-139) and without the cabinet and connection-box photos announced there. Meter numbers, location, merging, §14a, meter change, the heat pump meter and the cabinet replacement must stay empty (`mustNotFill`, 23 items); the cabinet photo item is `missing`.
+- **The perturbed transcript is committed in the test folder** (as `data/testcases/README.md` and the build-test-case skill specify; about 40-60 KB each, fictional organizer text, private repo). `data/raw/` itself stays uncommitted.
+- **Held-out set: c-003, p-002, p-003** (3 visits, the build-test-case minimum). No prompt is tuned on them.
+- Rejected: changing several facts per visit (a failure would not point to one cause); new photos for the perturbations (the catalog has none that match; photos stay as in the composed visits).
+- Owner: workstream D (asked by the user, 2026-12-12).
+
+## 2026-12-12 — Composed test visits c-002 (Becker) and c-003 (Fischer, held out) (D4)
+
+- **`c-002-becker-hp-pv`** (transcript 1 + 11 photos) and **`c-003-fischer-pv-battery-hp`** (transcript 2 + 11 photos), photos chosen by catalog labels to fit each house. Traps from the transcripts: tile correction (beaver tail -> Frankfurt pan), the forgotten attic meter, the timeline correction, the wife's date of birth (c-002); two tile types, the forgotten balcony PV kit, the testimonial video voice, measured vs guessed neighbour distance, no date of birth (c-003).
+- **c-003 is held out** (`heldOut: true`): no prompt is tuned on it. With c-001 and c-002 used for development, the build-test-case skill's minimum of 3 held-out visits is not reached yet; later perturbed or synthetic visits should be held out first.
+- **Not scored where unsure:** the roof photo item (cover / not cover depends on the plan), the meter 1.8.0 photo items (no photo shows the spoken reading), ownership, the c-003 outdoor location and outside wall penetration (`o3qo1s` shows the side passage, not the unit's spot) and the c-003 tile type (two types on one Radio).
+- **Answer key follows the strong check where both readings are honest:** c-002's heating photo item is `missing` (no nameplate visible on `xue694`), c-001's and c-003's are `needs_human` (nameplate visible, unreadable). Either way it is never filled.
+- **Known weak spot, not fixed now:** a required solar thermal photo slot is flagged missing at a house without solar thermal (c-002); the fix needs C2/C4, not one roof photo (`eval/README.md`).
+- Owner: workstream D (asked by the user, 2026-12-12).
+
 ## 2026-12-12 — First test visit: composed from transcript 3, PV block not scored (D4)
 
 - **`c-001-hoffmann-heatpump`** pairs transcript 3 (heat pump visit, Hoffmann) with 12 catalog photos chosen by their labels to fit that house (oil boiler, basement spot, solar thermal roof, wall penetrations, outdoor spot near the boundary, Ferraris meter, service connection box), plus deliberate traps: the photos show 2 collectors while the homeowner says 3, no readable nameplate (the strong check finds it on the boiler photos, too small to read: `needs_human` with a retake; the key first said `missing`), one unusable photo.
