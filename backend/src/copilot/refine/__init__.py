@@ -32,6 +32,7 @@ from typing import Any
 
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import crosscheck
+from copilot.llm.cost import max_usd_arg
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
@@ -352,8 +353,10 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
                          "hiddenItems": assembly.visibility.hidden, "undecidedItems": assembly.visibility.undecided},
            "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                    "newSpendUsd": round(sum(c.get("usd", 0.0) for c in calls), 4)},
-           "refine": report.summary(), "contractErrors": pl.contract_errors(filled)}
-    run_dir = out_root / visit.visit_id / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-refine") if out_root else None
+           "refine": report.summary(), "contractErrors": pl.contract_errors(filled) + pl.fact_store_errors(store)}
+    # the slugged id, like run_visit: the refine folder sits next to its pipeline runs and never leaves out_root
+    run_dir = (out_root / pl.slug_visit_id(visit.visit_id) / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-refine")
+               if out_root else None)
     if run_dir is not None:
         pl._save(run_dir, filled, run, slot_results, store, inspect_report, grounding=checked.grounding)
         (run_dir / "refine.json").write_text(json.dumps(report.dump(), indent=1, ensure_ascii=False), encoding="utf-8")
@@ -394,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--edits", type=Path, help='JSON list of {"itemId", "author", "value" | "status", "note"}')
     ap.add_argument("--photo", type=Path, action="append", default=[], help="a photo to add (repeatable)")
     ap.add_argument("--mode", choices=["offline", "model", "cascade"], default="cascade")
-    ap.add_argument("--max-usd", type=float, default=0.0, help="new spend allowed; 0 = cached answers only")
+    ap.add_argument("--max-usd", type=max_usd_arg, default=0.0, help="new spend allowed; 0 = cached answers only")
     args = ap.parse_args(argv)
     edits = [Edit.from_dict(d) for d in json.loads(args.edits.read_text(encoding="utf-8"))] if args.edits else []
     first = run_visit(VisitInput.from_visit_json(args.visit), mode=args.mode, max_usd=args.max_usd, out_root=OUT_RUNS)

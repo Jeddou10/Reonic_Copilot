@@ -1,8 +1,12 @@
 """The only code that talks to OpenAI. Skill: llm-calls.
 
 `LLM.vision_json` reads an image; `LLM.transcribe_audio` converts a recording to original-language text.
-Every call goes: cache -> budget guard -> OpenAI (with retries) -> cost log -> cache. Vision calls also trace
-to Langfuse when configured (copilot.llm.tracing); audio and its transcript are not traced.
+Every call goes: cache -> budget guard -> OpenAI (with retries) -> cost log -> cache. Every call (also a cache hit)
+is traced to Langfuse when configured (copilot.llm.tracing): model, prompt version, tokens, cost, latency, and the
+content. Content switches: COPILOT_TRACE_IMAGES (vision: the photo or only its name) and COPILOT_TRACE_TEXT
+(`text_json`: the transcript payload and the parsed output; `transcribe_audio`: the transcript). Both default to on
+because all test data is fictional; set COPILOT_TRACE_TEXT=0 for real customer data. The recording and its file
+name are never traced.
 """
 from __future__ import annotations
 
@@ -32,6 +36,15 @@ ResponseT = TypeVar("ResponseT")
 RETRIES = 3
 REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
 BACKOFF_S = 2.0
+
+
+def redacted(value: Any) -> dict[str, Any]:
+    """What a trace shows instead of transcript text when COPILOT_TRACE_TEXT=0: sizes, never the text."""
+    if isinstance(value, str):
+        return {"redacted": True, "characters": len(value)}
+    if isinstance(value, dict):
+        return {"redacted": True, **{k: len(v) for k, v in value.items() if isinstance(v, list | dict | str)}}
+    return {"redacted": True}
 
 
 class LLMConfigError(RuntimeError):
@@ -109,7 +122,7 @@ class LLM:
                              int(hit.get("inputTokens", 0)), int(hit.get("outputTokens", 0)),
                              int(hit.get("reasoningTokens", 0)), float(hit.get("usd", 0.0)), float(hit.get("latencyS", 0.0)))
 
-        if price_in <= 0 or price_out <= 0:
+        if not all(isfinite(p) and p > 0 for p in (price_in, price_out)):  # NaN would make the cost NaN
             raise LLMConfigError(f"Set {env}_PRICE_IN_PER_M and _OUT_PER_M in .env so the budget guard works")
         self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd))
 
@@ -167,16 +180,19 @@ class LLM:
                           max_output_tokens=max_output_tokens)
         log = {"stage": stage, "model": model, "prompt": f"{prompt.name}@{prompt.version}"}
         # What the model read, as role-labelled messages (Langfuse renders them as a chat), never as metadata.
+        # COPILOT_TRACE_TEXT=0: the payload (transcript text) is replaced by its size.
+        user = json.dumps(payload, ensure_ascii=False, indent=1)
+        if not self.cfg.copilot_trace_text:
+            user = f"[redacted (COPILOT_TRACE_TEXT=0): {len(user)} characters, keys {sorted(payload)}]"
         trace = {"name": f"{stage}:{prompt.name}", "model": model, "version": prompt.version,
-                 "input": [{"role": "system", "content": prompt.text},
-                           {"role": "user", "content": json.dumps(payload, ensure_ascii=False, indent=1)}],
+                 "input": [{"role": "system", "content": prompt.text}, {"role": "user", "content": user}],
                  "metadata": {**log, "schema": schema.__name__},
                  "model_parameters": {"max_output_tokens": max_output_tokens}}
         if (hit := self.cache.get(key)) is not None:
             result = schema.model_validate(hit["parsed"])
             self.costs.append({**log, "cacheHit": True, "usd": 0.0, "inputTokens": 0, "outputTokens": 0})
             with self.tracer.generation(**trace) as gen:
-                gen.record(output=hit["parsed"], cacheHit=True)
+                gen.record(output=self._trace_text(hit["parsed"]), cacheHit=True)
             return LLMResult(result, True, 0.0, model, original_usd=hit["usd"])
 
         if cache_only:
@@ -212,7 +228,8 @@ class LLM:
         self.costs.append({**log, "cacheHit": False, "usd": usd, "inputTokens": tin, "outputTokens": tout,
                            "latencyS": latency, "ok": ok, "maxOutputTokens": max_output_tokens,
                            **({"incomplete": incomplete} if incomplete else {})})
-        gen.record(output=parsed.model_dump(mode="json") if ok else None, input_tokens=tin, output_tokens=tout,
+        gen.record(output=self._trace_text(parsed.model_dump(mode="json")) if ok else None,
+                   input_tokens=tin, output_tokens=tout,
                    usd=usd, cacheHit=False, latencyS=latency, **({"incomplete": incomplete} if incomplete else {}))
         if not ok:
             if incomplete == "max_output_tokens":
@@ -235,7 +252,8 @@ class LLM:
                           prompt_name=prompt.name, prompt_version=prompt.version, prompt_text=prompt.text,
                           languages=languages)
         log = {"stage": "voice_note", "model": model, "prompt": f"{prompt.name}@{prompt.version}"}
-        # Only the audio's type and length go to Langfuse, not the recording or its original file name.
+        # Only the audio's type and length go to Langfuse, not the recording or its original file name. The transcript
+        # is the trace output unless COPILOT_TRACE_TEXT=0.
         trace = {"name": f"voice_note:{prompt.name}", "model": model, "version": prompt.version,
                  "input": {"audio": f"note{suffix}", "prompt": prompt.text, "languages": list(languages)},
                  "metadata": log}
@@ -244,7 +262,7 @@ class LLM:
             self.costs.append({**log, "cacheHit": True, "usd": 0.0, "latencyS": 0,
                                "audioSeconds": hit["audioSeconds"]})
             with self.tracer.generation(**trace) as gen:
-                gen.record(output=hit["parsed"], cacheHit=True, audioSeconds=hit["audioSeconds"])
+                gen.record(output=self._trace_text(hit["parsed"]), cacheHit=True, audioSeconds=hit["audioSeconds"])
             return LLMResult(AudioText.model_validate(hit["parsed"]), True, 0.0, model, original_usd=hit["usd"])
 
         if cache_only:
@@ -285,7 +303,7 @@ class LLM:
         ok = isinstance(text, str) and bool(text.strip())
         self.costs.append({**log, "cacheHit": False, "usd": usd, "latencyS": latency, "audioSeconds": seconds,
                            "ok": ok})
-        gen.record(output=text if ok else None, usd=usd, cacheHit=False, latencyS=latency, audioSeconds=seconds)
+        gen.record(output=self._trace_text(text) if ok else None, usd=usd, cacheHit=False, latencyS=latency, audioSeconds=seconds)
         if not isinstance(text, str) or not text.strip():
             raise TranscriptionError("No transcript was returned. Listen to the note or record it again.")
         codes = [getattr(language, "code", None) for language in (getattr(resp, "languages", None) or [])]
@@ -294,6 +312,10 @@ class LLM:
         return LLMResult(parsed, False, usd, model, original_usd=usd, latency_s=latency)
 
     # ------------------------------------------------------------------ internals
+
+    def _trace_text(self, output: Any) -> Any:
+        """A text or audio call's output as the trace shows it: as is, or only its sizes when COPILOT_TRACE_TEXT=0."""
+        return output if self.cfg.copilot_trace_text else redacted(output)
 
     def _vision_tier(self, strong: bool) -> tuple[str, float, float, str | None, str]:
         c = self.cfg

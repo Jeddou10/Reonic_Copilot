@@ -2866,7 +2866,7 @@
               "id": "rf.module",
               "title": "Refine module implemented (not a stub)",
               "status": "done",
-              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; UI and API endpoint still to do (D3, A5).",
+              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; saves to out/runs/<slugged visit id>/<time>-refine, next to the pipeline runs of the visit (same slug as run_visit, never outside out_root); UI and API endpoint still to do (D3, A5).",
               "detect": {
                 "module": "backend/src/copilot/refine"
               }
@@ -3097,7 +3097,7 @@
               "title": "Langfuse: one trace per visit, a span per stage, every model call (photo, text, voice) a generation; off without keys",
               "status": "done",
               "task": "A1",
-              "detail": "run_visit opens one site-visit trace (session = visit id, environment from LANGFUSE_ENVIRONMENT, visit summary as input and checklist outcome as output); each stage is a span; vision_json, text_json (system/user messages) and transcribe_audio (no recording, no file name) are generations, cache hits too; thread pools keep the trace via context_map. Never breaks a run: SDK errors are logged once and ignored. Checked on c-001: 76 observations, 65 generations all nested in their stage.",
+              "detail": "run_visit opens one site-visit trace (session = visit id, environment from LANGFUSE_ENVIRONMENT, visit summary as input and checklist outcome as output); each stage is a span; vision_json, text_json (system/user messages) and transcribe_audio (no recording, no file name) are generations, cache hits too; thread pools keep the trace via context_map. Never breaks a run: SDK errors are logged once and ignored. Checked on c-001: 76 observations, 65 generations all nested in their stage. Content switches in .env: COPILOT_TRACE_IMAGES (photo or name only) and COPILOT_TRACE_TEXT (default 1; 0 for real customer data: text-call payloads and outputs, voice-note transcripts and contract-error comments become sizes only, tokens/cost/latency stay).",
               "files": [
                 "backend/src/copilot/llm/tracing.py",
                 "backend/tests/test_tracing.py"
@@ -3106,7 +3106,7 @@
                 "grep": "self.tracer.generation",
                 "path": "backend/src/copilot/llm/client.py"
               },
-              "updated": "2026-12-11"
+              "updated": "2026-12-12"
             },
             {
               "id": "llm.online-scores",
@@ -3196,7 +3196,7 @@
               "id": "orc.outputs",
               "title": "Every stage output saved under out/runs/<visit>/<time>",
               "status": "done",
-              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors).",
+              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors: the FilledChecklist and the fact_store.json snapshot, the latter prefixed `fact_store: `, in run_visit and refine).",
               "task": "A3",
               "files": [
                 "backend/src/copilot/pipeline.py"

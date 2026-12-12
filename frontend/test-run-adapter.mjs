@@ -7,7 +7,7 @@
 
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { updatesFromRun, STATUS_MAP } from './run-adapter.js';
+import { updatesFromRun, STATUS_MAP, installerEdits } from './run-adapter.js';
 import { applyUpdate, checkUpdate } from './visit-updates.js';
 import { buildModel, checklistStats, itemSlots } from './checklist-model.js';
 
@@ -87,6 +87,17 @@ check('the page model builds from the loaded run, with the open issues counted',
   // System size, roof pitch, meter cabinet and the first roof photo; the tile is a conflict.
   assert.equal(stats.filled, 4);
   assert.ok(stats.issues.some((entry) => entry.id8 === 'd9a11fbf' && entry.field.status === 'Conflicting'));
+});
+
+check('a reload rebuilds the installer edits from the history: the draft is the first answer', () => {
+  const [id, answer] = Object.entries(filled.items).find(([, a]) => a.status === 'filled');
+  const edited = { ...answer, value: { text: 'set by hand' }, evidence: [{ type: 'user', author: 'Installer', at: '2026-12-12T16:00:00Z' }],
+    history: [{ status: answer.status, value: answer.value, evidence: answer.evidence, note: answer.note ?? null }] };
+  const { draft, edits } = installerEdits({ ...filled, items: { ...filled.items, [id]: edited } });
+  assert.deepEqual(edits, [{ itemId: id, at: '2026-12-12T16:00:00Z' }]);
+  assert.deepEqual(draft.items[id].value, answer.value);
+  assert.deepEqual(draft.items[id].evidence, answer.evidence);
+  assert.equal(installerEdits(filled).edits.length, 0);
 });
 
 console.log(`\n${passed} checks passed`);

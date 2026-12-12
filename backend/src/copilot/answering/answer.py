@@ -9,7 +9,8 @@ ids). This stage adds what the output contract needs and the draft does not have
   suggested value, every other side is an `alternative`, and a tie has value null and at least two alternatives;
   the top-level evidence lists both sides; the note is the resolver's explanation;
 - **explicit unknown**: `missing` with a note on who could answer it, once every source that could answer the item
-  was analysed. Otherwise (no transcript facts in a cache-only run) the item is left out, never `missing`.
+  was analysed. Otherwise (no transcript facts in a cache-only run) it is `needs_human` with that reason, never
+  `missing`; an item no topic covers (another checklist's own wording) is `needs_human` too. No item is dropped.
 - unsure parts of a catch-all Freetext item are written "not confirmed", cited, and asked as a follow-up;
 - an answer that rests only on photos that did not see something ("no PV on these photos") is `needs_human`.
 
@@ -37,7 +38,8 @@ DEFAULT_CONFIDENCE = 0.7
 class AnswerReport:
     statuses: Counter = field(default_factory=Counter)
     left_out: list[dict[str, str]] = field(default_factory=list)
-    """{itemId, reason}: items with no topic link, or whose sources were not analysed in this run."""
+    """{itemId, reason}: items with no topic link, or whose sources were not analysed in this run. They are still
+    answered (`needs_human` with the reason); this list says why."""
 
     def summary(self) -> dict[str, Any]:
         return {"answered": sum(self.statuses.values()), **{k: self.statuses[k] for k in sorted(self.statuses)},
@@ -65,11 +67,16 @@ def answer_items(items: list[dict], item_map: ItemTopicMap, store: FactStore,
             continue
         link = item_map.get(item["id"])
         draft = item_map.draft(store, item["id"])
+        # an item this run cannot answer still gets an honest status: needs_human with the reason, never dropped
         if draft is None or (link is None and draft.status != "not_applicable"):
             report.left_out.append({"itemId": item["id"], "reason": "no topic covers this item"})
+            answers.append(unanswerable(item, UNLINKED_NOTE))
+            report.statuses["needs_human"] += 1
             continue
         if draft.status == "missing" and link is not None and not _sources_looked(link, store, looked):
             report.left_out.append({"itemId": item["id"], "reason": "its sources were not analysed in this run"})
+            answers.append(unanswerable(item, _not_looked_note(link, store, looked)))
+            report.statuses["needs_human"] += 1
             continue
         answer, asks = answer_one(item, link, draft, store, looked)
         report.statuses[answer["status"]] += 1
@@ -78,10 +85,31 @@ def answer_items(items: list[dict], item_map: ItemTopicMap, store: FactStore,
     return AnswerResult(answers, followups, report)
 
 
+def _link_topics(link: ItemTopicLink, store: FactStore) -> list:
+    return [store.catalog.get(t) for t in [*link.topics, *([link.only_if.topic] if link.only_if else [])]]
+
+
 def _sources_looked(link: ItemTopicLink, store: FactStore, looked: set[str]) -> bool:
-    topics = [store.catalog.get(t) for t in [*link.topics, *([link.only_if.topic] if link.only_if else [])]]
     # explicit unknown only when every source that could answer the item was looked at
-    return all(set(t.sources) <= looked for t in topics if t is not None)
+    return all(set(t.sources) <= looked for t in _link_topics(link, store) if t is not None)
+
+
+UNLINKED_NOTE = ("The copilot cannot read this question from the photos or the conversation (no known topic matches "
+                 "it), so it was not answered; please answer it.")
+SOURCE_NAMES = {"talk": "the conversation", "photo": "the photos", "document": "the documents"}
+
+
+def _not_looked_note(link: ItemTopicLink, store: FactStore, looked: set[str]) -> str:
+    unread = sorted({s for t in _link_topics(link, store) if t is not None for s in t.sources} - looked)
+    names = " and ".join(SOURCE_NAMES.get(s, s) for s in unread) or "its sources"
+    return f"Not known yet: {names} {'were' if len(unread) > 1 else 'was'} not analysed in this run; please check it."
+
+
+def unanswerable(item: dict, note: str) -> dict:
+    """The explicit unknown for an item no source of this run can answer: `needs_human`, no value, the reason.
+    Not `missing`: nobody looked for it, so "not found" would claim more than we know."""
+    return {"itemId": item["id"], "type": item["type"], "status": "needs_human", "value": None, "confidence": None,
+            "evidence": [], "note": note, "history": []}
 
 
 # ------------------------------------------------------------------------------------------------ one item
