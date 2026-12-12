@@ -2,6 +2,19 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — After a Refine edit, a warning the planner's answer contradicts is settled, also when the store cannot hold the edit (C5/stage 10)
+
+- **Decided:** `flags.rules.run` takes `planner_answers` (the planner's filled Refine answers; photo slots and not_applicable excluded). It applies only when every in-scope item that asks about a warning's topics has such an answer and no planner correction for those topics reached the Fact Store; otherwise the rules already ran on the planner's value. Then:
+  - the neighbour warning goes only for a band of 10 m or more ("10-20", "20-50", ">50"), and "<5" or "5-10" keep it;
+  - the passage rule drops only its "not measured" reminder, because "too narrow" stays and free text is not parsed;
+  - a generic conflict or a Fact Store question goes on any filled answer, because the planner chose;
+  - every other rule, including the safety rules (asbestos, listed building), only follows the store.
+- **Why:** the E2E fast check found that after the planner answered the neighbour distance "Detached (> 50 m)" on c-001, the "about 3 m" flag and its question stayed. A band, a two-topic Freetext or an "other" option is not a single store value, so refine writes no correction. This is the "corrections ripple" trap. Verified through the API at $0: "> 50 m" removes the flag and its question, and "< 5 m" keeps it.
+- **Rejected:**
+  - settling every warning whose items were all answered (the first version of #95). The review showed that an N/A answer dropped the listed-building safety flag, and that a "<5" band or "60 cm wide" removed warnings the planner had just confirmed.
+  - recording a band as a number, which invents a value.
+- **Open (pre-existing, minor):** a store correction from an earlier edit stays active when a later edit on the same item writes none (Checkbox ticked one option, then two), so its rule can still follow the earlier value.
+- Owner: C5 flags / stage 10 Refine.
 ## 2026-12-12 — Board "New visit" uploads the original files to the API; the API's visit list is the board's source for them (D3)
 
 - **Decided:** with `/api/health` answering, "New visit" asks for the homeowner, address, systems, photos, a **transcript JSON file** (Reonic format, checked as JSON in the browser; the free-text box stays for the simulated flow only), an optional checklist JSON (else the API uses the example checklist and warns) and an optional voice note. It sends the **original** photo files (the 960 px copy is only the thumbnail) to `POST /api/visits` with `meta` {name, address, systems, installer, date, visitEnd} and the id `<slug of the name>-<base36 time>` (the API's slug rule, fresh per upload), starts the run and opens `/visits/<id>`, which waits for the result like a test-case run. A 422 lists every problem and the warnings under the form. The board adds a card for every `source: upload` visit `GET /api/visits` lists (with its answers once done), and a visit page whose id the tab does not know asks the API, so an uploaded visit survives a new tab and an API restart. Nothing of an API visit's photos is kept in sessionStorage (the cover is the API photo URL).

@@ -181,7 +181,7 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     """Stages 7-9 on what the earlier stages produced: Image answers (a required photo slot for a system someone said
     is not there becomes not_applicable, copilot.answering.slots_recheck), Radio/Checkbox/Freetext answers from the Fact
     Store (copilot.answering; `analysed` = sources whose facts were extracted), photo flags, flag rules, the planner's answers
-    (they replace computed ones; photo flags and follow-ups about an item the planner answered are dropped),
+    (they replace computed ones; flags and follow-ups about items the planner answered are dropped),
     grounding, assembly. Code only, no model calls: Refine (stage 10) reruns it after every edit."""
     user_answers = user_answers or {}
     # 7 slot re-check: a required photo slot for a system someone said the house does not have becomes
@@ -197,18 +197,20 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     followups += answered.followups
     flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
     flags += triage.photo_flags(analyses, flagged)
-    # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo and transcript facts)
-    rule_flags, rule_followups = timer.stage("flag_rules", lambda: flag_rules.run(store, item_map, slotmod.items_by_file(slot_results)))
+    # Image answers the planner filled are recomputed from the slots (per-slot flags stay right) and carry the
+    # planner's evidence and history; every other planner answer replaces the computed one
+    photo_set = {iid for iid, a in user_answers.items() if a.get("type") == "Image" and a.get("status") == "filled"}
+    replaced = set(user_answers) - photo_set
+    # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo and transcript facts); a
+    # warning the planner's answer contradicts is settled, also where the edit could not reach the store
+    rule_flags, rule_followups = timer.stage("flag_rules", lambda: flag_rules.run(
+        store, item_map, slotmod.items_by_file(slot_results), planner_answers={i: user_answers[i] for i in replaced}))
     timer.stages[-1].update({"flags": len(rule_flags), "followUps": len(rule_followups)})
     if user_answers:
-        # Image answers the planner filled are recomputed from the slots above (per-slot flags stay right) and carry
-        # the planner's evidence and history; every other planner answer replaces the computed one
-        photo_set = {iid for iid, a in user_answers.items() if a.get("type") == "Image" and a.get("status") == "filled"}
-        replaced = set(user_answers) - photo_set
         def settled(entry: dict) -> bool:
             ids = entry.get("itemIds") or []
             return bool(ids) and all(i in replaced for i in ids)
-        flags = [f for f in flags if not settled(f)]  # photo flags only: rule flags come from the (corrected) store
+        flags = [f for f in flags if not settled(f)]  # photo flags; rule flags are settled in flag_rules.run
         followups = [q for q in followups + rule_followups if not settled(q)]
         merged = []
         for a in answers:
