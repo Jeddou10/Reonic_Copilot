@@ -20,6 +20,7 @@ Start it from backend/ as ONE process (no `--workers`: each worker would have it
 | GET  /api/visits/{id}/checklist, /transcript | the checklist JSON the visit uses; its (normalised) transcript JSON | 404 |
 | PATCH /api/visits/{id}/items/{itemId} | JSON copilot.refine Edit `{author, value, status, note, maxUsd}` -> 200 `{visitId, status, filled, run, costSafety, item, refine}` | 404 visit or item, 409 no result or run in progress, 422 `{rejected: [{itemId, reason}]}`, 403/422 spend |
 | POST /api/visits/{id}/photos | multipart: `photos` (files), optional `itemId` + `partId` (append to that photo slot), `author` (default Installer), `maxUsd` -> 200 same as PATCH plus `files` (evidence names) | 404, 409 no result, run in progress or a byte-identical copy of a visit photo, 413, 422 not a photo or rejected, 403/422 spend |
+| POST /api/visits/{id}/text-notes | JSON `{channel: whatsapp|email, text, submissionId?, maxUsd?}` -> 202 NoteStatus (`channel` set): the message's text runs through the voice-note path without speech-to-text (extraction, grounding, Refine); evidence `voice_note` with file `<channel>-<id>.txt`; the same text twice is one note; no maxUsd = the server's voice-note allowance (0 when spending is off: kept, `not_analysed` unless cached). List and status with the /voice-notes routes | 404, 409 busy or not run yet, 422 |
 
 Errors are FastAPI's `{"detail": ...}`: a message, or `{"problems": [...], "warnings": [...]}` for a refused upload.
 
@@ -64,7 +65,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from copilot.api import notes, photo_check
 from copilot.api.email_intake import EmailIntake, model_matcher
 from copilot.api.input_routes import SubmissionProcessor, input_router
-from copilot.api.schemas import EditIn, NoteSpendIn, NoteStatus, RunIn
+from copilot.api.schemas import EditIn, NoteSpendIn, NoteStatus, RunIn, TextNoteIn
 from copilot.api.state import Busy, DuplicateNote, HasTranscript, NameTaken, NoResult, RefineFn, RunFn, Visits, stamp
 from copilot.api.submissions import Submissions
 from copilot.api.whatsapp import whatsapp_router
@@ -705,6 +706,16 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         except TranscriptionError as exc:
             raise HTTPException(422, str(exc)) from None
         return await run_in_threadpool(queue_voice_note, state, visits.add_note, suffix, data, duration, max_usd)
+
+    @app.post("/api/visits/{visit_id}/text-notes", status_code=202, response_model=NoteStatus)
+    def add_text_note(visit_id: str, body: TextNoteIn) -> dict:
+        max_usd = note_allowance() if body.maxUsd is None else body.maxUsd
+        if body.maxUsd is not None:
+            check_note_spend(max_usd)
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(422, "The message is empty.")
+        return queue_voice_note(with_result(visit_id), visits.add_text_note, body.channel, text, max_usd)
 
     @app.get("/api/visits/{visit_id}/voice-notes", response_model=list[NoteStatus])
     def list_voice_notes(visit_id: str) -> list[dict]:

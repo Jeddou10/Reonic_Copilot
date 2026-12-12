@@ -66,6 +66,19 @@ class NoteStatus(BaseModel):
     resultRevision: str | None = None
     newSpendUsd: float = 0.0
     hasTranscript: bool = False
+    channel: Literal["whatsapp", "email"] | None = None
+    """Set for a written note (a WhatsApp or email message); None for a recording."""
+
+
+class TextNoteIn(BaseModel):
+    """Body of `POST /api/visits/{id}/text-notes`: one WhatsApp or email message's text."""
+    model_config = ConfigDict(extra="forbid")
+    channel: Literal["whatsapp", "email"]
+    text: str = Field(min_length=1, max_length=8000)
+    submissionId: str | None = Field(default=None, max_length=200)
+    """The intake submission it came from (website, WhatsApp or email inbox); informational."""
+    maxUsd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    """Most this note may spend; omitted = the server's voice-note allowance (0 when API spending is off)."""
 
 
 def budget() -> dict[str, float]:

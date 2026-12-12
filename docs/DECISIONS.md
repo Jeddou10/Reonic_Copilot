@@ -2,6 +2,20 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — WhatsApp and email messages fill the checklist like a voice note (A5)
+
+- **Decided:** `POST /api/visits/{id}/text-notes` takes one WhatsApp or email message's text. It runs through the post-run voice-note path with the transcript already given: one segment per sentence, then the same extraction, grounding and Refine. No speech-to-text call is made.
+  - **Evidence:** typed `voice_note`, with file `<channel>-<id>.txt`. The contract and every quote check stay the same.
+  - **Duplicates:** the same text twice is one note.
+  - **Replay:** after a restart, the note is replayed from its saved evidence without a model call.
+- **Why:** before this, WhatsApp and email submissions only got a short side-panel summary (`/api/input`). They never reached the fact store or the checklist. The user asked for them to enter the system like the transcript (12 Dec, 22:30, after the feature freeze, by the user's decision).
+- **Spend:** a new message needs one text-model call. With no `maxUsd`, the server's voice-note allowance applies. That is 0 when API spending is off: the message is kept and marked `not_analysed`.
+- **Limits:**
+  - Like voice notes, a message's facts count as the consultant's. A customer's wish written in an email is therefore not recorded as the customer's wish.
+  - A dedicated `whatsapp`/`email` evidence type is left for later. It would touch the gate, verify and quote checks.
+- **Rejected:** a separate extraction for messages, which would bypass grounding.
+- Owner: A5 API (with the D3 frontend, which forwards each ready text message of the open visit).
+
 ## 2026-12-12 — Christmas theme: festive decoration, status colours keep their meaning (D1)
 
 - **Decided:** the Christmas theme decorates every part of the app (pine-green top bar and board sidebar, Santa hat on the logo, a string of glowing lights under the header, falling snow and flakes, holly after the page title, a red-and-green ribbon on top of every card, panel and dialog, snow on the main red buttons, snow on the board columns, a tree in the sidebar). The status colours keep their meaning: green = done, gold = open, red = conflict. The accent (busy, processing, info, focus, highlight) becomes winter blue in this theme, so red never means "in progress".
