@@ -32,13 +32,13 @@ class Settings(BaseSettings):
     copilot_machine_budget_usd: float = Field(default=15.0, ge=0, allow_inf_nan=False)
     copilot_temperature: float | None = None
     """Sent only when set: some models reject a temperature parameter."""
-    copilot_vision_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
+    copilot_vision_reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = None
     """Reasoning effort for the vision model, sent only when set (reasoning models only). Chosen by measurement."""
     # Strong vision model for critical decisions (inspector, missing-photo double-check, retake confirmation).
     copilot_vision_strong_model: str = ""
     copilot_vision_strong_price_in_per_m: float = 0.0
     copilot_vision_strong_price_out_per_m: float = 0.0
-    copilot_vision_strong_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
+    copilot_vision_strong_reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = None
     copilot_cache_dir: Path = REPO_ROOT / ".cache" / "llm"
 
     # Langfuse tracing of pipeline model calls (copilot.llm.tracing). Off unless both keys are set. Use the same

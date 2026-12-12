@@ -234,7 +234,7 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     flags, followups = slotmod.flags_and_followups(slot_results)
     flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
     flags += triage.photo_flags(analyses, flagged)
-    # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo facts today)
+    # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo and transcript facts)
     rule_flags, rule_followups = timer.stage("flag_rules", lambda: flag_rules.run(store, item_map, slotmod.items_by_file(slot_results)))
     timer.stages[-1].update({"flags": len(rule_flags), "followUps": len(rule_followups)})
     if user_answers:
