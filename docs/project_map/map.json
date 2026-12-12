@@ -2911,7 +2911,7 @@
                 "grep": "data/testcases|testcases",
                 "path": "eval/**/*.py"
               },
-              "detail": "Not started. The per-stage evals eval/triage_eval.py and eval/slots_eval.py exist (points under triage and slots); this point is the A6 runner over data/testcases/.",
+              "detail": "Not started. The per-stage evals eval/triage_eval.py, eval/slots_eval.py and eval/inspect_eval.py exist (points under triage, slots and photo facts); this point is the A6 runner over data/testcases/.",
               "updated": "2026-12-12"
             },
             {
