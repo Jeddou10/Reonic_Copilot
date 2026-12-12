@@ -47,7 +47,7 @@ Design and reasons: `docs/FACT_STORE.md`. Code: `backend/src/copilot/fusion/`. C
 | Photo Inspector, OCR (B4) | `record_fact` with photo/ocr evidence and `photoQuality`; then `open_questions("inspector")`, followed by `answer_question(qid, fact)` or `mark_unanswerable(qid, "cover closed")` |
 | Transcript Analyst (C1, C2) | `set_speaker`, `record_fact` with segments and verbatim quotes; `open_questions("transcript")` for targeted searches |
 | Cross-Check / resolver (C3) | `store.resolve()`, `store.claims()`, `store.ask(...)` for its own questions |
-| Item Answerer (C4) | `item_map.draft(store, item_id)` gives part ids, status and fact ids (a declined product gives a suggested `not_applicable`). Write the Freetext wording from the drafted claims and cite their facts' evidence |
+| Item Answerer (C4) | `item_map.draft(store, item_id)` gives part ids, status and fact ids (a declined product or a false `onlyIf` condition gives a suggested `not_applicable`). Write the Freetext wording from the drafted claims and cite their facts' evidence. `draft.unsure` lists parts that are not settled (a lone hedge): mention them only as unconfirmed ("160 L, not confirmed"), never as a fact |
 | Flags (C5) | `claims()` where `cross_source_disagreement`, `status in {conflict, needs_human}`, the topic's `flags`, and `open_questions("consultant")` as follow-ups |
 | Grounding (A4) | `fact(fid)`, `facts_for_segment(i)`, `facts_for_photo(file)`; `reject_fact(fid, reason)` when an answer's evidence fails |
 | Refine (D3) | `record_user_correction(topic, value, author=...)`, then `claims()` (only changed pairs recompute) |
@@ -82,6 +82,8 @@ draft = draft_for_item(store, item_map.get(item_id))                            
 | `customer.wants_pv` / `wants_heat_pump` resolved `false` | `not_applicable`, suggested | The customer declined or postponed the product. Every item of its sections is suggested not applicable with the customer's quote as evidence; the planner confirms |
 
 A resolved value that has no checklist option (for example `terraced`) becomes `needs_human` in `draft_for_item`. It is never forced into a wrong option.
+
+A catch-all Freetext item (hint `partialFill`: "More information about the hot water", building, other wishes, anything else noticeable) is `filled` from its resolved claims even when one is `needs_human`; that one goes to `draft.unsure` (not to `claims` or `fact_ids`): mention it only as unconfirmed, cite its `factIds` and add a follow-up to confirm it. Other items (the passage dimensions, "both meter numbers") stay `needs_human` when any part is unsure. Radio and Checkbox items stay `needs_human`; a conflict on any part keeps the item a `conflict`. An item with `onlyIf` (`{"topic": "meters.merge_needed", "equals": true}`, set in the hint) is suggested `not_applicable` when the condition resolves to another value and is never `filled` while the condition is not settled.
 
 ## Changing topics or shapes
 
