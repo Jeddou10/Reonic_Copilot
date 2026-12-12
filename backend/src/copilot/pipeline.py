@@ -301,6 +301,18 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         "ingest", ingest, photos=len(visit.photos), transcript=visit.transcript.name if visit.transcript else None,
     )
 
+    # 5 transcript facts: before photo slots, because the product scope (a declined heat pump or PV system) comes
+    # only from talk and decides which photo slots are not applicable in stage 3. Needs only the Fact Store.
+    talk = None
+    if mode == "offline" or not (store.context.segments or store.context.voice_notes):
+        timer.stages.append({"stage": "transcript_facts", "status": "skipped",
+                             "note": "offline mode" if mode == "offline" else "no transcript sources"})
+    else:
+        talk = timer.stage("transcript_facts", lambda: analyst.run(store, llm, cache_only=max_usd == 0))
+        timer.stages[-1].update(talk.summary())
+        if talk.errors:
+            timer.stages[-1]["status"] = "partial" if talk.completed_windows else "skipped"
+
     # 2 triage
     def classifier():
         if mode == "offline":
@@ -336,16 +348,6 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         report = None
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
                              "note": "offline mode" if mode == "offline" else "inspect=False"})
-
-    talk = None
-    if mode == "offline" or not (store.context.segments or store.context.voice_notes):
-        timer.stages.append({"stage": "transcript_facts", "status": "skipped",
-                             "note": "offline mode" if mode == "offline" else "no transcript sources"})
-    else:
-        talk = timer.stage("transcript_facts", lambda: analyst.run(store, llm, cache_only=max_usd == 0))
-        timer.stages[-1].update(talk.summary())
-        if talk.errors:
-            timer.stages[-1]["status"] = "partial" if talk.completed_windows else "skipped"
 
     for name, why in NOT_IMPLEMENTED:  # item answering
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})

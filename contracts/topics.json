@@ -459,6 +459,7 @@
         "talk"
       ],
       "compare": "presence",
+      "absenceIsLocal": true,
       "notes": "Includes balcony kits. A 2.8.0 reading above zero is photo evidence for yes.",
       "cardinality": "single",
       "eligibleKinds": [
@@ -501,6 +502,7 @@
         "talk"
       ],
       "compare": "presence",
+      "absenceIsLocal": true,
       "cardinality": "single",
       "eligibleKinds": [
         "observed",
@@ -544,6 +546,7 @@
         "talk"
       ],
       "compare": "presence",
+      "absenceIsLocal": true,
       "cardinality": "single",
       "eligibleKinds": [
         "observed",
