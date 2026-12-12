@@ -28,6 +28,9 @@ from copilot.photos.models import PhotoAnalysis
 SLOT_MAP_PATH = settings.data_catalog / "slot_category_map.json"
 SlotStatus = Literal["filled", "missing", "needs_human", "not_applicable"]
 CONFIDENCE_RANK = {"high": 2, "medium": 1, "low": 0}
+# slots for personal documents: with no photo they are `needs_human` (a person obtains the document), not "missing"
+PERSONAL_DOCUMENT_CATEGORIES = {"power_of_attorney"}
+_PERSONAL_NOTE = "Personal document not provided: a person must obtain it (never filled or guessed)."
 _STOP = {"the", "and", "with", "from", "that", "this", "where", "will", "photo", "photos", "take", "shown", "visible",
          "showing", "some", "their", "into", "there", "here", "have", "your", "please"}
 
@@ -176,6 +179,12 @@ def assign(analyses: list[PhotoAnalysis], slots: list[Slot]) -> list[SlotResult]
 def _set_status(res: SlotResult) -> None:
     slot = res.slot
     if not res.placements:
+        if set(slot.categories) & PERSONAL_DOCUMENT_CATEGORIES:
+            # AGENTS.md rule 5: personal data is never guessed; a document nobody provided is for a human to obtain
+            res.status = "needs_human"
+            if _PERSONAL_NOTE not in res.notes:
+                res.notes.append(_PERSONAL_NOTE)
+            return
         res.status = "missing"
         return
     confirmed = any(p.confirmed_by == "strong_check" for p in res.placements)
@@ -423,7 +432,7 @@ def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> lis
             if r.slot.note and r.placements:
                 notes.append(r.slot.note)
         placed = [p for r in rs for p in r.placements]
-        confidence = None if status in ("missing", "not_applicable") else round(
+        confidence = None if status in ("missing", "not_applicable") or not placed else round(
             0.85 if all(p.usable == "good" for p in placed) else 0.6, 2)
         out.append({"itemId": item["id"], "type": "Image", "status": status,
                     "value": {"slots": {r.slot.part_id: [p.file for p in r.placements] for r in rs}},
