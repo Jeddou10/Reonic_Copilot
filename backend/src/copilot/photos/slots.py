@@ -80,12 +80,24 @@ class SlotResult:
 # ------------------------------------------------------------------------------------------------ loading
 
 def load_slots(checklist_items: list[dict], slot_map_path: Path = SLOT_MAP_PATH) -> tuple[list[Slot], list[str]]:
-    """Image parts of this checklist joined with the category map. Parts without a map entry are reported."""
-    links = {link["partId"]: link for link in json.loads(Path(slot_map_path).read_text(encoding="utf-8"))["links"]}
+    """Image parts of this checklist joined with the category map. Parts without a map entry are reported.
+
+    The map is generated for the example checklist, so a part is found by its id first and, for any other checklist,
+    by its title: the same words (case, punctuation and plural -s ignored), or a map title of 25+ characters that the
+    part title starts with. Nothing looser: sibling parts differ by one word or digit ("indoor"/"outdoor", "1.8.0"/
+    "2.8.0", "inside"/"outside"), and a near match would give the wrong categories or `verify`."""
+    all_links = json.loads(Path(slot_map_path).read_text(encoding="utf-8"))["links"]
+    links = {link["partId"]: link for link in all_links}
+    by_key = _links_by_title_key(all_links)
     slots, warnings = [], []
     for item in (i for i in checklist_items if i["type"] == "Image"):
         for part in item["parts"]:
             link = links.get(part["id"])
+            if link is None:
+                link, how = _match_title(part["title"], by_key)
+                if link is not None and how != "exact":
+                    warnings.append(f"{item.get('path', '')} {item['title']!r} / {part['title']!r}: matched by title "
+                                    f"to {link['partTitle']!r} ({how})")
             if link is None:
                 warnings.append(f"{item.get('path', '')} {item['title']!r} / {part['title']!r}: no category map entry")
                 continue
@@ -97,6 +109,37 @@ def load_slots(checklist_items: list[dict], slot_map_path: Path = SLOT_MAP_PATH)
                 verify=link.get("verify"), note=link.get("note"),
             ))
     return slots, warnings
+
+
+def _title_key(title: str) -> str:
+    """Words of a title, lower case, punctuation and a plural -s dropped: "Roof tiles" == "Roof tile". Digits stay
+    whole ("1.8.0" != "2.8.0")."""
+    words = re.findall(r"\d+(?:[.,]\d+)*|[^\W\d_]+", re.sub(r"<[^>]+>", " ", title or "").lower())  # "Roof<br>tile"
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in words)
+
+
+def _links_by_title_key(links: list[dict]) -> dict[str, dict | None]:
+    """Map entries by title key. A title used by several parts (e.g. "Meter 1.8.0" in the PV and the heat pump block)
+    keeps its entry only when all of them agree on categories, verify and note; otherwise it maps to None, so a part
+    with that title is reported, never matched to a neighbour."""
+    groups: dict[str, list[dict]] = {}
+    for link in links:
+        groups.setdefault(_title_key(link["partTitle"]), []).append(link)
+    return {k: g[0] if len({(tuple(x["categories"]), x.get("verify"), x.get("note")) for x in g}) == 1 else None
+            for k, g in groups.items()}
+
+
+def _match_title(title: str, by_key: dict[str, dict | None]) -> tuple[dict | None, str]:
+    """(map entry, 'exact' | 'same words' | 'prefix') or (None, 'none')."""
+    key = _title_key(title)
+    if key in by_key:  # a known title the map cannot settle (conflicting duplicates) stays None
+        exact = by_key[key]
+        return (exact, "exact" if exact and _plain(exact["partTitle"]).lower() == _plain(title).lower()
+                else "same words") if exact else (None, "none")
+    prefixes = [(k, v) for k, v in by_key.items() if len(k) >= 25 and key.startswith(k + " ")]
+    if len(prefixes) == 1 and prefixes[0][1] is not None:
+        return prefixes[0][1], "prefix"
+    return None, "none"
 
 
 def _plain(text: str) -> str:

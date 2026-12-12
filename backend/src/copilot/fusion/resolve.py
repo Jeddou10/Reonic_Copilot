@@ -195,6 +195,14 @@ def resolve_topic(
         claim.explanation = f"Equally strong sources disagree: {' vs '.join(values)}."
         sources_involved = {m.fact.source for c in clusters for m in c.members}
         target: QuestionTarget = "inspector" if "photo" in topic.sources and "photo" not in sources_involved else "consultant"
+        # only the members at the tied rank: a weaker agreeing statement does not change who read the two ids
+        tied = [m.fact for c in clusters if c.head.rank == win.head.rank for m in c.members if m.rank == win.head.rank]
+        if topic.object_id and not _one_photo(tied):
+            claim.explanation += " " + _second_object_hint(entity)
+            if len({_observer(f, ctx) for f in tied}) == 1:
+                # one speaker read two ids on purpose: only someone on site knows whether there are two objects, and
+                # a photo of both would tie again
+                target = "consultant"
         questions.append(_question(entity, topic, "conflict", target, claim.explanation, ctx, clusters))
         return claim, questions
 
@@ -380,6 +388,20 @@ def _resolve_multi(
     return claim, questions
 
 
+def _second_object_hint(entity: Entity) -> str:
+    """What to do about two different ids on one entity: usually a second object of the same kind (two meters)."""
+    kind = entity.type.replace("_", " ")
+    return (f"Two different {kind} numbers: is there a second {kind}? If so, record it as its own entity "
+            f"(e.g. {entity.type}:attic) and keep {entity.id} for the main one. If one was misread, say which number "
+            f"is right.")
+
+
+def _one_photo(facts: list[Fact]) -> bool:
+    """Two readings of the same photo file (vision vs OCR) disagree by a misread, never by a second object."""
+    files = {e.file for f in facts for e in f.evidence if e.file}
+    return all(f.source in ("photo", "ocr") for f in facts) and len(files) == 1
+
+
 def _observer(f: Fact, ctx: VisitContext) -> str:
     """Who produced a reading: the speaker for talk, else the source (photo, ocr, document)."""
     return f"talk:{'|'.join(sorted(speaker_labels(f, ctx)))}" if f.source == "talk" else f.source
@@ -410,8 +432,10 @@ def _correction_chains(
     """Within one speaker, a later statement replaces an earlier one it disagrees with, but only if it is at least
     as strong: "seven forty" measured, then "roughly ten, I guess", keeps the measurement (precedence decides).
     Not on `aggregate: min` topics: there a different value is another measurement point, and only an explicit
-    `supersedes` replaces a value."""
-    if topic.aggregate == "min":
+    `supersedes` replaces a value. Not on `objectId` topics either (meter numbers): a different number read later is usually a
+    second meter (the attic's), not a correction; a misread id is corrected with an explicit `supersedes`, and two ids
+    left on one entity become a conflict that asks about a second object."""
+    if topic.aggregate == "min" or topic.object_id:
         return facts, []
     talk = [f for f in facts if f.source == "talk" and speaker_labels(f, ctx)]
     by_speaker: dict[str, list[Fact]] = {}

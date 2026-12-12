@@ -1,6 +1,6 @@
 {
   "visitId": "p-003-fischer-no-meter-walkthrough",
-  "description": "Copy of c-003-fischer-pv-battery-hp's answer key with the perturbation applied. Only items we are certain about; unlisted items are not scored. Flags list what a planner must see; flag rules (C5) are not built yet.",
+  "description": "Copy of c-003-fischer-pv-battery-hp's answer key with the perturbation applied. Only items we are certain about; unlisted items are not scored. Flags list what a planner must see; flag rules (C5) are not built yet. Segment numbers (#N) refer to this visit's own transcript.json.",
   "items": {
     "8386b490-4831-4fd2-b8b1-2b2029872d15": {
       "status": "filled",
@@ -55,14 +55,14 @@
       "partIds": [
         "5658cef7-0066-4811-9465-6be36adc046a"
       ],
-      "why": "Energy management: 'One system, one app.' (#276)"
+      "why": "Energy management: 'One system, one app.' (#241)"
     },
     "9e6950c6-70b7-4121-acb7-f4a348826585": {
       "status": "filled",
       "partIds": [
         "eae19f44-81c0-46d8-8bcd-831f99cff499"
       ],
-      "why": "Timeline: 'Two, three months from now.' (#315)"
+      "why": "Timeline: 'Two, three months from now.' (#280)"
     },
     "e38f2040-5ad2-462f-8bc6-6a44b1dc9762": {
       "status": "filled",
@@ -80,14 +80,14 @@
     },
     "9e18fc3f-02f8-4064-bc94-9179ee9393de": {
       "status": "missing",
-      "why": "Cabinet replacement (required): its discussion (#109-111) was removed and no cabinet photo is left"
+      "why": "Cabinet replacement (required): its discussion (original transcript #109-111) was removed and no cabinet photo is left"
     },
     "b4da743f-5a00-4b3f-b8d5-2a2760ad8a3a": {
       "status": "filled",
       "partIds": [
         "9bf40ee2-5231-49c2-af35-8b44eccbd5eb"
       ],
-      "why": "Hot water: 300 L solar tank under the stairs plus the boiler's tank (#154); no instantaneous heater"
+      "why": "Hot water: 300 L solar tank under the stairs plus the boiler's tank (#119); no instantaneous heater"
     },
     "1de0a7b5-efbc-484b-8b99-b7894753754a": {
       "status": "filled",
@@ -101,21 +101,21 @@
       "textContains": [
         "300"
       ],
-      "why": "More hot water info: three hundred litres (#154)"
+      "why": "More hot water info: three hundred litres (#119)"
     },
     "4de79312-09c1-4786-af04-56ff91d32a12": {
       "status": "filled",
       "textContains": [
         "76"
       ],
-      "why": "Narrowest passage: 'Seventy-six by one eighty-five.' (#169-171)"
+      "why": "Narrowest passage: 'Seventy-six by one eighty-five.' (#134-136)"
     },
     "a2aa5384-bca5-49f5-8528-3055955fa440": {
       "status": "filled",
       "partIds": [
         "47566c1b-17c6-4817-9bdc-70113588cc01"
       ],
-      "why": "Distance: measured 'Seven forty. To their back wall.' (#202) beats the guess 'Ten, twelve metres?' (#200) and the photo impression"
+      "why": "Distance: measured 'Seven forty. To their back wall.' (#167) beats the guess 'Ten, twelve metres?' (#165) and the photo impression"
     },
     "0c08e347-ba0f-481b-875a-622e45450818": {
       "status": "filled",

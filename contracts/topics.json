@@ -626,6 +626,7 @@
         "talk"
       ],
       "compare": "exact_id",
+      "objectId": true,
       "cardinality": "single",
       "eligibleKinds": [
         "observed",
@@ -647,6 +648,7 @@
         "talk"
       ],
       "compare": "exact_id",
+      "objectId": true,
       "notes": "Spoken IDs are spelled; 'one' may be the digit 1 or the letter I. Keep both candidates until a photo or OCR decides.",
       "cardinality": "single",
       "eligibleKinds": [

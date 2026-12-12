@@ -13,6 +13,7 @@ Nothing here knows item ids. For every fillable item of a checklist:
 
 Product scope: every item of a block or segment about PV or a heat pump gets a scope topic (`customer.wants_pv`,
 `customer.wants_heat_pump`) from the block and segment names, so a declined product suggests `not_applicable`.
+Conditional items ("If meters are merged: ...") get their condition from the hint (`onlyIf`), validated like topics.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from copilot.config import settings
-from copilot.fusion.items import NOT_FROM_FACTS, ItemTopicMap
+from copilot.fusion.items import NOT_FROM_FACTS, ItemTopicMap, value_fits
 from copilot.fusion.models import ItemTopicLink
 from copilot.fusion.normalize import band_key, norm_enum, norm_text, parse_band
 from copilot.fusion.topics import Topic, TopicCatalog, default_catalog
@@ -54,6 +55,10 @@ class Hint:
     entity_selector: str | None = None
     value_map: dict[str, str] = field(default_factory=dict)
     note: str | None = None
+    only_if: dict[str, Any] | None = None
+    partial_fill: bool = False
+    """Catch-all Freetext item: fill from its settled parts (see ItemTopicLink.partialFill)."""
+    """Conditional item: {"topic": ..., "equals": ...}; see ItemTopicLink.onlyIf."""
 
 
 @dataclass
@@ -109,7 +114,8 @@ def scope_topic(block: str, segment: str) -> str | None:
 def load_hints(path: Path = HINTS_PATH) -> list[Hint]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     return [Hint(title=h["title"], topics=h["topics"], entity_selector=h.get("entitySelector"),
-                 value_map=h.get("valueMap", {}), note=h.get("note")) for h in data["hints"]]
+                 value_map=h.get("valueMap", {}), note=h.get("note"), only_if=h.get("onlyIf"),
+                 partial_fill=bool(h.get("partialFill", False))) for h in data["hints"]]
 
 
 def _norm_title(s: str) -> str:
@@ -228,7 +234,8 @@ def build_item_topic_map(
         if hint is not None:
             used.add(hint.title)
             spec = {"topics": hint.topics, "valueMap": hint.value_map, "entitySelector": hint.entity_selector,
-                    "note": hint.note}
+                    "note": hint.note, "onlyIf": hint.only_if,
+                    "partialFill": hint.partial_fill}
             (report.exact if how == "exact" else report.close).append(label + (f" <- {hint.title!r}" if how == "close" else ""))
         elif proposer is not None and (spec := proposer(item, catalog)) and spec.get("topics"):
             report.proposed.append(label)
@@ -257,8 +264,17 @@ def _link(item: dict, spec: dict[str, Any], catalog: TopicCatalog) -> tuple[Item
     value_map, problems = option_value_map(item, topics, spec.get("valueMap") or {})
     if item["type"] in {"Radio", "Checkbox"} and not value_map:
         return None, problems + [f"{item['title']!r}: no option could be mapped to {spec['topics']}"]
+    only_if = spec.get("onlyIf")
+    if only_if is not None and not (isinstance(only_if, dict) and set(only_if) == {"topic", "equals"}):
+        return None, problems + [f"{item['title']!r}: onlyIf must be {{'topic': ..., 'equals': ...}}, got {only_if!r}"]
+    if only_if is not None:
+        # a wrong condition would make the item not_applicable or needs_human forever: drop the link, loudly
+        cond = catalog.get(only_if["topic"])
+        if cond is None or not value_fits(cond, only_if["equals"]):
+            return None, problems + [f"{item['title']!r}: onlyIf {only_if!r} does not fit the topic catalog"]
     return ItemTopicLink(
         item_id=item["id"], topics=spec["topics"], entity_selector=spec.get("entitySelector"),
         value_map=value_map or None, note=spec.get("note"), path=item.get("path"), item_type=item["type"],
-        title=item["title"],
+        title=item["title"], only_if=only_if,
+        partial_fill=True if spec.get("partialFill") else None,
     ), problems
