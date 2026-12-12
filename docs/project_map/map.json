@@ -1520,33 +1520,75 @@
             {
               "id": "tr.kinds",
               "title": "Hedges, estimates and measurements kept apart",
-              "status": "todo",
-              "task": "C2"
+              "status": "partial",
+              "task": "C2",
+              "detail": "A hedge word before the quote turns stated/measured into hedged (capped, needs a human); a homeowner's measured needs a measuring word, else stated; the kind must be eligible for the topic. Estimated vs hedged still follows the model's label; live accuracy not measured.",
+              "files": [
+                "backend/src/copilot/transcript/analyst.py"
+              ],
+              "tests": [
+                "backend/tests/test_transcript_review_fixes.py",
+                "backend/tests/test_transcript_grounding_followups.py"
+              ],
+              "detect": {
+                "grep": "HEDGE = re.compile",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/65",
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.corrections",
               "title": "Corrections linked with supersedes (same speaker)",
               "status": "partial",
               "task": "C2",
-              "detail": "Links anchored corrections within a recording and recognizes selected localized cues; unresolved links and distinct passage points are held. No separate long-range search.",
-              "detect": {"grep": "def _correction_targets", "path": "backend/src/copilot/transcript/analyst.py"},
-              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
+              "detect": {
+                "grep": "def _correction_targets",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "tests": [
+                "backend/tests/test_transcript_analyst.py",
+                "backend/tests/test_transcript_review_fixes.py",
+                "backend/tests/test_transcript_grounding_followups.py"
+              ],
               "updated": "2026-12-12"
             },
             {
               "id": "tr.wishes",
               "title": "Customer wishes kept apart from consultant proposals",
-              "status": "todo",
-              "task": "C2"
+              "status": "done",
+              "task": "C2",
+              "detail": "Wishes and customer topics only from the homeowner; proposals refused; a consultant's suggestion labelled stated/announced is refused.",
+              "files": [
+                "backend/src/copilot/transcript/analyst.py"
+              ],
+              "tests": [
+                "backend/tests/test_transcript_analyst.py",
+                "backend/tests/test_transcript_review_fixes.py"
+              ],
+              "detect": {
+                "grep": "consultant_suggestion",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/61",
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.otherprop",
               "title": "Facts about other houses do not answer the visit",
               "status": "partial",
               "task": "C2",
-              "detail": "Non-visit scopes are withheld in V1. Full semantic scope accuracy has not been measured.",
-              "detect": {"grep": "unverified_scope_or_object", "path": "backend/src/copilot/transcript/analyst.py"},
-              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "detail": "Non-visit scopes are withheld; other-property cues in English, German, French and Arabic, checked in the evidence and the context turn (neighbour-distance topics exempt, from the catalog). Full semantic scope accuracy not measured.",
+              "detect": {
+                "grep": "unverified_scope_or_object",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "tests": [
+                "backend/tests/test_transcript_analyst.py",
+                "backend/tests/test_transcript_review_fixes.py",
+                "backend/tests/test_transcript_grounding_followups.py"
+              ],
               "updated": "2026-12-12"
             },
             {
@@ -1769,6 +1811,9 @@
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
               "updated": "2026-12-11"
             },
+            {"id": "fs.crosssource", "title": "An observer (speaker, photo file, voice note) disputes a claim only when its own strongest fact lost; a measurement over guesses is no dispute", "status": "done", "task": "C3", "detail": "Cross-Check rule A + D2: agreeing evidence never creates crossSourceDisagreement (c-001: the photo estimate agrees with the measured 3.60 m); a winning measured fact over losers that are only estimated or hedged stays undisputed with the losers in opposing (p-002: 6.20 m vs a photo estimate of 3 m).", "files": ["backend/src/copilot/fusion/resolve.py"], "tests": ["backend/tests/test_cross_check_rules.py"], "detect": {"grep": "def _disputing", "path": "backend/src/copilot/fusion/resolve.py"}, "updated": "2026-12-12"},
+            {"id": "fs.hedgeretract", "title": "A speaker hedging the opposite of their own statement leaves the claim to a human", "status": "done", "task": "C3", "detail": "Cross-Check D3 (a-001 #59/#60): 'No, we don't have panels.' then 'I think it's still up there.' -> needs_human with a consultant question. The same value hedged again changes nothing; a stated self-correction supersedes as before. A photo or a measurement behind the winner keeps it resolved, but disputed; a planner edit settles it.", "files": ["backend/src/copilot/fusion/resolve.py"], "tests": ["backend/tests/test_cross_check_rules.py"], "detect": {"grep": "def _retraction", "path": "backend/src/copilot/fusion/resolve.py"}, "updated": "2026-12-12"},
+            {"id": "fs.absencelocal", "title": "absenceIsLocal: photos that did not see a system do not dispute a stated one", "status": "done", "task": "C3", "detail": "Cross-Check rule B + D4 on pv_existing, solar_thermal and wallbox_existing presence (contracts/topics.json): a stated or measured 'it exists' (c-003: the balcony kit) outranks roof photos that saw nothing; hedges and guesses do not; the photos stay in opposing.", "files": ["backend/src/copilot/fusion/topics.py", "backend/src/copilot/fusion/resolve.py", "contracts/topics.json"], "tests": ["backend/tests/test_cross_check_rules.py"], "detect": {"grep": "absence_is_local", "path": "backend/src/copilot/fusion/topics.py"}, "updated": "2026-12-12"},
             {
               "id": "fs.voice",
               "title": "Voice-note quotes verified against their speech-to-text",
@@ -2757,7 +2802,8 @@
                 "backend/tests/test_flag_rules.py"
               ],
               "updated": "2026-12-12"
-            }
+            },
+            {"id": "fl.unlinked", "title": "Photo-vs-talk disputes on topics no item asks are flagged on the same kind of item", "status": "done", "task": "C5", "detail": "Generic conflict flag: a crossSourceDisagreement on an unlinked topic (c-001: 2 collectors on the photos, 'Three.' said) goes on the in-scope items of the same entity type (the Solar thermal item), with evidence from both sides. Photo-vs-photo ties and kinds no item asks about stay quiet.", "files": ["backend/src/copilot/flags/rules.py"], "tests": ["backend/tests/test_flag_rules.py"], "detect": {"grep": "def _items_by_entity_type", "path": "backend/src/copilot/flags/rules.py"}, "updated": "2026-12-12"}
           ]
         },
         {
