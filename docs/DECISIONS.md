@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Transcript cache refilled after extract prompt v3; this laptop's budget guard raised to $22
+
+- **Decided (user-approved):** after #90 changed the extract prompt, every transcript cache key changed, so all 10 test visits were refilled on sol, with a total cap of $8 and a per-visit cap of $2. **Cost: $6.69.** Every window was read, with 0 errors and 0 contract errors. To fit it, `COPILOT_MACHINE_BUDGET_USD` on this laptop went from 15 to 22. This laptop's cost log is now at $16.70; the team total stays under the $60 guard, which is checked by hand in STATUS.
+- **Result (cache only, $0, main b9d0cf1):** the c-002 and p-001 timelines are now 4_6_months; c-003, p-003 and s-002 stay right; 0 inventions; status right 234/287 (230 before the prompt change). One regression, c-003's narrow-passage flag: the width "Seventy-six" was not extracted, only the height of 185 cm. This was sent to the C2 owner.
+- **Rejected:** refilling only the three timeline visits (the other seven would have had no transcript facts in the eval); skipping the refill (main's eval had no transcript facts after the prompt change).
+- Owner: C4 (Cross-Check and Item Answerer), running the eval for C2.
+
 ## 2026-12-12 — Online evaluation: code-only scores on every visit trace and planner corrections from Refine (A1)
 
 - **Decided (user chose P0 + P1):** `copilot.scores` sends Langfuse scores, named after what they measure, to each `site-visit` trace. P0, from run.json and the checklist: `evidence_dropped` and `answers_removed` (grounding verifier), `contract_errors`, `items_open_share` (missing/needs_human/conflict among the items that apply; signatures and `not_applicable` left out) and `sources_incomplete` (a transcript window, photo or voice note not analysed; the comment says which). P1: Refine adds `answer_corrected` (BOOLEAN) for every item the planner edits for the first time: 1 if the edit changed our answer, 0 if it kept it; metadata holds the status before, so "we left it open" and "we were wrong" can be told apart. Re-edits are the planner changing their own answer and are not scored. `run_visit` stores the trace id and URL in run.json (`trace`), so Refine can score the right trace later.
