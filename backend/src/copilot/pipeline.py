@@ -3,13 +3,13 @@ output under out/runs/<visit>/<timestamp>/.
 
 Implemented today: 1 ingest (checklist, transcript, photos, Fact Store with the item-topic map built for THIS
 checklist at runtime), 2 photo triage, 3 slot assignment, 4 photo facts (the inspector writes facts into the Fact
-Store; they reach fact_store.json and inspect.json, not yet the checklist items), 5 transcript facts, 8 grounding
+Store), 5 transcript facts, 7 item answering (Radio, Checkbox and Freetext answers from the Fact Store's claims,
+copilot.answering), 8 grounding
 (every answer and flag checked against this visit's sources, copilot.grounding) and 9 flag rules plus assembly (Image
 items, photos, photo flags, flag rules from the Fact Store and follow-ups, copilot.flags.rules; then
 copilot.checklist.engine applies the checklist's conditions, sets Signature items to needs_human, asks for required
-items still missing and counts the required tasks per segment). Stages 6-7 are not built yet; the run says so in
-`run.json` instead of inventing answers, and the FilledChecklist only holds the items this run really answered (plus
-the Signature items, always needs_human).
+items still missing and counts the required tasks per segment). An item whose sources this run did not analyse (no
+transcript facts in a cache-only run) is left out of the FilledChecklist instead of being reported missing.
 Stage 10 (planner edits, added photos) is copilot.refine: it reruns `answer_and_check` and only the stages that changed.
 
 Use:
@@ -34,6 +34,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from copilot.answering import answer_items
 from copilot.checklist import engine as checklist_engine
 from copilot.config import REPO_ROOT, settings
 from copilot.flags import rules as flag_rules
@@ -54,11 +55,6 @@ OUT_RUNS = REPO_ROOT / "out" / "runs"
 SCHEMA_PATH = REPO_ROOT / "contracts" / "filled_checklist.schema.json"
 PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 Mode = Literal["offline", "model", "cascade"]
-
-NOT_IMPLEMENTED = [
-    ("item_answering", "C4: Radio, Checkbox and Freetext items from the Fact Store"),
-]
-
 
 # ------------------------------------------------------------------------------------------------ input
 
@@ -130,6 +126,8 @@ class PipelineResult:
     """The flattened checklist items (copilot.fusion.mapping.flatten_checklist)."""
     item_map: Any = None
     user_answers: dict[str, dict] = field(default_factory=dict)
+    analysed: set[str] = field(default_factory=set)
+    """Sources whose facts this run extracted ('photo', 'talk'): item answering leaves out items only they could answer."""
     """Item id -> the planner's answer (stage 10, copilot.refine); it replaces the computed one on every rerun."""
 
 
@@ -224,14 +222,20 @@ def apply_planner_photos(slot_results: list[slotmod.SlotResult],
 
 def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store: FactStore,
                      analyses: list[PhotoAnalysis], slot_results: list[slotmod.SlotResult], timer: _Timer,
-                     user_answers: dict[str, dict] | None = None) -> Checked:
-    """Stages 8-9 on what the earlier stages produced: Image answers, photo flags, flag rules, the planner's answers
+                     user_answers: dict[str, dict] | None = None, analysed: set[str] | None = None) -> Checked:
+    """Stages 7-9 on what the earlier stages produced: Image answers, Radio/Checkbox/Freetext answers from the Fact
+    Store (copilot.answering; `analysed` = sources whose facts were extracted), photo flags, flag rules, the planner's answers
     (they replace computed ones; photo flags and follow-ups about an item the planner answered are dropped),
     grounding, assembly. Code only, no model calls: Refine (stage 10) reruns it after every edit."""
     user_answers = user_answers or {}
     slot_results = apply_planner_photos(slot_results, user_answers)
     answers = slotmod.image_answers(slot_results, items)
     flags, followups = slotmod.flags_and_followups(slot_results)
+    # 7 item answering: Radio, Checkbox and Freetext items from the Fact Store's claims, with evidence
+    answered = timer.stage("item_answering", lambda: answer_items(items, item_map, store, analysed))
+    timer.stages[-1].update(answered.report.summary())
+    answers += answered.answers
+    followups += answered.followups
     flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
     flags += triage.photo_flags(analyses, flagged)
     # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo and transcript facts)
@@ -349,10 +353,8 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
                              "note": "offline mode" if mode == "offline" else "inspect=False"})
 
-    for name, why in NOT_IMPLEMENTED:  # item answering
-        timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
-
-    checked = answer_and_check(visit, items, item_map, store, analyses, slot_results, timer)
+    analysed = sources_analysed(timer.stages)
+    checked = answer_and_check(visit, items, item_map, store, analyses, slot_results, timer, analysed=analysed)
     assembly, grounding, flags, followups = checked.assembly, checked.grounding, checked.flags, checked.followups
     by_file = slotmod.slots_by_file(slot_results)
     calls = llm.costs.records()[log_before:] if llm is not None and hasattr(llm, "costs") else []
@@ -385,7 +387,14 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     if run_dir is not None:
         _save(run_dir, filled, run, slot_results, store, report, talk, grounding)
     return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report, visit=visit, items=items,
-                          item_map=item_map)
+                          item_map=item_map, analysed=analysed)
+
+
+def sources_analysed(stages: list[dict]) -> set[str]:
+    """'photo' when stage 4 extracted photo facts, 'talk' when stage 5 completed at least one window."""
+    status = {s["stage"]: s["status"] for s in stages}
+    out = {"photo"} if status.get("photo_facts") == "done" else set()
+    return out | ({"talk"} if status.get("transcript_facts") in ("done", "partial") else set())
 
 
 def _count(analyses: list[PhotoAnalysis], usable: str) -> int:

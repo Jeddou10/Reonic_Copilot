@@ -2354,45 +2354,89 @@
           "tasks": [
             "C4"
           ],
-          "description": "Checklist items answered from claims, never from raw model output.",
-          "paths": [],
+          "description": "Checklist items answered from claims, never from raw model output (copilot.answering).",
+          "paths": [
+            "backend/src/copilot/answering/"
+          ],
           "points": [
             {
               "id": "ans.choice",
               "title": "Radio and Checkbox from draft_for_item option ids",
-              "status": "todo",
-              "task": "C4"
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/answering/answer.py"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer.py"
+              ],
+              "detect": {
+                "grep": "def answer_items",
+                "path": "backend/src/copilot/answering/*.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "copilot.answering.answer_items inside pipeline.answer_and_check (rerun by refine). Several values for a Radio, or a value with no option -> needs_human. An answer resting only on photos that did not see something (absent_observed) -> needs_human."
             },
             {
               "id": "ans.freetext",
-              "title": "Freetext wording from claims, citing their evidence",
-              "status": "todo",
-              "task": "C4"
+              "title": "Freetext written by code from the claim values, citing their evidence",
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/answering/render.py"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer.py"
+              ],
+              "detect": {
+                "file": "backend/src/copilot/answering/render.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "No model wording (DECISIONS 2026-12-12): digits and ids exact, enum keys as words, units; unsure parts 'not confirmed', cited, asked as a follow-up."
             },
             {
               "id": "ans.alternatives",
-              "title": "Conflict alternatives: draft factIds turned into contract evidence and partIds",
-              "status": "todo",
+              "title": "Conflict alternatives with both sides' evidence (sides_for)",
+              "status": "done",
               "task": "C4",
-              "detail": "draft_for_item gives {topic, entity, source, factIds, value}; the FilledChecklist needs {source, value, partIds, evidence} (docs/OUTPUT_CONTRACT.md, Alternatives). Found by /fast_check on PR #8."
-            },
-            {
-              "id": "ans.schema",
-              "title": "Structured outputs generated from item types",
-              "status": "todo",
-              "task": "C4"
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "backend/src/copilot/answering/answer.py"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer.py"
+              ],
+              "detect": {
+                "grep": "def sides_for",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "fusion.items.sides_for groups a claim's facts by agreement and source (roles suggested / alternative / tied); ties get value null and every side as an alternative; top-level evidence holds both sides; note = claim.explanation."
             },
             {
               "id": "ans.unknown",
               "title": "Explicit unknown when sources are silent",
-              "status": "todo",
-              "task": "C4"
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/answering/answer.py"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer.py"
+              ],
+              "detect": {
+                "tests": "backend/tests/test_item_answerer.py",
+                "min": 10
+              },
+              "updated": "2026-12-12",
+              "detail": "missing with a note on who could answer, only when every source of the item's topics was analysed; otherwise the item is left out (cache-only runs without transcript facts)."
             },
             {
               "id": "ans.segment",
-              "title": "One LLM call per segment, only for Freetext and items without topics",
+              "title": "Model call only to map reworded items to a title hint (cut for now)",
               "status": "todo",
-              "task": "C4"
+              "task": "C4",
+              "detail": "Freetext wording by a model was rejected; the closed-set hint proposer (docs/research/item-answerer.md step 3) is cut until after the freeze (supervisor D5)."
             }
           ]
         },

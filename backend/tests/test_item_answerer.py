@@ -1,0 +1,287 @@
+"""Stage 7, Item Answerer (C4): ItemAnswers from the Fact Store's claims on the example checklist's map.
+
+Facts are written as the photo inspector and the transcript analyst write them. Items are looked up by their title
+here (tests only); the answerer itself never knows an id. The tests hold whether or not a cross-source dispute is
+decided by the newer Cross-Check rules: they build cases that stay disputed, tied or settled under both."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+from copilot.answering import answer_items, freetext
+from copilot.answering.render import label, value_text
+from copilot.config import REPO_ROOT, settings
+from copilot.fusion import FactStore, Segment, VisitContext
+from copilot.fusion.items import sides_for
+from copilot.fusion.mapping import Hint, build_item_topic_map
+from copilot.grounding import verify as ground
+
+ITEMS = json.loads((settings.data_catalog / "checklist_items.json").read_text(encoding="utf-8"))
+ITEM_MAP, _ = build_item_topic_map(ITEMS)
+SCHEMA = json.loads((REPO_ROOT / "contracts" / "filled_checklist.schema.json").read_text(encoding="utf-8"))
+ANSWER_SCHEMA = {"$defs": SCHEMA["$defs"], "$ref": "#/$defs/ItemAnswer"}
+PHOTOS = ("roof1.jpg", "roof2.jpg", "tile.jpg", "boiler.jpg", "house.jpg")
+LINES = [(0.0, "Speaker 2", "They're beaver tails, I think."),
+         (4.0, "Speaker 2", "The tank holds a hundred and sixty litres, I think."),
+         (8.0, "Speaker 2", "We have a hot water storage tank in the basement."),
+         (12.0, "Speaker 1", "The meters do not need to be merged."),
+         (16.0, "Speaker 2", "Solar panels, no, not for us."),
+         (20.0, "Speaker 1", "The meter number is 1ESY1161204937."),
+         (24.0, "Speaker 1", "The attic meter is 1EMH0015882306."),
+         (28.0, "Speaker 1", "So both meters need to be merged into one."),
+         (32.0, "Speaker 2", "The house is a listed building.")]
+ALL = {"photo", "talk"}
+
+
+def store() -> FactStore:
+    s = FactStore(VisitContext(visit_id="c4", segments=[Segment(i, t, spk, x) for i, (t, spk, x) in enumerate(LINES)],
+                               photos=set(PHOTOS)))
+    s.set_speaker("Speaker 1", "consultant")
+    s.set_speaker("Speaker 2", "homeowner")
+    return s
+
+
+def photo(s: FactStore, topic, value, file, kind="observed", entity=None):
+    fact = {"topic": topic, "value": value, "kind": kind, "extractedBy": {"stage": "photo_inspector"},
+            "evidence": [{"type": "photo", "file": file}]}
+    if entity:
+        fact["entity"] = entity
+    res = s.record_fact(fact)
+    assert res.ok, res.reasons
+
+
+def talk(s: FactStore, topic, value, seg, quote, kind="stated", entity=None):
+    fact = {"topic": topic, "value": value, "kind": kind, "extractedBy": {"stage": "transcript_analyst"},
+            "evidence": [{"type": "transcript", "segments": [seg], "quote": quote}]}
+    if entity:
+        fact["entity"] = entity
+    res = s.record_fact(fact)
+    assert res.ok, res.reasons
+
+
+def item(title: str) -> dict:
+    return next(i for i in ITEMS if i["title"].startswith(title))
+
+
+def answers(s: FactStore, analysed=ALL) -> dict[str, dict]:
+    return {a["itemId"]: a for a in answer_items(ITEMS, ITEM_MAP, s, analysed).answers}
+
+
+def option(it: dict, text: str) -> str:
+    return next(p["id"] for p in it["parts"] if p["text"].startswith(text))
+
+
+# ------------------------------------------------------------------------------------------------ choice items
+
+def test_radio_filled_from_photo_facts_with_photo_evidence():
+    s = store()
+    photo(s, "roof.tile_type", "frankfurt_pan", "roof1.jpg")
+    photo(s, "roof.tile_type", "frankfurt_pan", "tile.jpg")
+    tile = item("Tile type")
+    a = answers(s)[tile["id"]]
+    assert a["status"] == "filled" and a["type"] == "Radio"
+    fp = option(tile, "Frankfurt")
+    assert a["value"] == {"partIds": [fp], "labels": [next(p["text"] for p in tile["parts"] if p["id"] == fp)]}
+    assert {e["file"] for e in a["evidence"]} == {"roof1.jpg", "tile.jpg"}
+    assert all(e["type"] == "photo" and "frankfurt pan" in e["note"] for e in a["evidence"])
+    assert 0.5 <= a["confidence"] <= 1
+
+
+def test_photo_against_a_hedged_statement_is_a_conflict_showing_both_sides():
+    s = store()
+    photo(s, "roof.tile_type", "frankfurt_pan", "tile.jpg")
+    talk(s, "roof.tile_type", "beaver_tail", 0, "They're beaver tails, I think.", kind="hedged")
+    tile = item("Tile type")
+    claim = s.claim("roof:main", "roof.tile_type")
+    a = answers(s)[tile["id"]]
+    if not claim.cross_source_disagreement:  # a resolver that settles weak talk silently: still both pieces of evidence?
+        pytest.skip("resolver no longer disputes a hedge against a photo")
+    assert a["status"] == "conflict"
+    assert a["value"]["partIds"] == [option(tile, "Frankfurt")]  # the photo side is suggested
+    [alt] = a["alternatives"]
+    assert alt["source"] == "talk" and alt["partIds"] == [option(tile, "Beaver")] and alt["value"] == ["Beaver tail"]
+    assert alt["evidence"][0]["quote"] == "They're beaver tails, I think."
+    # both sides at the top level too (AGENTS rule 3)
+    assert {e["type"] for e in a["evidence"]} == {"photo", "transcript"}
+    assert a["note"] and (claim.explanation is None or a["note"] == claim.explanation)
+
+
+def test_a_tie_has_no_value_and_every_side_as_an_alternative():
+    s = store()
+    photo(s, "roof.tile_type", "frankfurt_pan", "roof1.jpg")
+    photo(s, "roof.tile_type", "beaver_tail", "roof2.jpg")
+    tile = item("Tile type")
+    claim = s.claim("roof:main", "roof.tile_type")
+    assert claim.status == "conflict"
+    a = answers(s)[tile["id"]]
+    assert a["status"] == "conflict" and a["value"] is None and a["note"] == claim.explanation
+    assert sorted(x["partIds"][0] for x in a["alternatives"]) == sorted([option(tile, "Frankfurt"), option(tile, "Beaver")])
+    assert {e["file"] for e in a["evidence"]} == {"roof1.jpg", "roof2.jpg"}
+    checked, _, report = ground([a], ITEMS, s.context)
+    assert checked[0]["status"] == "conflict" and not report.dropped  # the verifier keeps the conflict
+
+
+def test_sides_for_groups_by_agreement_and_source():
+    s = store()
+    photo(s, "roof.tile_type", "frankfurt_pan", "roof1.jpg")
+    photo(s, "roof.tile_type", "frankfurt_pan", "tile.jpg")
+    assert sides_for(s, s.claim("roof:main", "roof.tile_type")) == []  # everyone agrees: no sides
+    photo(s, "roof.tile_type", "beaver_tail", "roof2.jpg")
+    claim = s.claim("roof:main", "roof.tile_type")
+    sides = sides_for(s, claim)
+    assert len(sides) == 2 and {x["value"] for x in sides} == {"frankfurt_pan", "beaver_tail"}
+    if claim.status == "resolved":  # two photos beat one: the winner is suggested, the other side an alternative
+        assert {x["role"] for x in sides} == {"suggested", "alternative"}
+    else:
+        assert {x["role"] for x in sides} == {"tied"}
+
+
+def test_nothing_known_is_missing_when_looked_for_and_left_out_when_not():
+    s = store()
+    listed = item("Is the building listed")
+    a = answers(s)[listed["id"]]
+    assert a["status"] == "missing" and a["value"] is None and a["confidence"] is None and a["evidence"] == []
+    assert "Not found" in a["note"]
+    # talk was not analysed in this run: a talk-only item is not claimed missing
+    result = answer_items(ITEMS, ITEM_MAP, s, {"photo"})
+    assert listed["id"] not in {x["itemId"] for x in result.answers}
+    assert any(x["itemId"] == listed["id"] for x in result.report.left_out)
+    # a photo-or-talk item with no photo fact is not missing yet either: the conversation was not read
+    assert item("Tile type")["id"] not in {x["itemId"] for x in result.answers}
+
+
+def test_a_multi_valued_topic_on_a_single_choice_item_goes_to_a_person():
+    it = {"id": "r1", "type": "Radio", "title": "Hot water source", "path": "0.0.0", "block": "", "segment": "",
+          "parts": [{"id": "p1", "text": "Hot water storage tank"}, {"id": "p2", "text": "Instantaneous water heater"}]}
+    item_map, _ = build_item_topic_map([it], hints=[Hint(title="Hot water source", topics=["hot_water.system"])])
+    s = store()
+    photo(s, "hot_water.system", "storage_tank", "boiler.jpg")
+    photo(s, "hot_water.system", "instantaneous_heater", "house.jpg")
+    [a] = answer_items([it], item_map, s, ALL).answers
+    assert a["status"] in ("needs_human", "conflict")
+    if a["status"] == "needs_human":
+        assert a["value"] is None
+
+
+def test_a_value_with_no_checklist_option_goes_to_a_person():
+    s = store()
+    photo(s, "property.type", "terraced", "house.jpg")
+    photo(s, "property.type", "terraced", "roof1.jpg")
+    a = answers(s)[item("Property type")["id"]]
+    assert a["status"] == "needs_human" and a["value"] is None and "terraced" in a["note"]
+    assert {e["file"] for e in a["evidence"]} == {"house.jpg", "roof1.jpg"}
+
+
+def test_declined_product_and_false_condition_are_suggested_not_applicable_with_evidence():
+    s = store()
+    talk(s, "customer.wants_pv", False, 4, "Solar panels, no, not for us.")
+    size = answers(s)[item("Desired system size")["id"]]
+    assert size["status"] == "not_applicable" and size["value"] is None
+    assert size["evidence"][0]["quote"] == "Solar panels, no, not for us."
+    s = store()
+    talk(s, "meters.merge_needed", False, 3, "The meters do not need to be merged.")
+    both = answers(s)[item("If meters are merged")["id"]]
+    assert both["status"] == "not_applicable" and both["evidence"][0]["segments"] == [3]
+
+
+# ------------------------------------------------------------------------------------------------ Freetext
+
+def test_freetext_is_the_value_itself_ids_exact():
+    s = store()
+    talk(s, "meter.number", "1ESY1161204937", 5, "The meter number is 1ESY1161204937.")
+    a = answers(s)[item("Meter number")["id"]]
+    assert a["status"] == "filled" and a["value"] == {"text": "1ESY1161204937"}
+    assert a["evidence"][0]["segments"] == [5]
+
+
+def test_unsure_part_of_a_catch_all_item_is_written_as_not_confirmed_cited_and_asked():
+    s = store()
+    talk(s, "hot_water.system", "storage_tank", 2, "We have a hot water storage tank in the basement.")
+    talk(s, "hot_water.tank_volume_l", 160, 1, "The tank holds a hundred and sixty litres, I think.", kind="hedged")
+    hw = item("More information about the hot water")
+    result = answer_items(ITEMS, ITEM_MAP, s, ALL)
+    a = next(x for x in result.answers if x["itemId"] == hw["id"])
+    assert a["status"] == "filled"
+    text = a["value"]["text"]
+    assert "storage tank" in text and "160 L" in text and "not confirmed" in text.lower()
+    assert {e.get("segments", [None])[0] for e in a["evidence"]} == {1, 2}  # the hedge is cited too
+    assert any(q["itemIds"] == [hw["id"]] and "not confirmed" in q["question"] for q in result.followups)
+
+
+def test_two_meters_are_named_by_entity_when_merging_is_needed():
+    s = store()
+    talk(s, "meters.merge_needed", True, 7, "So both meters need to be merged into one.")
+    talk(s, "meter.number", "1ESY1161204937", 5, "The meter number is 1ESY1161204937.")
+    talk(s, "meter.number", "1EMH0015882306", 6, "The attic meter is 1EMH0015882306.", entity="meter:attic")
+    a = answers(s)[item("If meters are merged")["id"]]
+    assert a["status"] == "filled"
+    assert "1ESY1161204937" in a["value"]["text"] and "1EMH0015882306" in a["value"]["text"]
+    assert "attic" in a["value"]["text"].lower() and "main" in a["value"]["text"].lower()
+
+
+def test_render_rules():
+    cat = store().catalog
+    assert label("hp_indoor.passage_width_cm") == "passage width"
+    assert label("hot_water.tank_volume_l") == "tank volume"
+    assert value_text(cat.get("hp_indoor.passage_width_cm"), 71) == "71 cm"
+    assert value_text(cat.get("roof.pitch_deg"), 45.0) == "45°"
+    assert value_text(cat.get("hp_outdoor.distance_to_neighbour_m"), 3.6) == "3.6 m"
+    assert value_text(cat.get("hot_water.system"), ["storage_tank", "instantaneous_heater"]) == \
+        "storage tank, instantaneous heater"
+    assert value_text(cat.get("solar_thermal.present"), False) == "no"
+    assert value_text(cat.get("customer.pv_size_wish"), "as_much_as_possible") == "as much as possible"
+    assert freetext(store(), []) == ""
+
+
+# ------------------------------------------------------------------------------------------------ contract
+
+def test_every_answer_fits_the_contract_and_passes_grounding_unchanged():
+    s = store()
+    photo(s, "roof.tile_type", "frankfurt_pan", "tile.jpg")
+    talk(s, "roof.tile_type", "beaver_tail", 0, "They're beaver tails, I think.", kind="hedged")
+    talk(s, "hot_water.system", "storage_tank", 2, "We have a hot water storage tank in the basement.")
+    talk(s, "hot_water.tank_volume_l", 160, 1, "The tank holds a hundred and sixty litres, I think.", kind="hedged")
+    talk(s, "meter.number", "1ESY1161204937", 5, "The meter number is 1ESY1161204937.")
+    talk(s, "property.listed_building", True, 8, "The house is a listed building.")
+    photo(s, "property.type", "terraced", "house.jpg")
+    result = answer_items(ITEMS, ITEM_MAP, s, ALL)
+    assert result.answers and result.report.summary()["answered"] == len(result.answers)
+    for a in result.answers:
+        jsonschema.validate(a, ANSWER_SCHEMA)
+        assert a["type"] in ("Radio", "Checkbox", "Freetext")
+    checked, _, report = ground(result.answers, ITEMS, s.context)
+    assert not report.dropped and not report.removed_items
+    before = {a["itemId"]: a["status"] for a in result.answers}
+    assert {a["itemId"]: a["status"] for a in checked} == before
+
+
+def test_any_checklist_its_own_ids_only():
+    x001 = REPO_ROOT / "data" / "testcases" / "x-001-hoffmann-other-checklist" / "checklist.json"
+    from copilot.fusion.mapping import flatten_checklist
+    items = flatten_checklist(json.loads(x001.read_text(encoding="utf-8")))
+    item_map, _ = build_item_topic_map(items)
+    s = store()
+    talk(s, "meter.number", "1ESY1161204937", 5, "The meter number is 1ESY1161204937.")
+    result = answer_items(items, item_map, s, ALL)
+    ids = {i["id"] for i in items}
+    assert {a["itemId"] for a in result.answers} <= ids
+
+
+def test_no_item_ids_in_the_answerer():
+    uuid = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    src = Path(__file__).resolve().parents[1] / "src" / "copilot" / "answering"
+    assert not [p.name for p in src.glob("*.py") if uuid.search(p.read_text(encoding="utf-8"))]
+
+
+def test_not_seen_on_photos_alone_never_fills_a_no():
+    s = store()
+    photo(s, "pv_existing.present", None, "roof1.jpg", kind="absent_observed")
+    photo(s, "pv_existing.present", None, "roof2.jpg", kind="absent_observed")
+    pv = item("Existing PV system")
+    a = answers(s)[pv["id"]]
+    assert a["status"] == "needs_human" and a["value"] is None and "Not seen on 2 photos" in a["note"]
+    assert {e["file"] for e in a["evidence"]} == {"roof1.jpg", "roof2.jpg"}
