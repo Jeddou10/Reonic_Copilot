@@ -21,27 +21,32 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
-**Not measurable now (LLM cache lost on 2026-12-12):** the shared `.cache/llm` was deleted by accident, so a
-cache-only run gets no model answers (every call refused, every photo item `missing`). The numbers below were
-**measured on e36e4ad before the cache loss**, 6 visits (dev: c-001, c-002, p-001; held out: c-003, p-002, p-003),
-cache only, $0. The runner now also reports "answered items fully right", "slot items not answered" and "output
-items not in the key"; those rows were not measured before the loss.
+Measured on 2026-12-12 after the LLM cache was rebuilt (one-off paid run, $3.12 for all 10 visits), then scored
+cache only, $0: 10 visits (dev: c-001, c-002, p-001, s-001, x-001; held out: c-003, p-002, p-003, a-001, s-002).
+Report: `eval/results/<time>-eval-rebuilt-cache/report.md` (local, not committed).
 
 | Metric | Development | Held-out | All |
 |---|---|---|---|
-| Invention (target 0) | 0 of 3 answered at-risk items (31 not answered) | 0 of 4 (44 not answered) | 0 of 7 answered at-risk items (75 at risk not answered) |
-| Evidence validity | 80/80 | 97/97 | 177/177 |
-| Coverage: scored items answered | 22/103 (21%) | 18/84 (21%) | 40/187 (21%) |
-| Status right, of answered | 22/22 | 18/18 | 40/40 |
-| Choice / freetext answered | 0 (60 not answered) | 0 (44 not answered) | 0 (104 not answered) |
-| Slot precision / recall | 75% / 100% | 87% / 100% | 80% / 100% |
-| Conflict recall | 0/1 (not answered) | n/a | 0/1 |
-| Flag recall | 4/13 | 5/12 | 9/25 |
-| Calls (cache) / refused | 143 (143) / 0 | 147 (147) / 2 | 290 (290) / 2 |
+| Invention (target 0) | 1 of 7 answered at-risk items (49 not answered) | 5 of 20 (94 not answered) | 6 of 27 answered at-risk items (143 not answered) |
+| Evidence validity | 101/101 | 119/119 | 220/220 |
+| Coverage: scored items answered | 29/161 (18%) | 33/146 (23%) | 62/307 (20%) |
+| Status right, of answered | 29/29 | 33/33 | 62/62 |
+| Answered items fully right (status + exact slots) | 21/29 | 25/33 | 46/62 (74%) |
+| Choice / freetext answered | 0 (93 not answered) | 0 (65 not answered) | 0 (158 not answered) |
+| Slot precision / recall | 77% / 75% (6 slot items not answered, x-001) | 73% / 100% | 75% / 86% |
+| Conflict recall | 0/1 (not answered) | 0/1 (not answered) | 0/2 |
+| Flag recall | 6/21 | 7/19 | 13/40 |
+| Output items not in the key (not scored) | 33 (6 filled) | 43 (13 filled) | 76 (19 filled) |
+| Calls (cache) / refused | 214 (214) / 0 | 211 (211) / 0 | 425 (425) / 0 |
+
+The 6 "inventions" are never `filled`: they are must-not-fill photo items (meter 1.8.0/2.8.0, service connection box)
+that come out `needs_human` with wrong candidate photos "to confirm" (a-001: glare/bad meter photos and a water
+meter; s-001/s-002: a 2.8.0 slot at houses without PV). See "The meter 2.8.0 slot is offered every meter photo" below.
+The 6 unanswered slot items are x-001's reworded part titles (accepted limit below).
 
 Only Image items are answered today; all evidence is photo evidence, so the transcript quote check has nothing to
-check yet. Choice, freetext, conflict and most flags wait for C2, C4 and C5. The invention count tests only the 7
-at-risk items the pipeline answered; the other 75 (mostly signatures and transcript items) test nothing until C4.
+check yet. Choice, freetext, conflict and most flags wait for C2, C4 and C5. The invention count tests only the 27
+at-risk items the pipeline answered; the other 143 (mostly signatures and transcript items) test nothing until C4.
 
 **Held-out photo items are not independent today:** p-002 uses c-001's 12 photos, and c-003 and p-003 share 5
 photos with c-001, so held-out numbers for Image items partly repeat development numbers.

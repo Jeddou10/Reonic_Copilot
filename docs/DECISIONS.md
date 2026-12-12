@@ -2,6 +2,12 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — LLM cache rebuilt with one paid run ($3.12) (A6)
+
+- **Decision:** after the local `.cache/llm` was deleted by accident (a worktree with junctions removed with `--force`), the user approved rebuilding it: every test visit run once with `--max-usd 3` per visit and a hard total cap of $8. Spent $3.12 for all 10 visits; the eval is cache-only ($0) again.
+- **Rejected:** restoring from the OneDrive recycle bin (manual, uncertain), leaving the cache empty (no eval numbers, every demo run paid).
+- **Rule kept:** remove worktree junctions with `cmd /c rmdir` before removing a worktree.
+
 ## 2026-12-12 — Eval runner: how answers are counted (A6)
 
 - **Not answered is its own column, never right and never wrong.** An item listed in `expected.json` that the pipeline does not output at all is "not answered" (today: every Radio, Checkbox, Freetext and Signature item, because C2/C4 are not built). Status accuracy is shown twice: of answered items and of all scored items, where a missing answer counts as not right. Rejected: counting a missing answer as wrong (hides that the photo stages are good and the transcript stages are missing), or as right for `needs_human` keys like signatures (a missing output is not a decision).
