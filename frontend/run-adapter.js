@@ -382,3 +382,28 @@ export function groupMissingPhotos(flags) {
   }
   return cards;
 }
+
+// What a collapsed flag row shows as icons with counts: photos, transcript quotes (only lines the
+// transcript has), voice notes. `hasSegment(index)` tells whether a quoted line exists.
+export function evidenceCounts(flag, hasSegment = () => true) {
+  return {
+    photos: (flag.photos ?? []).length,
+    quotes: (flag.segments ?? []).filter((index) => hasSegment(index)).length,
+    voiceNotes: (flag.voiceNotes ?? []).length,
+  };
+}
+
+// The follow-up questions shown before "Show all": the first `limit` questions in group order; a
+// group with none shown is left out. `hidden` counts the rest. limit = Infinity shows every group.
+export function previewFollowUps(groups, limit) {
+  let left = limit;
+  const shown = [];
+  let hidden = 0;
+  for (const group of groups) {
+    const take = Math.max(0, Math.min(group.questions.length, left));
+    left -= take;
+    hidden += group.questions.length - take;
+    if (take) shown.push({ ...group, shown: group.questions.slice(0, take) });
+  }
+  return { groups: shown, hidden };
+}

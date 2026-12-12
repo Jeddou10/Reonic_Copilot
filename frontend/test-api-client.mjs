@@ -17,7 +17,7 @@ import {
   nothingToAnalyse, photoCheckState, sendPhotosLabel,
 } from './api-client.js';
 import { audioExtension, captureName, clock, isAudioFile, pickAudioMime, stamp } from './upload-files.js';
-import { changedKeys, conflictSides, dedupeItems, fieldsFromRun, flagsView, groupMissingPhotos, levelCounts, missingPhotoLabel, splitFlagText, stripRawKeys, updatesFromRun } from './run-adapter.js';
+import { changedKeys, conflictSides, dedupeItems, evidenceCounts, fieldsFromRun, flagsView, groupMissingPhotos, levelCounts, missingPhotoLabel, previewFollowUps, splitFlagText, stripRawKeys, updatesFromRun } from './run-adapter.js';
 import { itemSlots } from './checklist-model.js';
 import { applyUpdate } from './visit-updates.js';
 
@@ -227,6 +227,20 @@ await check('flags view: by level, linked to items and evidence, item-less flags
   assert.deepEqual(view.counts, { all: 3, high: 1, medium: 1, low: 1 });
   assert.equal(conflict.headline, 'Sources disagree');
   assert.deepEqual(view.levels[1].cards, [{ kind: 'flag', flag: conflict }]);
+});
+
+await check('compact flag rows and follow-ups: evidence counts, first questions before Show all', () => {
+  assert.deepEqual(evidenceCounts({ photos: ['a.jpg', 'b.jpg'], segments: [3, 99], voiceNotes: [{}] }, (index) => index < 10), { photos: 2, quotes: 1, voiceNotes: 1 });
+  assert.deepEqual(evidenceCounts({ photos: [], segments: [] }), { photos: 0, quotes: 0, voiceNotes: 0 });
+  const q = (n) => Array.from({ length: n }, (_, i) => ({ question: `Q${i + 1}?`, items: [] }));
+  const groups = [{ audience: 'consultant', questions: q(4) }, { audience: 'homeowner', questions: q(5) }, { audience: 'planner', questions: q(2) }];
+  const preview = previewFollowUps(groups, 6);
+  assert.deepEqual(preview.groups.map((group) => [group.audience, group.shown.length, group.questions.length]), [['consultant', 4, 4], ['homeowner', 2, 5]]);
+  assert.equal(preview.hidden, 5);
+  const all = previewFollowUps(groups, Infinity);
+  assert.deepEqual(all.groups.map((group) => group.shown.length), [4, 5, 2]);
+  assert.equal(all.hidden, 0);
+  assert.deepEqual(previewFollowUps([], 6), { groups: [], hidden: 0 });
 });
 
 await check('flags panel display: headline and detail, conflict sides, raw keys, item dedupe, missing photos, counts', () => {
