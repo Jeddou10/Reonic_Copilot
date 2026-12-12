@@ -174,7 +174,16 @@ def whatsapp_router(settings: Settings, store: WhatsAppStore, process: Callable[
         try:
             meta.reply(sender, text)
         except httpx.HTTPError as error:
-            log.warning("WhatsApp reply failed (%s)", type(error).__name__)
+            # Meta's own error code and message say why (for example 131030: recipient not in the
+            # test number's allowed list). They never contain the token or the message text.
+            detail = ""
+            if isinstance(error, httpx.HTTPStatusError):
+                try:
+                    meta_error = error.response.json().get("error", {})
+                    detail = f": Meta error {meta_error.get('code')} {meta_error.get('message', '')}".rstrip()
+                except ValueError:
+                    detail = f": HTTP {error.response.status_code}"
+            log.warning("WhatsApp reply failed (%s)%s", type(error).__name__, detail)
 
     def fail(submission_id: str, reason: str) -> None:
         try:

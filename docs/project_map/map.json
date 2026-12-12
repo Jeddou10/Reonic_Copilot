@@ -3498,7 +3498,7 @@
               "title": "WhatsApp Cloud API intake and replies",
               "status": "partial",
               "task": "D7",
-              "detail": "Signed callbacks, expiring links, durable deduplication, media retrieval, transcription and replies are exercised with mocked providers. Meta test number and live OpenAI verification are pending.",
+              "detail": "Signed callbacks, expiring links, durable deduplication, media retrieval, transcription and replies are exercised with mocked providers. Live check on 12 Dec with the Meta test number: the webhook handshake passed through ngrok and a text and a photo reached Site submissions (the app had to be subscribed to the WhatsApp Business Account through /subscribed_apps). Still open: a checked live voice-note transcription and reply.",
               "files": ["backend/src/copilot/api/whatsapp.py", "frontend/site-inputs.js", "frontend/server.mjs"],
               "tests": ["backend/tests/test_whatsapp_webhook.py", "backend/tests/test_shared_submissions.py", "frontend/test-site-input-proxy.mjs"],
               "detect": {"grep": "def whatsapp_router", "path": "backend/src/copilot/api/whatsapp.py"},

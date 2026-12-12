@@ -97,7 +97,10 @@ h1 { font-size: clamp(28px, 3vw, 38px); line-height: 1.1; font-weight: 600; lett
 .back-link:hover { color: var(--ink); }
 .visit-note { max-width: 62ch; margin-top: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink-2); font-size: 13.5px; }
 .visit-status { display: flex; align-items: center; gap: 12px; }
-.whatsapp-open { margin: 8px 0 0 6px; }
+.whatsapp-open { display: inline-grid; place-items: center; width: 34px; height: 34px; margin: 12px 0 0 6px; padding: 0; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); vertical-align: top; cursor: pointer; }
+.whatsapp-open[hidden] { display: none; }
+.whatsapp-open:hover { border-color: #25D366; background: #25d3661a; }
+.whatsapp-open:disabled { opacity: .5; cursor: progress; }
 
 .site-inputs { margin-top: 40px; }
 .site-inputs h2 { margin-bottom: 12px; font-size: 23px; }
@@ -526,7 +529,7 @@ dialog::backdrop { background: #0f172aa6; }
 #evidence-dialog:has(.evidence-photo:only-child) { width: min(1080px, 100% - 28px); }
 
 /* ---------- add site files ---------- */
-.upload-open { margin-top: 12px; }
+.upload-open { min-height: 34px; margin-top: 12px; vertical-align: top; }
 .upload-open .icon { width: 16px; height: 16px; }
 #upload-dialog { width: min(560px, 100% - 28px); }
 .upload-body { display: grid; gap: 16px; padding: 18px 22px; }
