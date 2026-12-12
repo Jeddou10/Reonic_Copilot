@@ -3067,7 +3067,8 @@
                 "grep": "def run_one",
                 "path": "eval/run_eval.py"
               },
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.invention",
@@ -3085,7 +3086,8 @@
                 "grep": "def score_items",
                 "path": "eval/run_eval.py"
               },
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.evidence",
@@ -3103,7 +3105,8 @@
                 "grep": "def check_evidence",
                 "path": "eval/run_eval.py"
               },
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.accuracy",
@@ -3121,7 +3124,8 @@
                 "grep": "def aggregate",
                 "path": "eval/run_eval.py"
               },
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.flags",
@@ -3139,7 +3143,8 @@
                 "grep": "def flag_matches",
                 "path": "eval/run_eval.py"
               },
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.report",
@@ -3157,7 +3162,8 @@
                 "grep": "def write_report",
                 "path": "eval/run_eval.py"
               },
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.cost",
@@ -3175,7 +3181,8 @@
                 "grep": "refusedCalls",
                 "path": "eval/run_eval.py"
               },
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             },
             {
               "id": "ev.integrity",
@@ -3193,7 +3200,8 @@
                 "tests": "backend/tests/test_testcases.py",
                 "min": 5
               },
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/46"
             }
           ]
         }
