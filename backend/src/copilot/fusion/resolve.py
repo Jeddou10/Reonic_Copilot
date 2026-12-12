@@ -234,6 +234,15 @@ def resolve_topic(
         questions.append(_question(entity, topic, "low_quality", target, claim.explanation, ctx, [win]))
         return claim, questions
 
+    # the customer's wish wins over the consultant's different note of it, but the difference is asked about
+    if winner.kind == "wish" and winner.speaker_role != "consultant" and winner.source != "user":
+        noted = [c for c in others if any(m.fact.kind == "wish" and m.fact.speaker_role == "consultant" for m in c.members)]
+        if noted:
+            text = (f"The customer wants {_fmt(value)}; the consultant noted "
+                    f"{', '.join(_fmt(c.head.fact.value) for c in noted)}. Confirm with the customer.")
+            claim.explanation = ((claim.explanation or "") + " " + text).strip()
+            questions.append(_question(entity, topic, "conflict", "consultant", text, ctx, [win, *noted]))
+
     # spelled ids with ambiguous characters that no other source pins down
     if topic.value_type == "id" and candidates:
         claim.confidence = min(claim.confidence or 1.0, settings.ambiguous_id_confidence)
@@ -405,7 +414,12 @@ def _independent_confidence(facts: list[Fact]) -> float:
     """Combined confidence of facts, counting each independent source once (one photo file set, one speaker role)."""
     by_source: dict[tuple, float] = {}
     for f in facts:
-        key = (f.source, tuple(sorted({e.file or "" for e in f.evidence})) if f.source == "photo" else f.speaker_role)
+        if f.evidence_types & {"transcript", "voice_note"}:
+            key: tuple = ("talk", f.speaker_role)  # one speaker is one source, even when the fact also cites a photo
+        elif f.source == "photo":
+            key = ("photo", tuple(sorted({e.file or "" for e in f.evidence})))
+        else:
+            key = (f.source, f.speaker_role)
         by_source[key] = max(by_source.get(key, 0.0), f.confidence)
     return 1 - math.prod(1 - c for c in by_source.values())
 

@@ -368,3 +368,89 @@ def test_negations_and_negating_prefixes_disagree():
     for a, b in [("Vaillant", "Vaillant ecoTEC plus"), ("not insulated", "not insulated at the top"),
                  ("in the garage", "in the garage, left wall")]:
         assert agree(topic, f(a), f(b)), (a, b)
+
+
+# ------------------------------------------------------------------------------------------- second fast check (PR #24)
+
+
+def test_rejecting_the_middle_step_of_a_chain_keeps_the_first_value_taken_back():
+    """Second fast check, blocker 1: rejecting B in A <- B <- C revived A, which the speaker had taken back."""
+    store = store_with([("Speaker 2", "Hot water comes from the combi boiler."),
+                        ("Speaker 2", "No, sorry, a small heater under the sink."),
+                        ("Speaker 2", "Actually it is a storage tank in the cellar.")], {"Speaker 2": "homeowner"})
+    first = ok(store, said("hot_water.system", "combi_boiler", "stated", 0, "the combi boiler"))
+    second = ok(store, said("hot_water.system", "instantaneous_heater", "stated", 1, "a small heater under the sink",
+                            supersedes=first))
+    third = ok(store, said("hot_water.system", "storage_tank", "stated", 2, "a storage tank in the cellar",
+                           supersedes=second))
+    store.reject_fact(second, "reviewer: misheard")
+    for _ in range(2):  # right after the rejection and after a full re-verification
+        assert [store.fact(f).status for f in (first, second, third)] == ["superseded", "rejected", "active"]
+        assert store.claim("hot_water:main", "hot_water.system").value == ["storage_tank"]
+        store.reverify()
+
+
+def test_a_unit_word_without_a_number_in_front_is_refused_not_guessed():
+    """Second fast check, blocker 2: these lost their unit and were read as cm (2, 2, 20)."""
+    for value in ("two meters", "Two. Metres.", "a metre twenty"):
+        store = store_with([("Speaker 1", value)], {"Speaker 1": "consultant"})
+        res = store.record_fact(said("hp_indoor.passage_width_cm", value, "measured", 0, value))
+        assert not res.ok and "unit" in " ".join(res.reasons), value
+    store = store_with([("Speaker 1", "Two metres."), ("Speaker 1", "The meter cupboard door is sixty wide.")],
+                       {"Speaker 1": "consultant"})
+    assert store.fact(ok(store, said("hp_indoor.passage_width_cm", "two metres", "measured", 0, "Two metres."))).value == 200
+    fid = ok(store, said("hp_indoor.passage_width_cm", "meter cupboard door sixty", "measured", 1,
+                         "The meter cupboard door is sixty wide."))
+    assert store.fact(fid).value == 60  # the noun alone is still not a unit
+
+
+def test_megawatt_and_watt_hours_are_converted():
+    """Minor 9: "4.8 MWh" and "5000 Wh" were stored as 4.8 and 5000 kWh."""
+    store = store_with([("Speaker 2", "About 4.8 MWh a year."), ("Speaker 2", "Only 5000 Wh last month.")],
+                       {"Speaker 2": "homeowner"})
+    a = ok(store, said("meter.reading_1_8_0", "4.8 MWh", "stated", 0, "About 4.8 MWh a year."))
+    b = ok(store, said("meter.reading_1_8_0", "5000 Wh", "stated", 1, "Only 5000 Wh last month."))
+    assert (store.fact(a).value, store.fact(b).value) == (4800, 5)
+
+
+def test_one_speakers_hedge_citing_a_photo_too_is_not_a_second_source():
+    """Minor 6: the same speaker's hedge, once with a photo cited, counted as two sources (0.698)."""
+    lines = [("Speaker 2", "There is a chimney, I think."), ("Speaker 2", "On that photo, a chimney I think.")]
+    store = store_with(lines, {"Speaker 2": "homeowner"})
+    ok(store, said("roof.obstacle", ["chimney"], "hedged", 0, "There is a chimney, I think."))
+    ok(store, {**said("roof.obstacle", ["chimney"], "hedged", 1, "On that photo, a chimney I think."),
+               "evidence": [{"type": "transcript", "segments": [1], "quote": "On that photo, a chimney I think."},
+                            {"type": "photo", "file": "tile.jpeg"}]})
+    assert store.claim("roof:main", "roof.obstacle").status == "needs_human"
+
+
+def test_an_alias_already_merged_elsewhere_is_refused():
+    """Minor 7: merging an alias of meter:main into meter:second merged the two whole entities."""
+    import pytest
+
+    store = store_with([])
+    store.add_entity("meter:main", aliases=["meter:attic"])
+    with pytest.raises(ValueError, match="already merged into 'meter:main'"):
+        store.add_entity("meter:second", aliases=["meter:attic"])
+    assert "meter:main" in store.entities and store.canonical_entity("meter:attic") == "meter:main"
+
+
+def test_answered_questions_follow_a_merge():
+    """Minor 8: an answered question kept the alias as its entity after a merge."""
+    store = store_with([])
+    qid = store.ask("meter:attic", "meter.number", "missing", "consultant", "Which meter number?", asked_by="cross_check").id
+    store.questions[qid] = store.questions[qid].model_copy(update={"status": "answered"})
+    store.add_entity("meter:main", aliases=["meter:attic"])
+    assert store.questions[qid].entity == "meter:main"
+
+
+def test_consultant_noting_a_different_wish_is_asked_about():
+    """Minor 10: the customer's 8 won over the consultant's note of 10 without any question."""
+    store = store_with([("Speaker 2", "Eight kilowatt peak would be nice."), ("Speaker 1", "So ten kilowatt peak then.")],
+                       {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    ok(store, said("customer.pv_size_wish", 8, "wish", 0, "Eight kilowatt peak"))
+    ok(store, said("customer.pv_size_wish", 10, "wish", 1, "ten kilowatt peak"))
+    claim = store.claim("customer:main", "customer.pv_size_wish")
+    assert claim.status == "resolved" and claim.value == 8
+    assert any(q.reason == "conflict" and q.target == "consultant" and q.topic == "customer.pv_size_wish"
+               for q in store.open_questions())
