@@ -2,6 +2,19 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — A revised wish reaches its question through the direct answer it revises (C2)
+
+- **Decided:** a customer's revised wish whose question is 4–8 turns back, and whose earlier answer was never proposed as a fact, is kept only when the dialogue shows the chain:
+  - a question from someone else;
+  - answered in the very next turn;
+  - revised by the same speaker within 3 turns, with a correction or revision word and no hedge.
+
+  c-003: "When would you want it done?" / "Before the heating season. As soon as possible." / ... / "Let's be realistic. Two, three months from now." The later wish stands without `supersedes` (there is no fact to supersede).
+- **Why:** c-003's timeline was the last corrected timeline that code alone can reach. Cache-only eval on main ($0): c-003 right; status right 229 → 230 of 287, fully right 205 → 206, choice right 62 → 63, 0 inventions.
+- **Still refused (tests):** an answer that does not directly follow the question, a revision without a correction or revision word, and a revision next to a hedge.
+- **Left to the model:** c-002 and p-001. The revision there responds to "End of August, actually.", seven turns after the question, and is linked to nothing. A narrow prompt change (separate PR) asks the model to cite the nearest turn the answer responds to.
+- Owner: C2 grounding.
+
 ## 2026-12-12 — The customer's corrected timeline: change of mind, revision chain, earlier wish not recorded (C2)
 
 - **Decided:** three rules in `copilot/transcript/analyst.py`, all for customer topics only (wishes, timeline, budget: one customer, only the homeowner speaks). Object facts keep the stricter rules.

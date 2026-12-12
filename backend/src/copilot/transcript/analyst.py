@@ -252,6 +252,19 @@ def _chained(context: Turn, old: tuple[Turn, int] | None, turn: Turn) -> bool:
             and abs(turn.index - context.index) <= CONTEXT_FAR_SEGMENTS)
 
 
+def _answer_revised(g: Grounded) -> bool:
+    """A far revision whose earlier answer is no recorded fact still reaches its question when the dialogue shows it:
+    a question from someone else, answered in the very next turn, revised by the same speaker with a correction or
+    revision word and no hedge (c-003: "When would you want it done?" / "As soon as possible." / ... / "Let's be
+    realistic. Two, three months from now.")."""
+    question, answer = g.context, g.old[0] if g.old else None
+    if question is None or answer is None:
+        return False
+    text = g.turn.text
+    return ("?" in question.text and question.speaker != answer.speaker and answer.index == question.index + 1
+            and bool(LINK_CUE.search(text) or REVISION_CUE.search(text)) and not HEDGE.search(text))
+
+
 def _content_words(text: str) -> set[str]:
     return {w for w in re.findall(r"[^\W\d_]{4,}", text.lower()) if w not in CONTENT_STOP}
 
@@ -464,8 +477,9 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             report.refused["ambiguous_occurrence"] += 1
         if g.old:
             olds = mentions[(g.old[0].ref, g.entity, c.topic)]
-            if (not olds and not g.chained and store.catalog.topics[c.topic].entity in SINGLE_ENTITIES
-                    and g.old[0].speaker == g.turn.speaker and g.old[0].index < g.turn.index):
+            customer = store.catalog.topics[c.topic].entity in SINGLE_ENTITIES
+            if (not olds and customer and g.old[0].speaker == g.turn.speaker and g.old[0].index < g.turn.index
+                    and (not g.chained or _answer_revised(g))):
                 # the same customer's earlier wish is no fact here: nothing to supersede, the later wish stands as said
                 continue
             matches = [old for old in olds if _correction_targets(g, old, store)]

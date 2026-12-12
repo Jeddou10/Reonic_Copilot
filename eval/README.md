@@ -21,6 +21,12 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
+**After the c-003 timeline fix (2026-12-12, `fix/C2-timeline-rest` on main 2677d63, cache only, $0):** inventions 0;
+evidence 657/657; status right **230/287** of answered (was 229), 230/307 of all scored (75%); fully right 206/287; choice
+right 63/94; Freetext text match 22/52; flag recall 26/40. The corrected timeline is right in c-003, p-003 and s-002;
+c-002/p-001 still show "as soon as possible" until the prompt change and a transcript cache refill. Report:
+`eval/results/<time>-eval-tl-c003/report.md` (local).
+
 **After the corrected-timeline fix (2026-12-12, `fix/C2-corrected-timeline` on main 48a9669, cache only, $0):** inventions
 0; evidence 656/656; status right **229/287** of answered (was 228), 229/307 of all scored (75%); fully right 205/287 (was
 203); choice right **62/94** (was 60); conflict recall 2/2; flag recall 26/40; Freetext text match 22/52. The corrected
