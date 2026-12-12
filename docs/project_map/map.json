@@ -3261,11 +3261,12 @@
               "title": "Frontend checks: recorded run replays cleanly; board counts match the visit page",
               "status": "done",
               "task": "D1",
-              "detail": "npm test: 4 + 5 + 7 checks (recorded run, board counts, run adapter).",
+              "detail": "npm test: 4 + 5 + 7 + 7 checks (recorded run, board counts, run adapter, simulated upload extraction).",
               "tests": [
                 "frontend/test-simulation.mjs",
                 "frontend/test-visits.mjs",
-                "frontend/test-run-adapter.mjs"
+                "frontend/test-run-adapter.mjs",
+                "frontend/test-fake-extract.mjs"
               ],
               "detect": {
                 "grep": "checks passed",
@@ -3310,10 +3311,14 @@
               "title": "Upload screen: photos, transcript or voice note",
               "status": "partial",
               "task": "D2",
-              "detail": "'New visit' dialog exists and adds a card; it does not send anything to the pipeline yet (needs A5).",
+              "detail": "'New visit' on the board adds a card; 'Add site files' on a visit page takes photos, notes and voice notes and shows the claims in the checklist. Until A5, a labelled stand-in (fake-extract.js, simple rules, every answer marked Simulated) reads them instead of the pipeline and its FilledChecklist goes through run-adapter.js; nothing is sent to the backend.",
               "files": [
-                "frontend/board.js"
+                "frontend/board.js",
+                "frontend/app.js",
+                "frontend/fake-extract.js",
+                "frontend/upload-files.js"
               ],
+              "tests": ["frontend/test-fake-extract.mjs"],
               "detect": {
                 "grep": "TODO\\(pipeline\\)",
                 "path": "frontend/board.js"
