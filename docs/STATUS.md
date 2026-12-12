@@ -37,6 +37,8 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Sat 12 Dec — D5 screenshots re-captured (`docs/D5-reshoot`, main d542e24, $0): all 12 images after #120/#122, so there are no "triage:" notes, no API id and no sample badge. Numbers re-checked: evidence 837/837, 84 flags raised, the rest unchanged (0/180, 277/333, 3/3, 37/46). Video script: Becker 10 → 9 flags. Deck PDF re-exported. Left: "(roof.tile_type)" in the conflict flag (needs a v-001 keyword change, user decision); record the video.
+
 - Sat 12 Dec — Demo wording (`fix/D5-demo-wording`): a photo's evidence note reads "sorted as meter cabinet open (main subject)" instead of "triage: meter_cabinet_open (primary category)"; the visit page no longer shows the API visit id; the board drops the "Recorded sample" badge once a visit has a live API run. The conflict flag's raw topic key and values ("(roof.tile_type): corrugated_fibre_cement vs …") are in `flags/rules.py`, left to C5 (#120 open there).
 - Sat 12 Dec — D5 numbers refreshed (`docs/D5-numbers-refresh`, main 7882958, $0, 11 visits incl. voice v-001): 0/180 inventions, evidence 844/844, status right 277/333, fully right 256/333, conflicts 3/3, flags 37/46. README, deck slides 6/8, video script (the e2e test's 5 fixes: Brandl 10 issues, Becker 27→28/45 and 11→10 flags, warm-up step, reload safe, no add-photo step) and screenshots 02/05/06/07b updated. **Left: record the video, put the link in README.** Still visible to the jury (not fixed): raw keys in some notes ("triage: … (primary category)", "(roof.tile_type): corrugated_fibre_cement …"), the API visit id line, Becker's "Recorded sample" badge after a live run.
 

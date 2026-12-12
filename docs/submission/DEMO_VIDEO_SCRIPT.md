@@ -5,7 +5,7 @@ The shooting script for the submission video. It is also the fallback if the liv
 - Follows the four steps Reonic asked for (`docs/CHALLENGE.md` section 5), with a hook, business impact and a close.
 - Two test visits, both fictional: **Brandl** (step 1: a new visit is uploaded, the true asbestos flag) and **Becker** (steps 2 to 4: a bigger checklist, evidence, flags, a planner fix, one false alarm).
 - Narration: the lines under **Say**. Word count and timing: see "Timing" at the end.
-- Every number comes from `docs/submission/eval_report.md` (main 7882958, cache only, $0) or from the cache-fill cost lines in `docs/STATUS.md`.
+- Every number comes from `docs/submission/eval_report.md` (main d542e24, cache only, $0) or from the cache-fill cost lines in `docs/STATUS.md`.
 - Screenshots of every screen are in `docs/submission/img/` (named in brackets below), in case a shot has to be replaced by a still.
 
 ## Before recording
@@ -60,26 +60,26 @@ The shooting script for the submission video. It is also the fallback if the liv
 ### 1:55 - 3:15 · Step 3: gaps and conflicts, and the planner fixes one (Becker)
 
 **On screen:**
-- Click **Flags** in the top navigation: "11 flags (2 high, 5 medium, 4 low)" plus the follow-up questions [05-flags].
+- Click **Flags** in the top navigation: "10 flags (2 high, 5 medium, 3 low) · 15 follow-up questions" [05-flags].
 - Point at **High · Overlooked**: "Meter cabinet replacement likely: din rail breakers, ferraris meter, screw fuses, wooden board."
 - Point at **Medium · Missing**: "Main fuse rating unknown: the service connection box is closed. It decides whether a heat pump or wallbox fits the grid connection."
 - Point at **Medium · Conflict** on the tile type: Homeowner 19:29 "They're beaver tails, I think" vs. Installer 19:34 "…These are concrete, Frankfurt pan tiles", plus the photos [06b-conflict-flag].
 - **The fix.** Click **Checklist**. Roof card → row **Tile type** (Conflicting) [06-conflict] → click **Frankfurt pan tile**. The row says "Frankfurt pan tile · Entered by the installer". The Roof header goes from "1 to resolve" to "All settled". Progress goes from 27/45 · 18 to **28/45 · 17**. The status line says "1 answer changed · 1 flag resolved".
 - Roof card → **See all details** → scroll to **Changes**: the old AI draft struck through → Frankfurt pan tile, Installer [07-planner-edit].
-- Click **Flags**: 10 flags now (2 high, 4 medium, 4 low) [07b-flags-after-edit].
+- Click **Flags**: 9 flags now (2 high, 4 medium, 3 low) [07b-flags-after-edit].
 - No "Add photo" in the video: the photo set has no nameplate photo, and adding an unrelated cached photo (e.g. the oil boiler) creates a new, confusing "heating type: gas vs oil" conflict.
 
 **Say:**
-> Now the flags: eleven for this visit. High: the meter cabinet likely needs replacement. Screw fuses, a Ferraris meter, a wooden board. That is exactly the surprise you don't want on installation day. Medium: the main fuse rating is unknown, because the box is closed. The copilot does not guess. It asks for a photo. And here is a conflict. The homeowner said beaver tails. The consultant said Frankfurt pan. The photo reading disagrees with both. The copilot does not pick one silently. It shows every side with its evidence. The planner decides: Frankfurt pan tile. The roof is settled, progress moves to twenty-eight, the conflict flag is gone. And the history keeps the old draft and who changed it.
+> Now the flags: ten for this visit. High: the meter cabinet likely needs replacement. Screw fuses, a Ferraris meter, a wooden board. That is exactly the surprise you don't want on installation day. Medium: the main fuse rating is unknown, because the box is closed. The copilot does not guess. It asks for a photo. And here is a conflict. The homeowner said beaver tails. The consultant said Frankfurt pan. The photo reading disagrees with both. The copilot does not pick one silently. It shows every side with its evidence. The planner decides: Frankfurt pan tile. The roof is settled, progress moves to twenty-eight, the conflict flag is gone. And the history keeps the old draft and who changed it.
 
 ### 3:15 - 4:20 · Step 4: how we know it works, and one failure on screen
 
 **On screen:**
 - Still on Becker's **Flags**: point at the High Safety flag "Possible asbestos roof (corrugated fibre cement) (not confirmed …)" [05-flags, still there in 07b-flags-after-edit]. It stays after the tile fix. This is a **false alarm**: a concrete Frankfurt pan close-up was read as fibre cement.
-- Switch to deck slide 6. Point at: 0 inventions, 844/844, 277/333 (83%), 3/3, 37/46, then the red "Still fails" line.
+- Switch to deck slide 6. Point at: 0 inventions, 837/837, 277/333 (83%), 3/3, 37/46, then the red "Still fails" line.
 
 **Say:**
-> One failure we keep on screen: this asbestos flag on the Becker roof is a false alarm. The model read concrete tiles as fibre cement. The flag says "not confirmed", so a human checks it. How do we know the rest works? We built our own answer keys: eleven test visits of six kinds, including an adversarial visit with bad photos and a recorded voice memo. Five are held out: we never tuned prompts on them, but a few code fixes came from failures we saw there. Zero invented answers in a hundred and eighty items where inventing was possible. All eight hundred forty-four evidence pieces check out. Eighty-three percent of items have the right status. All three planted conflicts found, thirty-seven of forty-six flags. Still weak: free text, and a reworded checklist, where only five of twenty-four items come out right.
+> One failure we keep on screen: this asbestos flag on the Becker roof is a false alarm. The model read concrete tiles as fibre cement. The flag says "not confirmed", so a human checks it. How do we know the rest works? We built our own answer keys: eleven test visits of six kinds, including an adversarial visit with bad photos and a recorded voice memo. Five are held out: we never tuned prompts on them, but a few code fixes came from failures we saw there. Zero invented answers in a hundred and eighty items where inventing was possible. All eight hundred thirty-seven evidence pieces check out. Eighty-three percent of items have the right status. All three planted conflicts found, thirty-seven of forty-six flags. Still weak: free text, and a reworded checklist, where only five of twenty-four items come out right.
 
 ### 4:20 - 4:45 · Business impact
 
@@ -117,4 +117,4 @@ The shooting script for the submission video. It is also the fallback if the liv
 - **"How were the answer keys made?"** Written by hand. Two entries that contradicted themselves were fixed later.
 - **"Voice notes?"** Yes: a voice note is transcribed with speech-to-text and goes through the same pipeline. Test visit v-001 adds a 38 s consultant memo to a meeting; it gets 24 of 26 statuses right, and the memo's narrower stair and its control-box correction win. At $0 a new recording is uploaded but not transcribed (a paid call).
 - **"Other checklists?"** The pipeline reads item ids and options from the checklist JSON at runtime. With reworded titles every item gets a status, but only 5 of 24 are right. That is a known limit.
-- **"Where do the numbers come from?"** `docs/submission/eval_report.md`: main 7882958, cache only, $0.
+- **"Where do the numbers come from?"** `docs/submission/eval_report.md`: main d542e24, cache only, $0.

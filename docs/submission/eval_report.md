@@ -1,4 +1,4 @@
-# Evaluation report 20261212-174423-eval-submission-3
+# Evaluation report 20261212-175852-eval-submission-5
 
 11 test visits from `data/testcases/`, pipeline run from the LLM cache only (zero new-spend budget). Scored items are the ones listed in each `expected.json`; an item the pipeline did not output is **not answered**, never counted as right. Held-out visits are kept apart from development visits.
 
@@ -8,7 +8,7 @@
 |---|---|---|---|
 | Visits | 6 | 5 | 11 |
 | **Invention** (target 0) | 0 of 66 answered at-risk items (0%); 0 at risk not answered | 0 of 114 answered at-risk items (0%); 0 at risk not answered | 0 of 180 answered at-risk items (0%); 0 at risk not answered |
-| Evidence validity (target 100%) | 453/453 (100%) | 391/391 (100%) | 844/844 (100%) |
+| Evidence validity (target 100%) | 449/449 (100%) | 388/388 (100%) | 837/837 (100%) |
 | Coverage: scored items answered | 187/187 (100%) | 146/146 (100%) | 333/333 (100%) |
 | Answered items fully right (status, choice, text, exact slots) | 132/187 (71%) | 124/146 (85%) | 256/333 (77%) |
 | Status right, of answered | 143/187 (76%) | 134/146 (92%) | 277/333 (83%) |
@@ -21,7 +21,7 @@
 | Output items not in the key (not scored) | 128 (26 filled) | 114 (27 filled) | 242 (53 filled) |
 | New spend | $0.0000 (330 calls, 330 from cache) | $0.0000 (251 calls, 251 from cache) | $0.0000 (581 calls, 581 from cache) |
 | Calls refused by the zero budget | 0 (slots not fully double-checked 0, photos not inspected 0, voice notes not transcribed 0) | 0 (slots not fully double-checked 0, photos not inspected 0, voice notes not transcribed 0) | 0 (slots not fully double-checked 0, photos not inspected 0, voice notes not transcribed 0) |
-| Pipeline time (cached run) | 2.5 s | 1.8 s | 4.2 s |
+| Pipeline time (cached run) | 2.5 s | 1.6 s | 4.2 s |
 
 **Held-out photo items are not independent today:** the held-out visits reuse development photos (p-002 uses c-001's 12 photos; c-003 and p-003 share 5 photos with c-001), so held-out numbers for Image items partly repeat development numbers. Transcript items are independent.
 
@@ -50,11 +50,11 @@
 
 | Visit | kind | split | answered | fully right | invented | flags | evidence | not in key (filled) | calls (cache) | refused | contract errors |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| a-001-hedges-bad-photos | adversarial | held-out | 35/35 | 29 | 0/46 | 4/4 | 33/33 | 12 (5) | 31 (31) | 0 | 0 |
+| a-001-hedges-bad-photos | adversarial | held-out | 35/35 | 29 | 0/46 | 4/4 | 31/31 | 12 (5) | 31 (31) | 0 | 0 |
 | c-001-hoffmann-heatpump | composed | dev | 25/25 | 22 | 0/10 | 4/4 | 87/87 | 35 (2) | 65 (65) | 0 | 0 |
-| c-002-becker-hp-pv | composed | dev | 39/39 | 28 | 0/12 | 2/4 | 100/100 | 19 (7) | 53 (53) | 0 | 0 |
-| c-003-fischer-pv-battery-hp | composed | held-out | 34/34 | 28 | 0/13 | 3/4 | 110/110 | 23 (9) | 68 (68) | 0 | 0 |
-| p-001-becker-tile-uncorrected | perturbed | dev | 39/39 | 28 | 0/12 | 3/5 | 101/101 | 19 (7) | 53 (53) | 0 | 0 |
+| c-002-becker-hp-pv | composed | dev | 39/39 | 28 | 0/12 | 2/4 | 98/98 | 19 (7) | 53 (53) | 0 | 0 |
+| c-003-fischer-pv-battery-hp | composed | held-out | 34/34 | 28 | 0/13 | 3/4 | 109/109 | 23 (9) | 68 (68) | 0 | 0 |
+| p-001-becker-tile-uncorrected | perturbed | dev | 39/39 | 28 | 0/12 | 3/5 | 99/99 | 19 (7) | 53 (53) | 0 | 0 |
 | p-002-hoffmann-distance-6m20 | perturbed | held-out | 25/25 | 22 | 0/10 | 3/3 | 87/87 | 35 (2) | 65 (65) | 0 | 0 |
 | p-003-fischer-no-meter-walkthrough | perturbed | held-out | 25/25 | 21 | 0/25 | 4/5 | 88/88 | 22 (8) | 61 (61) | 0 | 0 |
 | s-001-sommer-gas-to-heatpump | synthetic | dev | 34/34 | 28 | 0/16 | 4/4 | 63/63 | 20 (8) | 41 (41) | 0 | 0 |
