@@ -1369,16 +1369,18 @@
               "title": "Hot water tank, solar thermal and existing PV",
               "status": "done",
               "task": "B4",
-              "detail": "hot_water.system / tank volume, solar_thermal.present / collector count, pv_existing.present. Measured on 48 catalog photos ($1.21): PV 4/6, solar thermal 3/4 (one PV roof read as solar thermal), hot water 2/4.",
+              "detail": "hot_water.system / tank volume, solar_thermal.present / collector count, pv_existing.present. Measured on 48 catalog photos ($1.21): PV 4/6, solar thermal 3/4 (one PV roof read as solar thermal), hot water 2/4. PV vs solar thermal is decided by code from cues (copilot.photos.panels): both collector photos are confirmed; the PV roof is unclear, so it goes to a human instead of a wrong answer.",
               "detect": {
                 "grep": "solar_thermal.collector_count",
                 "path": "backend/src/copilot/photos/inspect.py"
               },
               "files": [
-                "backend/src/copilot/photos/inspect.py"
+                "backend/src/copilot/photos/inspect.py",
+                "backend/src/copilot/photos/panels.py"
               ],
               "tests": [
-                "backend/tests/test_photo_inspect.py"
+                "backend/tests/test_photo_inspect.py",
+                "backend/tests/test_photo_panels.py"
               ],
               "updated": "2026-12-12"
             },

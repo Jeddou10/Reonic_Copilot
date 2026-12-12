@@ -36,6 +36,7 @@ from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis
+from copilot.photos.panels import panel_checker
 
 PIPELINE_VERSION = "0.2.0"
 OUT_RUNS = REPO_ROOT / "out" / "runs"
@@ -169,14 +170,17 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         return f"the customer declined it ({claim.topic})" if claim is not None else None
 
     check = slotmod.strong_checker(llm) if double_check and mode != "offline" else None
+    # PV or solar thermal is decided by code from visible cues (copilot.photos.panels); reused by the inspector
+    panel_check = panel_checker(llm) if mode != "offline" else None
     slot_results, slot_warnings = timer.stage(
-        "slots", lambda: slotmod.run(analyses, items, {p.name: p for p in visit.photos}, check, out_of_scope),
-        doubleCheck=check is not None)
+        "slots", lambda: slotmod.run(analyses, items, {p.name: p for p in visit.photos}, check, out_of_scope,
+                                     panel_check), doubleCheck=check is not None, panelCheck=panel_check is not None)
 
     # 4 photo facts: the strong model reads only the topics of each photo's categories; digits get a second read
     paths = {p.name: p for p in visit.photos}
     if inspect and mode != "offline":
-        report = timer.stage("photo_facts", lambda: inspector.run(analyses, store, paths, llm, workers=workers))
+        report = timer.stage("photo_facts", lambda: inspector.run(analyses, store, paths, llm, workers=workers,
+                                                                       panel_check=panel_check))
         timer.stages[-1].update(report.summary())
     else:
         report = None
