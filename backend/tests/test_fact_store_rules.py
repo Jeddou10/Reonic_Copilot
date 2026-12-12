@@ -654,3 +654,20 @@ def test_a_kwp_wish_in_watts_and_a_unit_label_before_digits_are_read():
     assert store.fact(ok(store, said("meter.reading_1_8_0", "kWh 48312.7", "stated", 2, "kWh 48312.7"))).value == 48312.7
     res = store.record_fact(said("meter.reading_1_8_0", "MWh 48.2", "stated", 3, "MWh 48.2"))
     assert not res.ok and "unclear" in " ".join(res.reasons)
+
+
+def test_a_number_said_with_its_own_unit_verifies_only_through_that_unit():
+    """Found while fixing #33's items: the round-trip always allowed factor 1, so 8000 for a kWp wish passed against
+    "Eight thousand watts" and 70 on an m topic against "seventy centimetres". A number said with its own unit is now
+    rescaled only by that unit; a unit in another clause ("Sixty-six hundred. Kilowatt hours.") still applies."""
+    lines = [("Speaker 2", "Eight thousand watts would be nice."), ("Speaker 1", "Seventy centimetres to the wall."),
+             ("Speaker 2", "Sixty-six hundred. Kilowatt hours."), ("Speaker 1", "A hundred and sixty litres.")]
+    store = store_with(lines, {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    for topic, value, kind, seg in [("customer.pv_size_wish", 8000, "wish", 0),
+                                    ("hp_outdoor.distance_to_neighbour_m", 70, "measured", 1),
+                                    ("hp_indoor.passage_width_cm", 160, "measured", 3)]:
+        res = store.record_fact(said(topic, value, kind, seg, lines[seg][1]))
+        assert not res.ok and "cannot be derived" in " ".join(res.reasons), (topic, value)
+    assert store.fact(ok(store, said("customer.pv_size_wish", 8, "wish", 0, lines[0][1]))).value == 8
+    assert store.fact(ok(store, said("hp_outdoor.distance_to_neighbour_m", 0.7, "measured", 1, lines[1][1]))).value == 0.7
+    assert store.fact(ok(store, said("meter.reading_1_8_0", 6600, "stated", 2, lines[2][1]))).value == 6600

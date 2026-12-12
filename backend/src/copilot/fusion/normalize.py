@@ -257,6 +257,31 @@ def quote_conversion_factors(quote: str, topic_unit: str | None) -> set[float]:
     return {1.0} | {f for u in named if (f := unit_factor(u, topic_unit)) is not None}
 
 
+# a clause ends at punctuation followed by a space or the end ("7.4" and "48,213" stay whole)
+_CLAUSE_END = re.compile(r"[,.;:!?](?=\s|$)")
+
+
+def roundtrip_readings(quote: str, topic_unit: str | None, year: bool = False) -> list[tuple[set[float], set[float]]]:
+    """(number readings, factors) per clause of the quote, for the round-trip check. A clause whose number carries its
+    own unit ("seventy centimetres", "8000 watts") is rescaled only by that unit's conversion: 70 must not verify on an
+    m topic, nor 8000 for a kWp wish. Other clauses use the quote-level factors ("Sixty-six hundred. Kilowatt hours.":
+    the unit is in the next clause)."""
+    fallback = quote_conversion_factors(quote, topic_unit)
+    out = []
+    for clause in _CLAUSE_END.split(strip_compound_units(quote, topic_unit)):
+        cands = number_candidates(clause, year=year)
+        if not cands:
+            continue
+        t, tied = clause.replace("°", " deg "), set()
+        for pattern, unit in _UNIT_WORDS:
+            if pattern.search(t):
+                tied.add(unit)
+                t = pattern.sub(" ", t)  # 'kilowatt hours' must not also count as 'kilowatt'
+        factors = {f for u in tied if (f := unit_factor(u, topic_unit)) is not None} if tied else fallback
+        out.append((cands, factors))
+    return out
+
+
 def conversion_factors(topic_unit: str | None) -> set[float]:
     """Every factor a real unit conversion into `topic_unit` can apply (1 always). Used by the round-trip check."""
     out = {1.0}

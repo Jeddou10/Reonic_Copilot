@@ -12,12 +12,10 @@ from copilot.fusion.models import Fact, SpeakerRole, Verification
 from copilot.fusion.normalize import (
     norm_id,
     norm_text,
-    number_candidates,
     parse_date,
     parse_spelled_id,
-    quote_conversion_factors,
     quote_in,
-    strip_compound_units,
+    roundtrip_readings,
 )
 from copilot.fusion.topics import Topic
 
@@ -115,16 +113,17 @@ def verify_fact(
 def _roundtrip(fact: Fact, topic: Topic, quote: str) -> bool | None:
     """True/False when the check applies, None when it does not (enum, bool and text values are judgements)."""
     if topic.value_type == "number" and isinstance(fact.value, (int, float)):
-        # "a metre twenty" is 1.20 m: its "twenty" must not verify a value of 20 (other numbers in the quote still do)
-        cands = number_candidates(strip_compound_units(quote, topic.unit), year=topic.is_year)
+        # "a metre twenty" is 1.20 m: its "twenty" must not verify a value of 20 (other numbers in the quote still do).
+        # Rescale only by a real unit conversion into the topic's unit ("seventy centimetres" -> 0.7 m), never by an
+        # arbitrary power of ten (a pitch of 4 must not pass for "forty degrees"), only by the units the quote names
+        # ("Ten kilowatt hours." must not verify 10000 kWh through the Wh factor), and a number said with its own unit
+        # only by that unit's conversion ("seventy centimetres" must not verify 70 m)
+        readings = roundtrip_readings(quote, topic.unit, year=topic.is_year)
+        cands = set().union(*(c for c, _ in readings))
         if not cands:
             return False
         v = float(fact.value)
-        # rescale only by a real unit conversion into the topic's unit ("seventy centimetres" -> 0.7 m), never by an
-        # arbitrary power of ten (a pitch of 4 must not pass for "forty degrees"), and only by the units the quote
-        # names: "Ten kilowatt hours." must not verify 10000 kWh through the Wh factor
-        factors = quote_conversion_factors(quote, topic.unit)
-        if any(abs(c * f - v) <= 1e-6 * max(1.0, abs(v)) for c in cands for f in factors):
+        if any(abs(c * f - v) <= 1e-6 * max(1.0, abs(v)) for cs, fs in readings for c in cs for f in fs):
             return True
         # "ten, twelve metres?" recorded as 11
         return fact.kind in {"estimated", "hedged"} and len(cands) >= 2 and min(cands) <= v <= max(cands)
