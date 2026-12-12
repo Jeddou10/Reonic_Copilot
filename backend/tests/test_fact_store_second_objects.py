@@ -82,6 +82,7 @@ def test_two_meter_numbers_on_one_entity_are_a_conflict_not_a_correction(n, main
 def test_second_meter_on_its_own_entity_fills_both_items():
     store = real_store(1)
     ok(store, said("meter.number", T1_MAIN[1], *T1_MAIN))
+    ok(store, said("meters.merge_needed", True, 150, "Then we'd merge those into one."))  # the item's condition (#43)
     store.add_entity("meter:attic", label="attic flat meter")
     ok(store, said("meter.number", T1_ATTIC[1], *T1_ATTIC, entity="meter:attic"))
     main = store.claim("meter:main", "meter.number")
@@ -134,3 +135,47 @@ def test_second_tank_on_its_own_entity_keeps_the_main_tank_volume():
     assert store.claim("hot_water:boiler", "hot_water.tank_volume_l").value == 200
     draft = draft_for_item(store, item_link(MORE_HOT_WATER))
     assert draft.status == "filled" and [c.value for c in draft.claims if c.topic == "hot_water.tank_volume_l"] == [300]
+
+
+# ------------------------------------------------------------------------------------- review of #45
+
+
+def unit_store(*lines: tuple[str, str]) -> FactStore:
+    segs = [Segment(index=i, time=1.0 + 4 * i, speaker=sp, text=t) for i, (sp, t) in enumerate(lines)]
+    store = FactStore(VisitContext(visit_id="unit", segments=segs, photos={"meter.jpeg"}))
+    store.set_speaker("Speaker 1", "consultant")
+    store.set_speaker("Speaker 2", "homeowner")
+    return store
+
+
+def test_readings_and_fuses_keep_the_spoken_self_correction():
+    """A misread reading or fuse is far likelier than a second object: only meter and cabinet numbers changed."""
+    store = unit_store(("Speaker 1", "Forty-eight thousand two hundred thirteen."), ("Speaker 1", "Sorry, 48231."),
+                       ("Speaker 1", "Main fuse is 63 A."), ("Speaker 1", "No, 50 A."))
+    ok(store, said("meter.reading_1_8_0", 48213, 0, "Forty-eight thousand two hundred thirteen."))
+    ok(store, said("meter.reading_1_8_0", 48231, 1, "48231"))
+    ok(store, said("scb.main_fuse_rating", "63A", 2, "63 A"))
+    ok(store, said("scb.main_fuse_rating", "50A", 3, "50 A"))
+    assert store.claim("meter:main", "meter.reading_1_8_0").value == 48231
+    fuse = store.claim("service_connection_box:main", "scb.main_fuse_rating")
+    assert fuse.status != "conflict" and len(fuse.superseded) == 1
+
+
+def test_a_weaker_agreeing_statement_does_not_move_the_question_away_from_the_consultant():
+    store = unit_store(("Speaker 1", T1_MAIN[1]), ("Speaker 2", "One E S Y one one six one two zero four nine three seven, I think."),
+                       ("Speaker 1", T1_ATTIC[1]))
+    ok(store, said("meter.number", T1_MAIN[1], 0, T1_MAIN[1]))
+    ok(store, said("meter.number", "1ESY1161204937", 1, "One E S Y one one six one two zero four nine three seven", kind="hedged"))
+    ok(store, said("meter.number", T1_ATTIC[1], 2, T1_ATTIC[1]))
+    (q,) = [q for q in store.open_questions() if q.topic == "meter.number" and q.reason == "conflict"]
+    assert q.target == "consultant", q
+
+
+def test_two_reads_of_one_photo_get_no_second_meter_hint():
+    store = unit_store(("Speaker 1", "Let me photograph the meter."))
+    for stage, value, etype in (("photo_inspector", "1ESY1161204937", "photo"), ("ocr", "1ESY1161204987", "ocr")):
+        ok(store, {"topic": "meter.number", "value": value, "kind": "observed", "confidence": 0.85,
+                   "extractedBy": {"stage": stage}, "evidence": [{"type": etype, "file": "meter.jpeg"}]})
+    claim = store.claim("meter:main", "meter.number")
+    assert "second meter" not in (claim.explanation or "")
+    assert not any("second meter" in q.question for q in store.open_questions())
