@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — costSafety names missing model settings instead of blaming spending (A5)
+
+- **Decided:** `run_visit` records `run.json.modelNamesMissing` (the empty ones of `COPILOT_VISION_MODEL`, `COPILOT_TEXT_MODEL`, `COPILOT_STT_MODEL` for the run's LLM; the key is left out when none is missing, so normal runs are unchanged). Refine records its own when it made an LLM. `cost_safety` then says "…not analysed because the model names are not set (… empty in .env), so no model answer could be read, not even from the cache" instead of "because spending is off (maxUsd 0)".
+- **Why:** without a model name every call fails before the cache is read (the cache key contains the model), so an API started without `.env` returned an empty run and blamed spending. Found by the D3 live test, which lost time on it. Checked live on c-001 at $0: without names 0 calls and the new sentence; with the names only (no key) 65/65 from the cache, "Complete", no new key in run.json.
+- **Rejected:** reading the settings when the result is shown (a rebuilt visit must report what its run had, as `cost_safety` reads run.json only); parsing the `LLMConfigError` text out of the photo notes (fragile).
+- Owner: A5 API.
+
 ## 2026-12-12 — Voice notes: one segment per sentence, approximate times from audio pauses (C6)
 
 - **Decided:** replaces the handoff of "Voice notes produce the existing transcript JSON (C6)". `transcribe_voice_note` splits the recognizer text with the analyst's sentence rule (`sources._SENTENCE_BREAK`, so a correction stays with the sentence it corrects); each segment is an exact, stripped substring of the text. Each sentence start is estimated locally (`copilot.transcript.voice_timing`): decode once with PyAV (mono, 8 kHz), 25 ms frame energy, silence = 20 dB under the recording's own 90th-percentile level, pauses ≥ 0.25 s; place the sentence by its character share across the speech span and snap to the nearest pause end (or the speech onset) within 1.5 s that is later than the previous sentence; without one, keep the estimate. Times are non-decreasing, first = speech onset, rounded to 0.1 s; any decoding problem gives 0.0 (the transcript is never lost). Computed after the cached STT call, so the cache key is unchanged.
