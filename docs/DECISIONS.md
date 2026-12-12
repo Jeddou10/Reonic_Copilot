@@ -2,6 +2,14 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — First test visit: composed from transcript 3, PV block not scored (D4)
+
+- **`c-001-hoffmann-heatpump`** pairs transcript 3 (heat pump visit, Hoffmann) with 12 catalog photos chosen by their labels to fit that house (oil boiler, basement spot, solar thermal roof, wall penetrations, outdoor spot near the boundary, Ferraris meter, service connection box), plus deliberate traps: the photos show 2 collectors while the homeowner says 3, no nameplate photo, one unusable photo.
+- **PV-block items are not scored**: the customer postpones PV ("maybe next year, maybe not at all"), so whether those items are in scope is a planner's call. Only items we are certain about are listed (25), as the build-test-case skill says.
+- **The under-sink water heater counts as a current-heating photo** (the catalog lists it there); the outside wall-penetration photo in the outdoor-location slot is left as a precision miss (secondary match).
+- Rejected: a visit with all 48 photos (several houses: conflicts that a real visit would not have).
+- Owner: workstream D (asked by the user, 2026-12-12).
+
 ## 2026-12-12 — Stronger vision step: sol at xhigh effort as the inspector's fallback (B4)
 
 - **Searched for a stronger OpenAI vision model** (user request; about $5.30 spent). Above `gpt-5.6-sol` only the pro models exist (`gpt-5.5-pro`, $30/$180 per 1M tokens). On the hard cases pro was never better than sol at `xhigh` reasoning effort: same meter reading `48312.7` on `r6syot` ($1.23 and 145 s vs $0.046 and 14 s), and the PV roof `1q04fs` stays ambiguous for both. **Rejected: gpt-5.5-pro** (no gain, 25-30x the cost, 10x slower).
