@@ -254,15 +254,17 @@ def _chained(context: Turn, old: tuple[Turn, int] | None, turn: Turn) -> bool:
 
 def _answer_revised(g: Grounded) -> bool:
     """A far revision whose earlier answer is no recorded fact still reaches its question when the dialogue shows it:
-    a question from someone else, answered in the very next turn, revised by the same speaker with a correction or
-    revision word and no hedge (c-003: "When would you want it done?" / "As soon as possible." / ... / "Let's be
-    realistic. Two, three months from now.")."""
+    a turn ending in a question from someone else, answered in the very next turn, revised by the same speaker with a
+    revision word, no hedge and no question (c-003: "When would you want it done?" / "As soon as possible." / ... /
+    "Let's be realistic. Two, three months from now."). Plain correction words are not enough here: "Could you
+    actually do ...?" asks and "No, ... is too late" rejects; neither settles a wish (review of PR #89)."""
     question, answer = g.context, g.old[0] if g.old else None
     if question is None or answer is None:
         return False
     text = g.turn.text
-    return ("?" in question.text and question.speaker != answer.speaker and answer.index == question.index + 1
-            and bool(LINK_CUE.search(text) or REVISION_CUE.search(text)) and not HEDGE.search(text))
+    return (question.text.rstrip().endswith("?") and question.speaker != answer.speaker
+            and answer.index == question.index + 1 and "?" not in text
+            and bool(REVISION_CUE.search(text)) and not HEDGE.search(text))
 
 
 def _content_words(text: str) -> set[str]:
