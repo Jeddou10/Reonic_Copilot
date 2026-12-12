@@ -1,5 +1,5 @@
-"""Grounding keeps true facts (eval at c-001, c-002, s-001): the customer without an object key, meter numbers read
-out after "let me read the numbers" and spelled out, a topic question 4-8 short turns before the answer."""
+"""Grounding keeps true facts (eval at c-001, c-002, c-003): the customer without an object key, meter ids spelled out
+near the word "meter", a far topic question the quote names again. And refuses the false ones a review found."""
 from __future__ import annotations
 
 from test_transcript_analyst import FakeText, anchor, candidate, role, transcript
@@ -44,7 +44,7 @@ def test_another_property_stays_refused_without_object_key():
 
 # ------------------------------------------------------------------------------------------------ meter numbers
 
-def test_a_spelled_out_meter_number_after_let_me_read_the_numbers_is_kept():
+def test_a_spelled_out_meter_id_a_turn_after_two_active_meters_is_kept():
     store, report = _run([INSTALLER, OWNER, ("I", "Two active meters. Let me read the numbers. This is the main one."),
                           ("I", MAIN)], [candidate(3, MAIN, topic="meter.number", value="1ESY1161204937")])
     assert [f.value for f in store.facts.values()] == ["1ESY1161204937"], report.refused
@@ -52,8 +52,8 @@ def test_a_spelled_out_meter_number_after_let_me_read_the_numbers_is_kept():
 
 def test_a_misread_spelled_out_meter_number_is_refused():
     """"One" is the digit 1, not the letter I."""
-    store, report = _run([INSTALLER, OWNER, ("I", "Let me read the numbers."), ("I", MAIN)], [
-        candidate(3, MAIN, topic="meter.number", value="IESY1161204937")])
+    store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {MAIN}")], [
+        candidate(2, MAIN, topic="meter.number", value="IESY1161204937")])
     assert not store.facts and report.refused["unsupported_value"] == 1
 
 
@@ -72,11 +72,11 @@ def test_spoken_ids_split_at_sentences():
 
 # ------------------------------------------------------------------------------------------------ context reach
 
-def test_a_topic_question_six_turns_before_the_answer_is_in_reach():
-    segments = [INSTALLER, OWNER, ("I", "And the tank?"), *[("H", "Hm.")] * 5,
-                ("H", "Three hundred litres, two coils.")]
-    store, report = _run(segments, [candidate(8, "Three hundred litres", topic="hot_water.tank_volume_l", value=300,
-                                              context=anchor(2, "And the tank?"))])
+def test_a_far_topic_question_is_in_reach_when_the_quote_names_the_same_thing():
+    segments = [INSTALLER, OWNER, ("H", "And the tank next to it is the solar tank."), *[("I", "Hm.")] * 5,
+                ("I", "And the tank, three hundred litres, two coils.")]
+    store, report = _run(segments, [candidate(8, "And the tank, three hundred litres", topic="hot_water.tank_volume_l",
+                                              value=300, context=anchor(2, "And the tank next to it is the solar tank."))])
     assert [f.value for f in store.facts.values()] == [300], report.refused
 
 
@@ -100,3 +100,35 @@ def test_one_span_read_with_two_kinds_but_one_value_is_kept_with_the_cautious_ki
         candidate(2, MAIN, topic="meter.number", value="1ESY1161204937", kind="measured"),
         candidate(2, MAIN, topic="meter.number", value="1ESY1161204937", kind="stated")])
     assert [(f.value, f.kind) for f in store.facts.values()] == [("1ESY1161204937", "stated")], report.refused
+
+
+# ------------------------------------------------------------------------------------------------ review: no new false facts
+
+def test_a_meter_reading_after_let_me_read_the_numbers_is_no_meter_number():
+    store, report = _run([INSTALLER, OWNER, ("I", "Let me read the numbers."),
+                          ("I", "The reading is two seven five one nine four.")], [
+        candidate(3, "two seven five one nine four", topic="meter.number", value="275194")])
+    assert not store.facts and report.refused["identifier_needs_context"] == 1
+
+
+def test_another_propertys_meter_read_out_earlier_is_refused():
+    store, report = _run([INSTALLER, OWNER, ("H", "I can read the meter numbers. First my brother's, from Bonn."),
+                          ("I", "Go ahead."), ("H", MAIN)], [
+        candidate(4, MAIN, topic="meter.number", value="1ESY1161204937")])
+    assert not store.facts and report.refused["identifier_needs_context"] == 1
+
+
+def test_a_far_context_across_a_change_of_subject_is_refused():
+    segments = [INSTALLER, OWNER, ("I", "And the meter cabinet?"), ("H", "Basement."),
+                ("I", "And the service connection box?"), ("H", "Next to it."), ("I", "May I open it?"), ("H", "Sure."),
+                ("I", "That has to be replaced, no question.")]
+    store, report = _run(segments, [
+        candidate(8, "That has to be replaced", topic="meter_cabinet.replacement_needed", value="yes",
+                  context=anchor(2, "And the meter cabinet?"))])
+    assert not store.facts and report.refused["context_out_of_reach"] == 1
+
+
+def test_a_property_fact_without_object_key_is_still_refused():
+    store, report = _run([INSTALLER, OWNER, ("H", "It is a detached house.")], [
+        candidate(2, "It is a detached house.", topic="property.type", value="detached", object_key=None)])
+    assert not store.facts and report.refused["unverified_scope_or_object"] == 1

@@ -34,9 +34,9 @@ def test_two_spans_for_two_objects_are_both_kept():
 
 
 def test_context_far_away_is_refused():
-    segments = [INSTALLER, OWNER, ("I", "How steep is the roof?"), *[("H", "Hm.")] * 9, ("H", "35 degrees.")]
+    segments = [INSTALLER, OWNER, ("I", "How steep is the roof?"), *[("H", "Hm.")] * 5, ("H", "35 degrees.")]
     store, report = _run(segments, ROLES, [
-        candidate(12, "35 degrees", value=35, context=anchor(2, "How steep is the roof?"))])
+        candidate(8, "35 degrees", value=35, context=anchor(2, "How steep is the roof?"))])
     assert not store.facts and report.refused.get("context_out_of_reach") == 1
 
 

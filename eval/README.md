@@ -22,12 +22,13 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 ## Latest results
 
 **After the C2 grounding fixes (2026-12-12, `fix/C2-ground-keeps-true-facts` on main 51d1185, cache only, $0; same transcript
-cache):** inventions 0 of 165 answered at-risk items; evidence 653/653; scored items answered 287 of 307; status right
-**225/287** of answered (78%, was 216), 225/307 of all scored (73%); fully right 203/287 (was 188); choice right 62/94
+cache):** inventions 0 of 165 answered at-risk items; evidence 652/652; scored items answered 287 of 307; status right
+**226/287** of answered (79%, was 216), 226/307 of all scored (74%); fully right 201/287 (was 188); choice right 60/94
 (was 59); conflict recall 2/2; flag recall 26/40. Freetext status right 23/58 (was 13), text match **20/52** (was 8):
-meter numbers spelled out after "let me read the numbers", customer wishes without an object key, and values whose topic
-question is 4-8 turns back are now kept. Still missing: s-002's meter number (correction check, spelling alphabet) and
-the date of birth (no topic for personal data). Report: `eval/results/<time>-eval-c2-merged/report.md` (local).
+spelled-out meter ids, customer wishes without an object key, and a far context the quote names again are now kept.
+Still missing: s-002's meter number (correction check, spelling alphabet), the corrected timeline in c-002/p-001 (its
+context is 7 turns back and shares no word with the answer) and the date of birth (no topic for personal data).
+Report: `eval/results/<time>-eval-c2-review/report.md` (local).
 
 **With transcript facts (2026-12-12, main 461c65a, cache only, $0; transcript cache filled once with sol for $6.89):**
 inventions 0 of 165 answered at-risk items; evidence 634/634; scored items answered 172 -> **287 of 307** (94%); status
