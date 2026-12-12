@@ -126,3 +126,15 @@ The status is `queued`, `transcribing`, `analysing`, `applied`, `not_analysed`, 
 The House assistant also reads `GET .../voice-notes/{noteId}/transcript` for the server STT sidecar (`404` until available; `Cache-Control: private, no-store`). Note status exposes `hasTranscript`, even if fact extraction is still pending or refused. `/api/health.voiceNotes` advertises an effective `maxUsd` and an `analysisUnavailable` explanation when new paid analysis is unavailable. `COPILOT_API_VOICE_NOTE_MAX_USD` can explicitly permit only voice-note spending while keeping the rest of the API at $0. **Stop & send** submits the recording immediately, without displaying an audio player. Closing the panel while recording cancels it; hitting the recording limit keeps an unsent note. Sending a note, selecting a file under **Upload & send audio**, or retrying analysis uses the operator's voice-note cap when enabled. On-device live text is preview-only and is never submitted as evidence.
 
 Voice notes are limited to 10 MB (or the lower server file limit), with a default 120-second duration (`COPILOT_VOICE_NOTE_MAX_SECONDS`). The browser requests at most $0.10 per note, or less if the service allows less. Direct API requests can use the machine's remaining budget when spending is open and no note-specific cap is set. Applied note replay uses saved transcript and Fact Store inputs, not a model call. The original visit's normal cache-only rebuild still needs its original cache.
+
+## Visit submissions
+
+`GET /api/input/visits/{page_id}/submissions` returns the chronological feed defined in
+`contracts/site_submission.schema.json`. It includes the source channel, original note or private media URL,
+transcript, analysis, follow-up, and processing state for each submission. The session cookie also authorizes
+the media URL. WhatsApp sender IDs, message IDs and link tokens are internal.
+
+`POST /api/input/session` initializes the site's browser session. `POST /api/input/visits/{page_id}/submissions`
+accepts multipart with one `text` or `file` and returns `{id, status: "uploaded"}` once the original is saved.
+`POST /api/input/visits/{page_id}/link` issues `{url, expires_at}` for a single-use WhatsApp link.
+Intake analysis is displayed in the feed and does not create checklist answers.

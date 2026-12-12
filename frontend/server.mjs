@@ -28,6 +28,7 @@ const publicFiles = new Map([
   ['/api-client.js', 'api-client.js'],
   ['/fake-extract.js', 'fake-extract.js'],
   ['/upload-files.js', 'upload-files.js'],
+  ['/site-inputs.js', 'site-inputs.js'],
   ['/reonic_logo.png', 'reonic_logo.png'],
   ['/reonic_logo_mark.png', 'reonic_logo_mark.png'],
   ['/vendor/jspdf.umd.min.js', 'vendor/jspdf.umd.min.js'],
@@ -164,8 +165,71 @@ function photoName(path) {
   return /^[A-Za-z0-9][A-Za-z0-9 ._()-]*\.(?:jpe?g|png|webp)$/i.test(name) ? [path, name] : null;
 }
 
+const apiPort = Number(process.env.VISITLENS_API_PORT ?? 8000);
+const MAX_UPLOAD_BODY = 17 * 1024 * 1024;
+const MAX_WEBHOOK_BODY = 1024 * 1024;
+const REQUEST_HEADERS = ['content-type', 'content-length', 'range'];
+const RESPONSE_HEADERS = [
+  'content-type', 'content-length', 'cache-control', 'accept-ranges', 'content-range',
+  'content-disposition', 'x-content-type-options', 'set-cookie',
+];
+
+function selectedHeaders(headers, names) {
+  return Object.fromEntries(names.filter((name) => headers[name] !== undefined).map((name) => [name, headers[name]]));
+}
+
+function proxyInput(request, response, path, extraHeaders, bodyLimit) {
+  const length = request.headers['content-length'];
+  if (bodyLimit !== undefined && Number(length) > bodyLimit) {
+    return json(response, 413, { detail: 'The request is too large.' });
+  }
+  const headers = selectedHeaders(request.headers, [...REQUEST_HEADERS, ...extraHeaders]);
+  const upstream = httpRequest({ hostname: '127.0.0.1', port: apiPort, method: request.method, path, headers }, (result) => {
+    response.writeHead(result.statusCode, selectedHeaders(result.headers, RESPONSE_HEADERS));
+    result.on('error', () => response.destroy());
+    result.pipe(response);
+  });
+  upstream.setTimeout(30000, () => upstream.destroy());
+  upstream.on('error', () => {
+    if (response.writableEnded) return;
+    if (response.headersSent) response.destroy();
+    else json(response, 503, { detail: 'The site input service is unavailable.' });
+  });
+  response.on('close', () => upstream.destroy());
+  request.on('error', () => upstream.destroy());
+  if (length === undefined && bodyLimit !== undefined) {
+    let bytes = 0;
+    request.on('data', (chunk) => {
+      bytes += chunk.length;
+      if (bytes <= bodyLimit || response.writableEnded) return;
+      request.unpipe(upstream);
+      if (response.headersSent) response.destroy();
+      else json(response, 413, { detail: 'The request is too large.' });
+      upstream.destroy();
+    });
+  }
+  request.pipe(upstream);
+}
+
+function websiteInput(request, response, path) {
+  const { method, headers, socket } = request;
+  const hosts = [`localhost:${socket.localPort}`, `127.0.0.1:${socket.localPort}`];
+  if (!hosts.includes(headers.host) || (headers.origin && headers.origin !== `http://${headers.host}`)) {
+    return json(response, 403, { detail: 'Open the visit on the local website.' });
+  }
+  const visitPath = /^\/api\/input\/visits\/[a-z0-9-]+\/(submissions|link|submissions\/[a-zA-Z0-9_-]+\/media)$/.exec(path)?.[1];
+  if (method === 'POST' && (path === '/api/input/session' || ['link', 'submissions'].includes(visitPath))) {
+    return proxyInput(request, response, path, ['cookie'], visitPath === 'submissions' ? MAX_UPLOAD_BODY : undefined);
+  }
+  if ((method === 'GET' && visitPath === 'submissions') || (['GET', 'HEAD'].includes(method) && visitPath?.endsWith('/media'))) {
+    return proxyInput(request, response, path, ['cookie']);
+  }
+  return json(response, 404, { detail: 'Unknown site input endpoint.' });
+}
+
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, 'http://localhost').pathname;
+  if (path.startsWith('/api/input/')) return websiteInput(request, response, path);
   if (path === '/api/updates' && request.method === 'POST') return receiveUpdates(request, response);
   if (path === '/api/updates' && request.method === 'GET') return json(response, 200, log);
   if (path === '/api/stream' && request.method === 'GET') return stream(request, response);
@@ -214,3 +278,22 @@ server.listen(port, 'localhost', () => {
   console.log(`Pipeline updates: POST http://localhost:${server.address().port}/api/updates`);
   console.log(`Copilot API: /api/visits is forwarded to ${API.origin} (VISITLENS_API)`);
 });
+
+if (process.env.VISITLENS_WEBHOOK_PORT) {
+  const webhook = createServer((request, response) => {
+    let url;
+    try {
+      url = new URL(request.url, 'http://localhost');
+    } catch {
+      return json(response, 400, { detail: 'Invalid webhook URL.' });
+    }
+    if (url.pathname !== '/api/whatsapp/webhook' || !['GET', 'POST'].includes(request.method)) {
+      return json(response, 404, { detail: 'Unknown webhook endpoint.' });
+    }
+    return proxyInput(request, response, url.pathname + url.search, ['x-hub-signature-256'],
+      request.method === 'POST' ? MAX_WEBHOOK_BODY : undefined);
+  });
+  webhook.listen(Number(process.env.VISITLENS_WEBHOOK_PORT), '127.0.0.1', () => {
+    console.log(`WhatsApp webhook only: http://127.0.0.1:${webhook.address().port}/api/whatsapp/webhook`);
+  });
+}

@@ -74,6 +74,20 @@ class Settings(BaseSettings):
     copilot_api_max_upload_mb: float = Field(default=300.0, gt=0, allow_inf_nan=False)
     """Largest request body, all files together (413 above it)."""
 
+    # Shared website and WhatsApp intake. These model overrides only affect intake.
+    openai_model: str = ""
+    openai_transcription_model: str = ""
+    copilot_input_max_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    copilot_input_price_in_per_m: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    copilot_input_price_out_per_m: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    whatsapp_access_token: str = Field(default="", repr=False)
+    whatsapp_phone_number_id: str = ""
+    whatsapp_business_number: str = ""
+    whatsapp_verify_token: str = Field(default="", repr=False)
+    whatsapp_app_secret: str = Field(default="", repr=False)
+    whatsapp_api_version: str = ""
+    public_base_url: str = ""
+
     @property
     def api_cors_origins(self) -> list[str]:
         return [o.strip() for o in self.copilot_api_cors_origins.split(",") if o.strip()]
