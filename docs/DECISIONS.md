@@ -23,6 +23,22 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - Committing the whole eval run folder: large, and it duplicates pipeline output.
   - Quoting older counts (669/669 on 1515c22, 672/672 on a9b24da): main moved on, so the eval was re-run on the final main.
 - Owner: D5 demo and submission.
+## 2026-12-12 — Hardening and privacy before the freeze (#99, #100, #101, #103, #105, #106)
+
+Six small fixes so the pipeline is safe to demo and to hand over. Each was a separate PR with its own test.
+- **Spend numbers fail closed (#100).** A vision price, `max_usd` or `--max-usd` that is NaN, infinite or negative is refused: CLIs exit with an argparse error, code callers get `ValueError`, and `CostLog.check_budget` refuses non-finite numbers as a backstop. Before, `--max-usd nan` kept the full machine budget and turned cache-only off. Rejected: reading NaN as 0, which hides the typo.
+- **Transcript text in Langfuse has a switch (#105).** `COPILOT_TRACE_TEXT` sits next to `COPILOT_TRACE_IMAGES` and defaults to 1, because all test data is fictional and the traces are our debugging tool. **Set it to 0 for real customer data.** With 0, the `text_json` input and output, voice-note transcripts and `contract_errors` score comments are replaced by sizes. Tokens, cost, latency, model and prompt version are still traced. The `client.py` docstring wrongly said transcripts were not traced; it now describes the real behaviour. Rejected: default 0, which would lose today's traces; hashing the text, which still leaks its size and adds nothing.
+- **The Fact Store snapshot is validated (#101).** `contracts/fact_store.schema.json` is checked in `run_visit` and refine. Errors go into the existing run.json `contractErrors` list with the prefix `fact_store: `, so the eval, the API and the scores show them with no contract change. Rejected: a separate field that every consumer would have to learn.
+- **Refine folders use the slug (#103).** The path is `out_root/<slug_visit_id>/<time>-refine`, like `run_visit`, so a refine run sits next to its pipeline runs and cannot leave `out_root`.
+- **One broken photo never fails the visit (#99).** A file triage cannot read or decode becomes `unusable`, with the note "cannot decode image" or "cannot read file", the fallback category, zeroed metrics and no model call. Ingest and the API still refuse such files first; triage is the backstop for code-built visits and refine. An unreadable file is hashed by name, so two of them never share an id.
+- **A flag that lost all its evidence is removed (#106).** Grounding records the removal in `grounding.json removedFlags[]` and `run.json grounding.flagsRemoved`. Flags that never had evidence stay: today these are the 27 `missing` gap flags (missing photo, passage not measured, main fuse unknown). Rejected: keeping a warning with no evidence in front of the planner.
+- **Result:** the cache-only eval ($0, 514 of 514 calls from cache) gives an identical `metrics.json` on main d0f7f0c and on main with these six commits reverted. Status right is 235/307, fully right 209, flag recall 25/40, 0 inventions and evidence 672/672. Contract errors are 0 and flags removed are 0 on all 10 visits. `pytest -m "not llm"` gives 1050 passed; ruff is clean.
+- **Known, not changed before the freeze:**
+  - The grounding quote matcher is stricter than `fusion/verify.quote_in` (contiguous segments, number boundaries, no NFKC). With #106, a real safety flag whose quote is accepted when the fact is written but rejected in grounding would be removed rather than shown with empty evidence. It has not happened in any run. Fix it by sharing one matcher, in its own PR.
+  - The follow-up of a removed rule flag stays.
+  - `FactStore.save()` without a `run_dir` still uses the raw visit id. Nothing calls it.
+  - An error message on a failed trace is not filtered by `COPILOT_TRACE_TEXT`.
+- Owner: hardening (supervisor session), implementer agents per PR.
 
 ## 2026-12-12 — Tricky dialogue resolves no wrong value (C2 transcript grounding, M3/M4/M5)
 
