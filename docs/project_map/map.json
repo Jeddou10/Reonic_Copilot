@@ -2248,6 +2248,25 @@
               "updated": "2026-12-12"
             },
             {
+              "id": "fs.secondobject",
+              "title": "Second meter or tank: its own entity; ids are never corrected automatically",
+              "detail": "Transcripts 1 and 2: the main meter's number, then the attic's (or the mother's) on meter:main; the correction chain kept the later one and \"Meter number\" got the wrong meter. exact_id topics skip the automatic same-speaker correction (a misread id needs supersedes); two ids on one entity are a conflict whose question asks about a second meter (consultant when one speaker read both). A second meter or tank goes on its own entity (meter:attic, hot_water:boiler); the fact-store skill says so, tests cover both on real segments.",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py",
+                ".claude/skills/fact-store/SKILL.md"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_second_objects.py"
+              ],
+              "detect": {
+                "grep": "def _second_object_hint",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "updated": "2026-12-12"
+            },
+            {
               "id": "fs.bands",
               "title": "Number agreement on the active checklist's ranges",
               "detail": "compare.py uses the topic's buckets copied from the example checklist; drafting already reads each checklist's ranges.",
