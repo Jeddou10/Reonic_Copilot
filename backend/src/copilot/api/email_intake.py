@@ -3,9 +3,10 @@
 The flow for one email:
 1. parse_email: sender, subject, body text, and the attachments the intake accepts (photos, audio, .txt).
 2. match_visit: which visit the email is about. Code first ($0): exactly one visit's family name or street
-   appears in the email. Otherwise the text model picks a visit and quotes the words that name it; code
-   checks every quote is really in the email and names that visit. No proof means no visit: the email
-   waits under "Unassigned emails" for a person to pick one (flag, never invent).
+   appears in the email. By default an email that names no visit this way is ignored: not stored, never sent
+   to a model, so a normal inbox can be read. With EMAIL_REVIEW_UNMATCHED on, the text model picks a visit
+   and quotes the words that name it; code checks every quote is really in the email and names that visit.
+   No proof means no visit: the email waits under "Unassigned emails" (flag, never invent).
 3. The store keeps the email as submissions (the text, then one per attachment), and the same
    SubmissionProcessor as the website and WhatsApp analyses each one.
 
@@ -257,7 +258,11 @@ class EmailIntake:
         parts = email_parts(parsed)
         if not parts:
             return []
-        page, reason = match_visit(parsed, self.store.profiles(), self.ask_model)
+        review = self.settings.email_review_unmatched
+        page, reason = match_visit(parsed, self.store.profiles(), self.ask_model if review else None)
+        if page is None and not review:
+            self.store.ignore_email(parsed.message_id)
+            return []
         if parsed.skipped:
             reason += " Not read: " + ", ".join(parsed.skipped) + "."
         ids = self.store.receive_email(parsed.message_id, page=page, sender=parseaddr(parsed.sender)[1] or parsed.sender,

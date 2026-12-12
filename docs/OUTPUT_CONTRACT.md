@@ -142,8 +142,10 @@ Intake analysis is displayed in the feed and does not create checklist answers.
 **Email (D9).** The server reads a mailbox over IMAP (read-only) and stores each new email once, by Message-ID,
 as submissions with `channel: "email"`: the subject and body as one `text` submission, then one per photo, audio
 or `.txt` attachment. Email submissions have no browser session: every session sees them on their visit's page.
-An email goes to a visit only when exactly one visit's family name or street appears in it, or when the text model
-names a visit with quotes that code finds in the email and that name that visit. Otherwise it waits:
+An email goes to a visit only when exactly one visit's family name or street appears in it. By default any other
+email is ignored: not stored and never sent to a model, so a normal inbox can be read. With
+`EMAIL_REVIEW_UNMATCHED=true`, the text model may name a visit with quotes that code finds in the email and that
+name that visit; otherwise the email waits for a person:
 
 - `POST /api/input/visits/{page_id}/profile` with `{name, address}` tells the server a visit exists (the website
   sends it for every visit it lists). Matching only knows visits sent this way.

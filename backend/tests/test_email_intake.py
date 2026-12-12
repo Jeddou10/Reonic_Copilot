@@ -97,7 +97,8 @@ def test_model_is_asked_only_when_the_code_finds_no_single_visit():
 
 def test_stored_email_is_visible_on_every_session_and_can_be_assigned(tmp_path):
     store = Submissions(tmp_path)
-    intake = EmailIntake(settings(tmp_path, email_since="2026-12-01"), store, lambda submission: None, None)
+    intake = EmailIntake(settings(tmp_path, email_since="2026-12-01", email_review_unmatched=True), store,
+                         lambda submission: None, None)
     for profile in PROFILES:
         store.save_profile(profile["page"], profile["name"], profile["address"])
     ids = intake.handle(make_email("Becker here: the heating is in the basement.",
@@ -156,7 +157,8 @@ def test_poll_reads_the_mailbox_read_only_and_stores_each_email_once(tmp_path):
     imap = FakeImap({b"1": make_email("Lindenweg 24: meter photo follows."),
                      b"2": make_email("No address here.", message_id="<m2@example.test>")})
     intake = EmailIntake(settings(tmp_path, email_imap_user="me@example.test", email_imap_password="app-password",
-                                  email_since="2026-12-12"), store, analysed.append, None, imap_factory=imap)
+                                  email_since="2026-12-12", email_review_unmatched=True), store, analysed.append, None,
+                         imap_factory=imap)
     assert intake.enabled
     assert intake.poll_once() == 2
     assert intake.poll_once() == 0
@@ -167,7 +169,8 @@ def test_poll_reads_the_mailbox_read_only_and_stores_each_email_once(tmp_path):
 
 def test_routes_save_profiles_list_and_assign_emails(tmp_path):
     store = Submissions(tmp_path)
-    config = settings(tmp_path, email_imap_user="me@example.test", email_imap_password="app-password")
+    config = settings(tmp_path, email_imap_user="me@example.test", email_imap_password="app-password",
+                      email_review_unmatched=True)
     app = FastAPI()
     app.include_router(input_router(store, config, lambda submission: ""))
     client = TestClient(app)
@@ -183,3 +186,20 @@ def test_routes_save_profiles_list_and_assign_emails(tmp_path):
     assert client.post(f"/api/input/email/{email_id}/assign", json={"page": "becker"}).json()["moved"] == 1
     assert client.post(f"/api/input/email/{email_id}/assign", json={"page": "becker"}).status_code == 404
     assert [row["channel"] for row in client.get("/api/input/visits/becker/submissions").json()["submissions"]] == ["email"]
+
+
+def test_default_ignores_emails_that_name_no_visit_and_never_asks_the_model(tmp_path):
+    store = Submissions(tmp_path)
+    store.save_profile("becker", "Becker residence", "Lindenweg 24, Munich")
+    asked, analysed = [], []
+    imap = FakeImap({b"1": make_email("Lindenweg 24: meter photo follows."),
+                     b"2": make_email("Your bank statement is ready.", message_id="<bank@example.test>")})
+    intake = EmailIntake(settings(tmp_path, email_imap_user="me@example.test", email_imap_password="app-password"),
+                         store, analysed.append, lambda payload: asked.append(payload), imap_factory=imap)
+    assert intake.poll_once() == 1
+    assert asked == [] and len(analysed) == 1
+    assert store.unassigned_emails() == []
+    assert intake.poll_once() == 0  # the ignored email is remembered, not read again
+    with store.database() as db:
+        ignored = db.execute("SELECT * FROM emails WHERE message_id='<bank@example.test>'").fetchone()
+    assert ignored["sender"] == "" and ignored["subject"] == ""  # nothing about it is kept

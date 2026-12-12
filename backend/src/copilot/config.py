@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     email_poll_seconds: int = Field(default=30, ge=10)
     # Only emails received on or after this day (YYYY-MM-DD) are read; empty means the day the server starts.
     email_since: str = ""
+    # Off (default): an email that names no visit is ignored, not stored, never sent to a model, so a normal
+    # inbox can be read. On: such emails go to the text model, then wait under "Unassigned emails".
+    email_review_unmatched: bool = False
     public_base_url: str = ""
 
     @property

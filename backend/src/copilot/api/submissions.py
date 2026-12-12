@@ -291,6 +291,11 @@ class Submissions:
         with self.database() as db:
             return db.execute("SELECT 1 FROM emails WHERE message_id=?", (message_id,)).fetchone() is not None
 
+    def ignore_email(self, message_id: str) -> None:
+        """Remember an email that named no visit, so it is not read again. Nothing else is kept."""
+        with self.database(write=True) as db:
+            db.execute("INSERT OR IGNORE INTO emails VALUES (?, '', '', ?, 'ignored')", (message_id, utc_now()))
+
     def receive_email(self, message_id: str, *, page: str | None, sender: str, subject: str, reason: str,
                       parts: list[tuple[str, str | None, str | None, bytes | None]]) -> list[str]:
         """Store one email as submissions: parts are (type, text, filename, data). Returns their ids,
