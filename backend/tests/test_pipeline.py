@@ -69,6 +69,17 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     # 7 item answering ran; offline nothing was analysed, so no Radio/Checkbox/Freetext item is claimed missing
     assert stages["item_answering"] == "done" and res.analysed == set()
     assert stages["photo_facts"] == "skipped" and "inspect.json" not in names  # offline: no model, no photo facts
+    # 6 cross-check ran after both extractors and before the items are answered; offline it closes nothing
+    order = [s["stage"] for s in res.run["stages"]]
+    assert stages["cross_check"] == "done" and order.index("photo_facts") < order.index("cross_check") < order.index("assembly")
+    cross = res.run["crossCheck"]
+    assert cross["conflicts"] == [] and cross["closedTranscriptQuestions"] == 0
+    # offline no photo was inspected: required photo topics wait for the inspector; with no transcript, no gap is
+    # sent to the transcript (talk-only gaps go straight to the consultant)
+    assert cross["openQuestions"]["inspector"] > 0 and cross["openQuestions"]["consultant"] > 0
+    assert set(cross["openQuestions"]) == {"inspector", "consultant"}
+    entry = next(s for s in res.run["stages"] if s["stage"] == "cross_check")
+    assert entry["conflicts"] == 0 and entry["closedTranscriptQuestions"] == 0
     # 8 grounding ran on the photo answers: every placed file is a photo of this visit, so nothing changed
     assert stages["grounding"] == "done" and "grounding.json" in names
     assert stages["flag_rules"] == "done"  # 9 flag rules ran on the (empty) Fact Store

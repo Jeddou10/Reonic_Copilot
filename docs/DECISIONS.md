@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Cross-Check is an explicit pipeline stage that only resolves and reports (C3, X3)
+
+- **Decision:** stage 6 `cross_check` (`copilot.fusion.crosscheck.run(store, stages)`) runs in `run_visit` after transcript facts and photo facts and before the items are answered; refine reruns it (code only). It resolves every claim, closes `transcript` gap questions as consultant follow-ups when stage 5 completed every window with no error, and writes a small summary to `run.json.crossCheck`. The dispute rules stay in the resolver. Review of #76: `sides` counts distinct values (a photo-vs-photo tie has 2), and the Fact Store closes an escalated follow-up (`askedBy: escalated:<id>`) when its claim resolves, so a planner's answer removes it from the open questions.
+- **Why:** the item answerer reads only the Fact Store (D1), so the stage adds no second source of truth; making it explicit shows the step in `run.json` and gives transcript questions an owner, like the inspector closes the photo questions it cannot answer.
+- **Rejected:** a `cross_check.json` file and CrossCheckReport dataclasses (cut in D1: nobody reads them); closing transcript questions after a partial or reused stage 5 (an unread window may hold the answer); model calls (docs/research/cross-check.md, model-call gate).
+- Owner: C3 (Cross-Check builder).
+
 ## 2026-12-12 — Frontend: plain ES-module pages with a Node static server (VisitLens), not Vite + React (D1)
 
 - **Decided:** the frontend is VisitLens, built outside the repo and copied into `frontend/`: plain ES modules, no build step, no npm dependencies, a small `server.mjs` that serves the pages and reads organizer data from `data/raw/`.

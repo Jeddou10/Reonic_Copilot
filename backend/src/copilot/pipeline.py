@@ -38,7 +38,7 @@ from copilot.answering import answer_items
 from copilot.checklist import engine as checklist_engine
 from copilot.config import REPO_ROOT, settings
 from copilot.flags import rules as flag_rules
-from copilot.fusion import FactStore, VisitContext
+from copilot.fusion import FactStore, VisitContext, crosscheck
 from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
 from copilot.grounding import GroundingReport
 from copilot.grounding import verify as ground
@@ -353,6 +353,9 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
                              "note": "offline mode" if mode == "offline" else "inspect=False"})
 
+    # 6 cross-check: photo vs. talk once both extractors wrote their facts (the rules live in the resolver)
+    cross = timer.stage("cross_check", lambda: crosscheck.run(store, timer.stages))
+    timer.stages[-1].update(crosscheck.stage_info(cross))
     analysed = sources_analysed(timer.stages)
     checked = answer_and_check(visit, items, item_map, store, analyses, slot_results, timer, analysed=analysed)
     assembly, grounding, flags, followups = checked.assembly, checked.grounding, checked.flags, checked.followups
@@ -377,6 +380,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         "answeredItems": len(assembly.items), "checklistItems": sum(i["type"] not in ("Title", "Description") for i in items),
         "photos": photo_counts(analyses),
         "photoFacts": report.summary() if report else None,
+        "crossCheck": cross,
         "grounding": grounding.summary(),
         "checklist": {**assembly.summary(), "segmentProgress": assembly.progress,
                       "hiddenItems": assembly.visibility.hidden, "undecidedItems": assembly.visibility.undecided},

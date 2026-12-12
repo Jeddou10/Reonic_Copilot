@@ -390,8 +390,11 @@ class FactStore:
         )
         self._claims[key] = claim
         if claim.status in {"resolved"} and not questions:
+            # the gap is filled: its question is answered, and so is the follow-up it was escalated to (a transcript
+            # or photo question passed on to the consultant, then answered by the planner)
             for q in self.questions.values():
-                if (q.entity, q.topic) == key and q.status == "open" and q.asked_by == "resolver":
+                if (q.entity, q.topic) == key and q.status == "open" and (
+                        q.asked_by == "resolver" or (q.asked_by or "").startswith("escalated:")):
                     q.status = "answered"
         self._replace_resolver_questions(key, questions)
 
