@@ -18,7 +18,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -73,6 +73,8 @@ class SlotResult:
     """True once the strong-model double-check ran for this slot."""
     unusable: list[tuple[str, str]] = field(default_factory=list)
     """(file, problems) of matching photos that triage marked unusable: the photo exists but needs a retake."""
+    doubts: list[str] = field(default_factory=list)
+    """Why a human must confirm the placed photos (e.g. the panel check could not tell PV from solar thermal)."""
 
 
 # ------------------------------------------------------------------------------------------------ loading
@@ -135,8 +137,11 @@ def _set_status(res: SlotResult) -> None:
         return
     confirmed = any(p.confirmed_by == "strong_check" for p in res.placements)
     side_note, verify_note = _SIDE_NOTE, f"To confirm on the photo: {slot.verify}."
-    res.notes = [n for n in res.notes if n not in (side_note, verify_note)]  # recomputed after every change
-    if slot.verify and not confirmed:
+    res.notes = [n for n in res.notes if n not in (side_note, verify_note, *res.doubts)]  # recomputed every time
+    if res.doubts:
+        res.status = "needs_human"
+        res.notes += res.doubts
+    elif slot.verify and not confirmed:
         res.status = "needs_human"
         res.notes.append(verify_note)
     elif not confirmed and not any(p.primary for p in res.placements):
@@ -147,6 +152,37 @@ def _set_status(res: SlotResult) -> None:
 
 
 _SIDE_NOTE = "Only photos where this is a side subject (secondary category); please confirm."
+
+
+# ------------------------------------------------------------------------------------------------ PV or solar thermal
+
+def check_panels(results: list[SlotResult], photo_dir: PhotoDir, panel_check) -> None:
+    """Photos in a PV or solar thermal slot: the panel check (copilot.photos.panels) decides the kind from visible
+    cues. The slot's kind -> kept and confirmed; the other kind or no panels -> removed with a note; unclear, both
+    kinds, or a failed check -> kept, and the slot needs a human."""
+    from copilot.photos.panels import PANEL_CATEGORIES
+
+    for res in results:
+        kinds = {PANEL_CATEGORIES[c] for c in res.slot.categories if c in PANEL_CATEGORIES}
+        if not kinds or not res.placements:
+            continue
+        kept = []
+        for p in res.placements:
+            try:
+                v = panel_check(_photo_path(photo_dir, p.file))
+            except Exception as exc:  # noqa: BLE001 - keep the photo, a human decides
+                res.doubts.append(f"{p.file}: the panel check failed ({type(exc).__name__}); please confirm the kind.")
+                kept.append(p)
+                continue
+            if v.kind in kinds:
+                kept.append(replace(p, reason=f"{p.reason}; {v.text()}", confirmed_by="strong_check"))
+            elif v.kind in ("pv", "solar_thermal", "none"):
+                res.notes.append(f"Removed {p.file}: {v.text()}.")
+            else:
+                kept.append(replace(p, reason=f"{p.reason}; {v.text()}"))
+                res.doubts.append(f"{p.file}: {v.text()}; please confirm PV or solar thermal.")
+        res.placements = kept
+        _set_status(res)
 
 
 # ------------------------------------------------------------------------------------------------ strong-model double-check
@@ -402,7 +438,8 @@ def slots_by_file(results: list[SlotResult]) -> dict[str, list[str]]:
 
 def run(analyses: list[PhotoAnalysis], checklist_items: list[dict], photo_dir: PhotoDir | None = None,
         check: Checker | None = None,
-        out_of_scope: Callable[[str], str | None] | None = None) -> tuple[list[SlotResult], list[str]]:
+        out_of_scope: Callable[[str], str | None] | None = None,
+        panel_check: Callable[[Path], Any] | None = None) -> tuple[list[SlotResult], list[str]]:
     """Assign, then (if a checker is given) double-check empty required slots. Returns results and warnings.
 
     `out_of_scope(item_id)` returns why an item's product was declined (e.g. no heat pump wanted), or None. Such slots
@@ -418,6 +455,8 @@ def run(analyses: list[PhotoAnalysis], checklist_items: list[dict], photo_dir: P
                                       notes=[f"Suggested not applicable: {declined[s.item_id]}."]))
         else:
             results.append(by_part[s.part_id])
+    if panel_check is not None and photo_dir is not None:
+        check_panels(results, photo_dir, panel_check)  # before the double-check: a removed photo leaves a gap
     if check is not None and photo_dir is not None:
         double_check_missing(results, analyses, photo_dir, check)
     return results, warnings
@@ -430,6 +469,7 @@ __all__ = [
     "SlotResult",
     "assign",
     "candidates_for",
+    "check_panels",
     "double_check_missing",
     "flags_and_followups",
     "image_answers",

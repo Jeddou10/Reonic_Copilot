@@ -59,6 +59,8 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="PAID: strong-model double-check of empty required slots")
     ap.add_argument("--max-usd", type=float, default=0.30, help="hard cap on NEW spend with --check")
     ap.add_argument("--label", default="")
+    ap.add_argument("--panels", action="store_true",
+                    help="PAID: PV vs solar thermal panel check on photos in those slots (one strong call per photo)")
     ap.add_argument("--skip-loo", action="store_true", help="skip leave-one-out (saves most of the --check cost)")
     args = ap.parse_args()
 
@@ -69,18 +71,33 @@ def main() -> int:
     expected = {e["file"]: set(e.get("best_slot_part_ids") or []) for e in catalog}
     photo_dir = settings.data_raw / "images"
 
-    check, log, spent = None, None, 0.0
-    if args.check:
+    check, log, spent, panel_check = None, None, 0.0, None
+    if args.check or args.panels:
         from copilot.llm import LLM, CostLog
+        from copilot.photos.panels import panel_checker
         log = CostLog(settings.copilot_cache_dir / "cost_log.jsonl")
         spent = log.total_usd()
         cfg = settings.model_copy(update={"copilot_machine_budget_usd": min(settings.copilot_machine_budget_usd,
                                                                            spent + args.max_usd)})
-        check = slotmod.strong_checker(LLM(cfg))
+        llm = LLM(cfg)
+        check = slotmod.strong_checker(llm) if args.check else None
+        panel_check = panel_checker(llm) if args.panels else None
 
     slots, warnings = slotmod.load_slots(items)
     full = slotmod.assign(analyses, slots)
     full_score = pairs_score(full, expected)
+    panel_lines = []
+    if panel_check is not None:
+        slotmod.check_panels(full, photo_dir, panel_check)
+        for r in full:
+            if r.placements and any(c in ("existing_pv", "solar_thermal") for c in r.slot.categories) or \
+                    any(n.startswith("Removed ") for n in r.notes):
+                panel_lines.append(f"- {r.slot.label}: {r.status}")
+                panel_lines += [f"  - {p.file[23:29]} ({p.confirmed_by}): {p.reason}" for p in r.placements]
+                panel_lines += [f"  - note: {n}" for n in r.notes]
+        full_score_panels = pairs_score(full, expected)
+    else:
+        full_score_panels = None
 
     # Full visit first (the real use), then leave-one-out: a budget cap then cuts the less important part.
     if check is not None:
@@ -106,6 +123,7 @@ def main() -> int:
     out = RESULTS / f"{datetime.now():%Y%m%d-%H%M%S}-slots{'-' + args.label if args.label else ''}"
     out.mkdir(parents=True, exist_ok=True)
     metrics = {"triage": str(tri_path.relative_to(REPO_ROOT)), "warnings": warnings, "full": full_score,
+               "fullPanels": full_score_panels,
                "fullChecked": full_score_checked, "leaveOneOut": loo,
                "leaveOneOutFalseFill": sum(x["status"] == "filled" for x in loo),
                "leaveOneOutNeedsHuman": sum(x["status"] == "needs_human" for x in loo)}
@@ -121,6 +139,11 @@ def main() -> int:
     for s in full_score["perSlot"]:
         lines.append(f"| {s['slot']} | {'y' if s['required'] else ''} | {s['status']} | {s['got']} | {s['expected']} "
                      f"| {s['tp']} | {', '.join(f[23:29] for f in s['extra'])} | {', '.join(f[23:29] for f in s['missed'])} |")
+    if full_score_panels is not None:
+        fp = full_score_panels["pairs"]
+        lines += ["", "## After the PV / solar thermal panel check", "",
+                  f"Pairs: precision {fp['precision']}, recall {fp['recall']} (tp {fp['tp']}, fp {fp['fp']}, fn {fp['fn']})", "",
+                  *panel_lines]
     if full_score_checked is not None:
         fc = full_score_checked
         lines += ["", "## After the strong-model double-check", "",

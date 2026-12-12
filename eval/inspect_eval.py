@@ -149,6 +149,7 @@ def main() -> int:
     ap.add_argument("--max-usd", type=float, default=0.0, help="hard cap on NEW spend (0 = cache only)")
     ap.add_argument("--only", default="", help="comma-separated substrings of file names")
     ap.add_argument("--label", default="")
+    ap.add_argument("--workers", type=int, default=4, help="parallel calls; 1 keeps a --max-usd cap exact")
     args = ap.parse_args()
 
     tri_path = (args.triage or latest_triage()).resolve()
@@ -166,7 +167,7 @@ def main() -> int:
     cfg = settings.model_copy(update={"copilot_machine_budget_usd": min(settings.copilot_machine_budget_usd,
                                                                        spent + args.max_usd)})
     store = FactStore(VisitContext.from_files(None, list(paths.values()), visit_id="catalog"))
-    report = inspector.run(analyses, store, paths, LLM(cfg))
+    report = inspector.run(analyses, store, paths, LLM(cfg), workers=args.workers)
 
     rows, counts = [], {}
     for a in analyses:
