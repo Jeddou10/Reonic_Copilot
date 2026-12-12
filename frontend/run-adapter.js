@@ -121,7 +121,15 @@ function patchesFor(answer, item, extraNote, { merge = false, photoSrc = photoUr
       const alternativeValue = plainValue(alternative.partIds?.length ? { partIds: alternative.partIds, labels: [].concat(alternative.value ?? []) } : alternative.value, item);
       if (alternativeValue !== undefined) options.push({ value: alternativeValue, excerpts: excerptsOf(alternative.evidence) });
     }
-    if (options.length) patch.options = options;
+    // The photo and the transcript can name the same value: one button per value, with both sources' quotes.
+    const unique = new Map();
+    for (const option of options) {
+      const key = JSON.stringify(option.value);
+      const seen = unique.get(key);
+      if (!seen) unique.set(key, { ...option });
+      else if (option.excerpts?.length) seen.excerpts = [...new Set([...(seen.excerpts ?? []), ...option.excerpts])];
+    }
+    if (unique.size) patch.options = [...unique.values()];
   }
   if (!patch.note) delete patch.note;
   return [patch];

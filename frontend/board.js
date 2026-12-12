@@ -512,6 +512,8 @@ try {
   template = await response.json();
   render();
   apiUp = await health;
+  // "New visit" opened while the API was still starting: switch it to the API form (unless it is sending).
+  if (dialog.open && !sending) setDialogMode();
   if (apiUp) await syncApiVisits();
 } catch (error) {
   console.error(error);

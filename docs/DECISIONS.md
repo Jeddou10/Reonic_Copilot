@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — The API result names the speakers' roles; the API loads the pipeline at startup (D5 demo path)
+
+- **Decided:** `GET /api/visits/{id}/result` also returns `speakers: {label: role}` from the run's Fact Store, and the visit page names who said a quote from it ("Installer", "Homeowner", "Other person", "Video"; the label when the role is unknown). The API imports the pipeline in a background thread at startup, and the page waits up to 30 s for `/api/health`; a "New visit" dialog opened meanwhile switches to the API form when the health answer comes.
+- **Why:** an independent end-to-end test of the demo script on main found (1) the first `/api/health` after a cold start took 22 s, the board gave up after 3 s and silently made a simulated Brandl card; (2) uploaded visits labelled Speaker 2 "Homeowner" although in Brandl Speaker 2 is the consultant. Both are visible in the demo video.
+- **Rejected:** a separate `/speakers` endpoint (one more request per page load); guessing roles in the browser (the role pass already exists in the Fact Store).
+- Owner: D5 demo path (frontend and A5 API).
+
 ## 2026-12-12 — costSafety names missing model settings instead of blaming spending (A5)
 
 - **Decided:** `run_visit` records `run.json.modelNamesMissing` (the empty ones of `COPILOT_VISION_MODEL`, `COPILOT_TEXT_MODEL`, `COPILOT_STT_MODEL` for the run's LLM; the key is left out when none is missing, so normal runs are unchanged). Refine records its own when it made an LLM. `cost_safety` then says "…not analysed because the model names are not set (… empty in .env), so no model answer could be read, not even from the cache" instead of "because spending is off (maxUsd 0)".
