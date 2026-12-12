@@ -18,17 +18,10 @@ from copilot.fusion.normalize import (
     parse_date,
     parse_number,
     parse_spelled_id,
+    unit_factor,
+    unit_in_text,
 )
 from copilot.fusion.topics import OTHER_PREFIX, Topic, TopicCatalog
-
-# unit conversions into the topic's unit: (given, topic) -> factor
-UNIT_FACTORS = {
-    ("cm", "m"): 0.01, ("mm", "m"): 0.001, ("m", "cm"): 100, ("mm", "cm"): 0.1,
-    ("w", "kw"): 0.001, ("wp", "kwp"): 0.001, ("kw", "kwp"): 1, ("kwh", "kwh"): 1,
-    ("litre", "l"): 1, ("liter", "l"): 1, ("litres", "l"): 1, ("liters", "l"): 1, ("°", "deg"): 1,
-    ("degree", "deg"): 1, ("degrees", "deg"): 1, ("metre", "m"): 1, ("meter", "m"): 1, ("metres", "m"): 1,
-    ("meters", "m"): 1, ("centimetres", "cm"): 1, ("centimeters", "cm"): 1,
-}
 
 
 def entity_type(entity_id: str) -> str:
@@ -53,6 +46,7 @@ def check_and_normalize(
 
     if topic and fi.kind not in topic.eligible_kinds:
         errors.append(f"kind '{fi.kind}' is not allowed for topic '{topic.key}' (allowed: {', '.join(topic.eligible_kinds)})")
+    errors += _check_kind_evidence(fi)
 
     errors += _check_evidence(fi, context)
     if not allow_user and any(e.type == "user" for e in fi.evidence):
@@ -73,6 +67,25 @@ def check_and_normalize(
     elif value is None:
         errors.append("value is required")
     return ({"entity": entity, "value": value, "candidates": candidates or None, "unit": unit}, errors)
+
+
+# The kind decides the precedence, so it must fit the evidence: a talk fact labelled 'observed' would outrank
+# every statement. 'measured', 'estimated' and 'inferred' may come from any source (tape, drone, document, code; a
+# distance judged by eye on a photo is an estimate, which ranks below every statement and is capped at 0.6).
+SEEN_KINDS = {"observed", "absent_observed"}
+SAID_KINDS = {"stated", "hedged", "wish", "proposal", "announced"}
+SEEN_EVIDENCE = {"photo", "ocr"}
+SAID_EVIDENCE = {"transcript", "voice_note", "email", "user"}
+
+
+def _check_kind_evidence(fi: FactIn) -> list[str]:
+    types = {e.type for e in fi.evidence}
+    if fi.kind in SEEN_KINDS and not types & SEEN_EVIDENCE:
+        return [f"kind '{fi.kind}' means seen in a photo: it needs photo or ocr evidence (got {sorted(types)})"]
+    if fi.kind in SAID_KINDS and not types & SAID_EVIDENCE:
+        return [(f"kind '{fi.kind}' means said or written: it needs transcript, voice_note or email evidence "
+                 f"(got {sorted(types)}); use 'observed' for what a photo shows, 'estimated' for a guess by eye")]
+    return []
 
 
 def _check_evidence(fi: FactIn, ctx: VisitContext) -> list[str]:
@@ -134,17 +147,19 @@ def normalize_value(topic: Topic, fi: FactIn) -> tuple[Any, list[Any], str | Non
             return None, [], topic.unit, []
         if isinstance(raw_value, str) and topic.special and norm_enum(raw_value) in topic.special:
             return norm_enum(raw_value), [], topic.unit, []
-        factor = 1.0
-        if fi.unit and topic.unit and fi.unit.lower() != topic.unit.lower():
-            factor = UNIT_FACTORS.get((fi.unit.lower(), topic.unit.lower()))
-            if factor is None:
-                return None, [], None, [f"unit '{fi.unit}' cannot be converted to '{topic.unit}' for '{topic.key}'"]
-        v, cands, err = parse_number(raw_value, fi.unit or topic.unit, year=topic.is_year)
+        # the unit: the `unit` field, else a unit word inside the value ("seventy centimetres"), else the topic's
+        given = fi.unit
+        if given is None and isinstance(raw_value, str) and topic.unit:
+            given = unit_in_text(raw_value)
+        factor = unit_factor(given, topic.unit)
+        if factor is None:
+            return None, [], None, [f"unit '{given}' cannot be converted to '{topic.unit}' for '{topic.key}'"]
+        v, cands, err = parse_number(raw_value, given or topic.unit, year=topic.is_year)
         if err:
             return None, [], None, [f"{topic.key}: {err}"]
         extra = []
         for c in cands_in:
-            cv, _, cerr = parse_number(c, fi.unit or topic.unit, year=topic.is_year)
+            cv, _, cerr = parse_number(c, given or topic.unit, year=topic.is_year)
             if not cerr and cv is not None:
                 extra.append(cv)
         value = clean_number(v * factor)

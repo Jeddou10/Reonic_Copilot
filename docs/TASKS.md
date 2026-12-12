@@ -30,7 +30,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | C1 | Speaker role inference (consultant, homeowner, other people, media) with evidence | todo |
 | C2 | Transcript fact extraction in overlapping time windows; every fact cites segment indices; keep hedges and corrections | todo |
 | C0 | Fact Store core per `docs/FACT_STORE.md`: Pydantic models from `contracts/fact_store.schema.json`, `record_fact` gate, normalizer (numbers in words, spelled ids), snapshot to `out/runs/` | done (`copilot.fusion`, branch `feat/C0-fact-store`) |
-| C3 | Resolver: correction chains, compare methods, precedence, claim statuses, open questions (`docs/FACT_STORE.md` sections 5 and 6), unit tests from section 9 | done (code part); open: an LLM `text_judge` via `copilot.llm` for `text` topics |
+| C3 | Resolver: correction chains, compare methods, precedence, claim statuses, open questions (`docs/FACT_STORE.md` sections 5 and 6), unit tests from section 9 | done (code part; second-review rule fixes 2026-12-12, `fix/C3-fact-store-rules`); open: an LLM `text_judge` via `copilot.llm` for `text` topics, and the deferred review items in `docs/FACT_STORE.md` section 12 |
 | C3b | Item-topic map for the example checklist (`scripts/build_item_topic_map.py`, `data/catalog/item_topic_map.json`) and `draft_for_item` for C4 | done |
 | C4 | Item answering: choice items from `draft_for_item` in code; one LLM call per segment only for Freetext wording and items without topics, structured outputs from item types; explicit unknown | todo |
 | C5 | Flag rules and follow-up questions (see `docs/DOMAIN.md` flag table) | todo |

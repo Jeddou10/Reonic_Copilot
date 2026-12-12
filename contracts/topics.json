@@ -138,7 +138,7 @@
         "stated"
       ],
       "cardinality": "single",
-      "notes": "Whether the customer wants PV in this project. False when they decline or postpone it ('first the heating, the PV maybe next year'): the checklist parts for it are then suggested not applicable. Never from the consultant's proposal.",
+      "notes": "Whether the customer wants PV in this project. False when they decline it or postpone it to a later project: the checklist parts for it are then suggested not applicable. Never from the consultant's proposal.",
       "personalData": false
     },
     {
@@ -154,7 +154,7 @@
         "stated"
       ],
       "cardinality": "single",
-      "notes": "Whether the customer wants a heat pump in this project. False when they decline or postpone it ('first the heating, the PV maybe next year'): the checklist parts for it are then suggested not applicable. Never from the consultant's proposal.",
+      "notes": "Whether the customer wants a heat pump in this project. False when they decline it or postpone it to a later project: the checklist parts for it are then suggested not applicable. Never from the consultant's proposal.",
       "personalData": false
     },
     {
@@ -926,7 +926,7 @@
         "pellet",
         "other"
       ],
-      "notes": "Watch slips such as 'my heat pump, sorry, my oil heating'.",
+      "notes": "Watch for slips the speaker corrects at once (one heating type named, then corrected to another): the correction counts.",
       "cardinality": "single",
       "eligibleKinds": [
         "observed",
@@ -1092,7 +1092,7 @@
       "flags": [
         "access_too_narrow"
       ],
-      "notes": "Measured beats estimated: 'about eighty' vs 'seventy-six clear'.",
+      "notes": "Measured beats estimated: a measured clear width wins over a rough guess.",
       "cardinality": "single",
       "eligibleKinds": [
         "observed",
@@ -1192,7 +1192,7 @@
       "flags": [
         "outdoor_unit_close_to_neighbour"
       ],
-      "notes": "Compare buckets too: 7.40 m measured vs '10-12 m' guessed land in different options.",
+      "notes": "Compare buckets too: a measured distance and a guessed one can land in different checklist options.",
       "cardinality": "single",
       "eligibleKinds": [
         "observed",

@@ -67,6 +67,10 @@ def precedence(fact: Fact, catalog: TopicCatalog) -> tuple[float, str]:
         key = "measured"
     elif fact.kind in {"observed", "absent_observed"}:
         key = "observed"
+    elif fact.kind == "wish" and fact.speaker_role == "consultant":
+        # a wish belongs to the customer: the consultant repeating it ("so ten kWh then") or noting it in a voice
+        # note still counts, but never outranks what the customer said
+        return order.index("stated:other_present") + 0.25, "wish:consultant"
     elif fact.kind in {"stated", "wish", "announced"}:
         role = fact.speaker_role if fact.speaker_role in {"consultant", "homeowner", "other_present"} else "other_present"
         key = f"stated:{role}"
@@ -120,7 +124,7 @@ def resolve_topic(
     base = {"entity": entity.id, "topic": topic.key}
 
     if topic.multi:
-        return _resolve_multi(entity, topic, eligible, explicit_superseded, required, ctx, catalog)
+        return _resolve_multi(entity, topic, eligible, explicit_superseded, required, ctx, catalog, settings)
 
     if not eligible:
         waiting = sum(1 for f in facts if f.status == "active" and waits_for_speaker(f))
@@ -191,9 +195,10 @@ def resolve_topic(
             questions.append(_missing_question(entity, topic, ctx))
         return claim, questions
 
-    # personal data only from an explicit statement by the right person
+    # personal data only from an explicit statement by the right person, or typed in by the planner
     if topic.personal_data and not any(
-        m.fact.kind == "stated" and m.fact.speaker_role in PERSONAL_DATA_ROLES for m in win.members
+        m.fact.source == "user" or (m.fact.kind == "stated" and m.fact.speaker_role in PERSONAL_DATA_ROLES)
+        for m in win.members
     ):
         claim.status = "needs_human"
         claim.explanation = "Personal data is only taken from an explicit statement by the customer side."
@@ -241,11 +246,12 @@ def resolve_topic(
 
 def _resolve_multi(
     entity: Entity, topic: Topic, eligible: list[Fact], superseded: list[str], required: bool, ctx: VisitContext,
-    catalog: TopicCatalog,
+    catalog: TopicCatalog, settings: ResolveSettings | None = None,
 ) -> tuple[Claim, list[OpenQuestion]]:
     """Multi-valued topics: the union of values, but each value follows the same rules as a single topic:
-    present vs absent is decided by precedence (tie -> conflict), and values seen only on low-quality photos
-    are not filled."""
+    present vs absent is decided by precedence (tie -> conflict), values seen only on low-quality photos are not
+    filled, and a value whose independent sources stay below `min_confidence` (a lone hedge) is not filled either."""
+    settings = settings or ResolveSettings()
     base = {"entity": entity.id, "topic": topic.key}
     if not eligible:
         claim = Claim(**base, status="unknown", superseded=superseded, rule="multi:no_eligible_fact",
@@ -278,7 +284,7 @@ def _resolve_multi(
                 side = "absent" if f.kind == "absent_observed" else "present"
                 support.setdefault(v, {"present": [], "absent": []})[side].append(f)
 
-    present, absent, weak, tied, opposing = [], [], [], [], []
+    present, absent, weak, unsure, tied, opposing = [], [], [], [], [], []
     for v, sides in support.items():
         best_p = min((precedence(f, catalog)[0] for f in sides["present"]), default=math.inf)
         best_a = min((precedence(f, catalog)[0] for f in sides["absent"]), default=math.inf)
@@ -287,6 +293,8 @@ def _resolve_multi(
         elif best_p < best_a:
             if all(low(f) for f in sides["present"]):
                 weak.append(v)
+            elif _independent_confidence(sides["present"]) < settings.min_confidence:
+                unsure.append(v)  # same rule as a single topic: a lone hedge needs a human
             else:
                 present.append(v)
                 opposing += [f.id for f in sides["absent"]]
@@ -302,6 +310,9 @@ def _resolve_multi(
         notes.append(f"Seen as absent: {', '.join(map(str, absent))}.")
     if weak:
         notes.append(f"Only on low-quality photos, not filled: {', '.join(map(str, weak))}.")
+    if unsure:
+        notes.append(f"Too unsure to fill (confidence below {settings.min_confidence}, e.g. a lone hedge): "
+                     f"{', '.join(map(str, unsure))}.")
     if tied:
         notes.append(f"Equally strong sources disagree on: {', '.join(map(str, tied))}.")
     # Photo and talk name different values and share none ("a small heater under the sink" vs a photo of a tank).
@@ -318,9 +329,9 @@ def _resolve_multi(
         sides = "; ".join(f"{src}: {', '.join(sorted(map(str, by_source[src])))}" for src in sorted(by_source))
         notes.append(f"Sources name different values and share none ({sides}). Both may be true: confirm.")
 
-    status = "conflict" if tied else "needs_human" if (weak and not present) else "resolved"
+    status = "conflict" if tied else "needs_human" if ((weak or unsure) and not present) else "resolved"
     claim = Claim(**base, value=value, status=status, winner=None, fact_ids=sorted(f.id for f in eligible),
-                  opposing=sorted(set(opposing)), superseded=superseded, candidates=(weak + tied) or None,
+                  opposing=sorted(set(opposing)), superseded=superseded, candidates=(weak + unsure + tied) or None,
                   cross_source_disagreement=bool(opposing) or bool(disjoint), rule="multi:union",
                   confidence=round(min(conf, 0.99), 3), explanation=" ".join(notes) or None)
     questions = []
@@ -328,6 +339,10 @@ def _resolve_multi(
         questions.append(_question(entity, topic, "conflict", "consultant", claim.explanation or "", ctx, []))
     elif weak and not present:
         questions.append(_question(entity, topic, "low_quality", "inspector", claim.explanation or "", ctx, []))
+    elif unsure:
+        talk_only = all(f.source != "photo" for v in unsure for f in support[v]["present"])
+        target: QuestionTarget = "inspector" if "photo" in topic.sources and talk_only else "consultant"
+        questions.append(_question(entity, topic, "low_quality", target, claim.explanation or "", ctx, []))
     elif disjoint:
         multi = _Cluster([_Ranked(f, 0.0, f.source, None) for f in eligible if f.kind != "absent_observed"])
         questions.append(_question(entity, topic, "conflict", "consultant", claim.explanation or "", ctx, [multi]))
@@ -386,12 +401,17 @@ def _cluster_value(topic: Topic, cluster: _Cluster) -> tuple[object, list]:
     return primary, sorted(common - {primary})
 
 
-def _confidence(cluster: _Cluster, opposed: bool, settings: ResolveSettings) -> float:
+def _independent_confidence(facts: list[Fact]) -> float:
+    """Combined confidence of facts, counting each independent source once (one photo file set, one speaker role)."""
     by_source: dict[tuple, float] = {}
-    for m in cluster.members:
-        key = (m.fact.source, tuple(sorted({e.file or "" for e in m.fact.evidence})) if m.fact.source == "photo" else m.fact.speaker_role)
-        by_source[key] = max(by_source.get(key, 0.0), m.fact.confidence)
-    conf = 1 - math.prod(1 - c for c in by_source.values())
+    for f in facts:
+        key = (f.source, tuple(sorted({e.file or "" for e in f.evidence})) if f.source == "photo" else f.speaker_role)
+        by_source[key] = max(by_source.get(key, 0.0), f.confidence)
+    return 1 - math.prod(1 - c for c in by_source.values())
+
+
+def _confidence(cluster: _Cluster, opposed: bool, settings: ResolveSettings) -> float:
+    conf = _independent_confidence([m.fact for m in cluster.members])
     if opposed:
         conf *= settings.conflict_penalty
     return round(min(conf, 0.99), 3)

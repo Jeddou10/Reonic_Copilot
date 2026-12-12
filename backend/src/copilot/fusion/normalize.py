@@ -51,6 +51,62 @@ MONTHS = {
 # one number ("one ninety-two" centimetres = 192, "nineteen sixty-six" = 1966).
 DECIMAL_PAIR_UNITS = {"m", "kwp", "kw", "t"}
 
+# unit conversions into a topic's unit: (given, topic) -> factor. Lower-case canonical unit names.
+UNIT_FACTORS = {
+    ("cm", "m"): 0.01, ("mm", "m"): 0.001, ("m", "cm"): 100, ("mm", "cm"): 0.1,
+    ("w", "kw"): 0.001, ("wp", "kwp"): 0.001, ("kw", "kwp"): 1, ("kwh", "kwh"): 1,
+    ("litre", "l"): 1, ("liter", "l"): 1, ("litres", "l"): 1, ("liters", "l"): 1, ("°", "deg"): 1,
+    ("degree", "deg"): 1, ("degrees", "deg"): 1, ("metre", "m"): 1, ("meter", "m"): 1, ("metres", "m"): 1,
+    ("meters", "m"): 1, ("centimetres", "cm"): 1, ("centimeters", "cm"): 1,
+}
+
+# Unit words as they are said or written after a number -> canonical unit. Longest phrases first.
+# A unit word counts only right after a number, a digit ("7.4 m", "48,213 kWh") or a number word ("seventy
+# centimetres", "one and a half metres"), so nouns like "the meter cupboard" or "I'm" are never read as units.
+_AFTER_NUMBER = r"(?:(?<=\d)|\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True)) + r"))\s?-?\s?"
+# "meter" (and bare m, w, l) only right after a digit: in speech "meter" is the electricity meter ("one meter for the
+# whole house", "two meters in here", "three meter slots"), while a distance is said as "metres" ("two metres wide").
+_AFTER_DIGIT = r"(?<=\d)\s?-?\s?"
+_UNIT_WORDS: list[tuple[re.Pattern, str]] = [
+    (re.compile(after + r"(?:" + p + r")\b"), u) for p, u, after in [
+        (r"kilowatt[ -]?hours?|kwh", "kwh", _AFTER_NUMBER), (r"kilowatt[ -]?peak|kwp", "kwp", _AFTER_NUMBER),
+        (r"watt[ -]?peak|wp", "wp", _AFTER_NUMBER), (r"kilowatts?|kw", "kw", _AFTER_NUMBER),
+        (r"watts?", "w", _AFTER_NUMBER), (r"w", "w", _AFTER_DIGIT),
+        (r"centimet(?:re|er)s?|cm", "cm", _AFTER_NUMBER), (r"millimet(?:re|er)s?|mm", "mm", _AFTER_NUMBER),
+        (r"metres?", "m", _AFTER_NUMBER), (r"meters?|m", "m", _AFTER_DIGIT),
+        (r"lit(?:re|er)s?", "l", _AFTER_NUMBER), (r"l", "l", _AFTER_DIGIT),
+        (r"degrees?|deg", "deg", _AFTER_NUMBER),
+    ]
+]
+
+
+def unit_in_text(text: str) -> str | None:
+    """The unit said with a number ('seventy centimetres' -> 'cm', '7.4 m' -> 'm'), or None. Several different
+    units give None: the caller must not guess."""
+    t = norm_text(str(text)).replace("°", " deg ")
+    found: set[str] = set()
+    for pattern, unit in _UNIT_WORDS:
+        if pattern.search(t):
+            found.add(unit)
+            t = pattern.sub(" ", t)  # 'kilowatt hours' must not also count as 'kilowatt'
+    return found.pop() if len(found) == 1 else None
+
+
+def unit_factor(given: str | None, topic_unit: str | None) -> float | None:
+    """Factor that converts a value in `given` into `topic_unit`; 1 when equal or either is missing; None when the
+    two units cannot be converted."""
+    if not given or not topic_unit or given.lower() == topic_unit.lower():
+        return 1.0
+    return UNIT_FACTORS.get((given.lower(), topic_unit.lower()))
+
+
+def conversion_factors(topic_unit: str | None) -> set[float]:
+    """Every factor a real unit conversion into `topic_unit` can apply (1 always). Used by the round-trip check."""
+    out = {1.0}
+    if topic_unit:
+        out |= {f for (_, target), f in UNIT_FACTORS.items() if target == topic_unit.lower()}
+    return out
+
 
 # ---------------------------------------------------------------------------------------------------------- text
 
