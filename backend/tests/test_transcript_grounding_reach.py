@@ -340,3 +340,54 @@ def test_a_revision_word_next_to_a_hedge_links_nothing():
                   context=anchor(2, "When would you want it done?"),
                   replaces=anchor(3, "Two, three months from now."))])
     assert not any(f.supersedes for f in store.facts.values()), report.refused
+
+
+# ------------------------------------------------------------------------------------------------ c-003: a measurement refined
+
+DOOR = ("I", "Then let me measure. The door is... eighty.")
+FRAME = ("H", "Eighty with the frame?")
+CLEAR = ("I", "Hold on. Yeah, the frame takes some off. Seventy-six clear.")
+
+
+def _passage(segments, earlier, kind="measured", quote=None, extra=()):
+    i = len(segments) - 1
+    return _run(segments, [*extra, candidate(i, quote or segments[i][1], topic="hp_indoor.passage_width_cm", value=76,
+                                             unit="cm", kind=kind, replaces=anchor(earlier, "eighty"))])
+
+
+def test_a_refined_measurement_whose_first_figure_is_no_fact_is_kept():
+    """c-003: the model links "Seventy-six clear" to "The door is... eighty.", which it never proposed as a fact."""
+    store, report = _passage([INSTALLER, OWNER, DOOR, FRAME, CLEAR], 2)
+    assert [(f.value, f.supersedes) for f in store.facts.values()] == [(76, None)], report.refused
+
+
+@pytest.mark.parametrize(("segments", "earlier", "kind"), [
+    # the figure it corrects was said by someone else
+    ([INSTALLER, OWNER, ("H", "The door is about eighty, I think."), FRAME, CLEAR], 2, "measured"),
+    # the figure is more than 3 turns back
+    ([INSTALLER, OWNER, DOOR, FRAME, ("I", "Okay."), ("H", "Mind the step."), CLEAR], 2, "measured"),
+    # not a measurement
+    ([INSTALLER, OWNER, DOOR, FRAME, ("I", "Hold on. Yeah, the frame takes some off. Seventy-six clear.")], 2,
+     "stated"),
+    # a hedged or questioned figure
+    ([INSTALLER, OWNER, DOOR, FRAME, ("I", "Hold on. The frame takes some off. Seventy-six clear?")], 2, "measured"),
+])
+def test_a_refined_measurement_without_the_same_measurer_close_by_stays_held(segments, earlier, kind):
+    store, report = _passage(segments, earlier, kind)
+    assert not store.facts and report.refused["unverified_correction"] == 1, report.refused
+
+
+def test_a_refined_measurement_with_a_hedge_in_its_turn_stays_held():
+    """Review of PR #94: the hedge is outside the quote, so the kind stays `measured` and the turn check decides."""
+    hedged = ("I", "Hold on, maybe I should check the frame again, it takes some off, I am not sure. Seventy-six clear.")
+    store, report = _passage([INSTALLER, OWNER, DOOR, FRAME, hedged], 2, quote="Seventy-six clear.")
+    assert not store.facts and report.refused["unverified_correction"] == 1, report.refused
+
+
+def test_a_refined_measurement_next_to_another_figure_on_the_topic_stays_held():
+    """Review of PR #94: an earlier width that is a fact would win on a `min` topic, so the topic stays held."""
+    segments = [INSTALLER, ("I", "Let me measure the hall. Seventy."), DOOR, FRAME, CLEAR]
+    earlier = candidate(1, "Seventy.", topic="hp_indoor.passage_width_cm", value=70, unit="cm", kind="measured")
+    store, report = _passage(segments, 2, extra=[earlier])
+    assert report.refused["unverified_correction"] == 1 and 76 not in [f.value for f in store.facts.values()], \
+        report.refused

@@ -2,6 +2,23 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — A refined measurement stands when its first figure is no fact (C2)
+
+- **Decided:** in `_commit` (`_remeasured`), a `measured` value that the model links as a correction stands as said, without `supersedes`, when all of these hold:
+  - the earlier figure is not a recorded fact;
+  - it was said by the same speaker, 1–3 turns before;
+  - the correcting turn has no hedge and no question.
+  - no other figure is selected on the same topic. Otherwise, on `min` topics an earlier wrong figure would still win; this guard was added after the review of PR #94.
+
+  Before, the topic was held as `unverified_correction`.
+- **Why:** after the prompt v3 refill, c-003's passage width ("Hold on. Yeah, the frame takes some off. Seventy-six clear.", linked to "The door is... eighty.") was held back by grounding, not missed by the model. The passage answer said only "185 cm".
+- **Results** (cache-only eval on main 1515c22, $0):
+  - c-003 passage has 76 again; status right 26 → 27 in c-003; Freetext 22 → 23/52; fully right 208 → 209; 0 inventions.
+  - c-002 and p-001 also get the roof pitch "The drone says twenty-eight degrees", which corrects "Earlier I said about twenty-five". It is right, but not in the key.
+- **Still held (tests):** a figure by another speaker, a figure more than 3 turns back, a value that is not `measured`, a hedge, a question.
+- **Not changed:** the c-003 "passage" flag. 76 × 185 cm is above the limits (70 / 180 cm). The flag counted before the refill only because the "not measured" reminder fired by mistake. The limits stay; c-003 is held out.
+- Owner: C2 grounding.
+
 ## 2026-12-12 — Transcript cache refilled after extract prompt v3; this laptop's budget guard raised to $22
 
 - **Decided (user-approved):** after #90 changed the extract prompt, every transcript cache key changed, so all 10 test visits were refilled on sol, with a total cap of $8 and a per-visit cap of $2. **Cost: $6.69.** Every window was read, with 0 errors and 0 contract errors. To fit it, `COPILOT_MACHINE_BUDGET_USD` on this laptop went from 15 to 22. This laptop's cost log is now at $16.70; the team total stays under the $60 guard, which is checked by hand in STATUS.

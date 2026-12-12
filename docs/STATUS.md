@@ -37,6 +37,7 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Sat 12 Dec — Refined measurement (`fix/C2-measured-refinement`): a measured value linked to the same speaker's earlier figure 1–3 turns back, which is no fact, stands as said. c-003 passage width 76 is back. Cache-only ($0): Freetext 22 → 23/52, fully right 208 → 209, 0 inventions.
 - Sat 12 Dec — Transcript cache refilled after extract prompt v3 (user OK, $6.69, this laptop's guard 15 -> 22): eval on main b9d0cf1 ($0) status right 234/287, fully right 208, choice 65/94, 0 inventions, all spoken timelines right. c-003 lost its narrow-passage flag (width not extracted): sent to the C2 owner.
 - Sat 12 Dec — VisitLens on the A5 API (`feat/D3-ui-api`): `server.mjs` proxies `/api/visits*`; "Run the copilot" on Hoffmann/Becker/Fischer (cached test case, fresh API id, $0), flags panel, edits and slot photos through PATCH/POST with history kept. Start: API on :8000, then `cd frontend && npm start` (frontend/AGENTS.md). Board "New visit" upload is PR 2.
 - Sat 12 Dec — Online evaluation (`feat/A1-online-scores`): every traced visit gets Langfuse scores `evidence_dropped`, `answers_removed`, `contract_errors`, `items_open_share`, `sources_incomplete` (code only, $0); Refine adds `answer_corrected` per first planner edit of an item. run.json now has `trace: {id, url}`. Checked on c-001 + 2 edits in Langfuse.
