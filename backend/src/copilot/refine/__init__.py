@@ -314,6 +314,7 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
                                  **({} if not added else {"note": "photo facts were off for this visit"})})
         if inspect_report is not None:
             slotmod.drop_unseen_registers(slot_results, inspect_report)
+            slotmod.flag_unreadable_readings(slot_results, inspect_report)
     else:
         timer.stages += [{"stage": "slots", "status": "reused"}, {"stage": "photo_facts", "status": "reused"}]
 

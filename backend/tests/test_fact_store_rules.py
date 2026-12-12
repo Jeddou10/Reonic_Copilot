@@ -891,3 +891,30 @@ def test_a_number_the_speaker_took_back_is_no_reading():
         assert store.fact(ok(store, said(topic, value, "stated", seg, lines[seg][1]))).value == value
     assert roundtrip_readings("63 A. No, 50 A.", None) == [({50.0}, {1.0})]
     assert roundtrip_readings("No, nothing.", None) == []
+
+
+# ------------------------------------------------------------------------------------------- type-repeat entity names
+
+
+def test_a_name_that_only_repeats_the_type_is_the_main_entity():
+    """c-001: photos put 2 collectors on solar_thermal:main, the transcript model put "Three." on
+    solar_thermal:solar_thermal; two entities for one system hid the photo-vs-talk dispute."""
+    store = store_with([("Speaker 2", "Three. Flat collectors.")], {"Speaker 2": "homeowner"})
+    ok(store, seen("solar_thermal.collector_count", 2, entity="solar_thermal:main"))
+    fid = ok(store, said("solar_thermal.collector_count", 3, "stated", 0, "Three.", entity="solar_thermal:solar_thermal"))
+    assert store.fact(fid).entity == "solar_thermal:main"
+    assert {c.entity for c in store.claims(topic="solar_thermal.collector_count")} == {"solar_thermal:main"}
+    assert "solar_thermal:solar_thermal" not in store.entities
+    claim = store.claim("solar_thermal:main", "solar_thermal.collector_count")
+    assert claim.status != "resolved" or claim.cross_source_disagreement  # the dispute is visible now
+
+
+def test_type_repeat_covers_the_site_suffix_but_not_real_second_objects():
+    from copilot.fusion.store import type_repeat_main
+
+    assert type_repeat_main("hp_outdoor_site:hp_outdoor") == "hp_outdoor_site:main"
+    assert type_repeat_main("hp_indoor_site:hp_indoor") == "hp_indoor_site:main"
+    assert type_repeat_main("solar_thermal:solar_thermal") == "solar_thermal:main"
+    for kept in ("meter:attic", "pv_existing:balcony_kit", "hp_indoor_site:beam", "visit:solar_thermal",
+                 "hot_water:solar_tank", "roof:main", "property:main"):
+        assert type_repeat_main(kept) == kept

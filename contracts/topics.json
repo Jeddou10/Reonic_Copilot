@@ -193,6 +193,9 @@
         "talk"
       ],
       "compare": "none",
+      "flags": [
+        "listed_building"
+      ],
       "eligibleKinds": [
         "stated"
       ],
@@ -459,6 +462,9 @@
         "talk"
       ],
       "compare": "presence",
+      "flags": [
+        "existing_system_undocumented"
+      ],
       "absenceIsLocal": true,
       "notes": "Includes balcony kits. A 2.8.0 reading above zero is photo evidence for yes.",
       "cardinality": "single",
@@ -502,6 +508,10 @@
         "talk"
       ],
       "compare": "presence",
+      "flags": [
+        "existing_system_undocumented",
+        "solar_thermal_with_pv"
+      ],
       "absenceIsLocal": true,
       "cardinality": "single",
       "eligibleKinds": [

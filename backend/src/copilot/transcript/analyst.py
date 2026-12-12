@@ -18,6 +18,7 @@ from copilot.fusion.localized import (
 )
 from copilot.fusion.models import Evidence, ExtractedBy, FactIn, SpeakerRoleName
 from copilot.fusion.normalize import SPELLING_LEADS, SPELLING_WORDS, norm_text, roundtrip_readings
+from copilot.fusion.store import type_repeat_main
 from copilot.llm import LLM, BudgetExceeded, LLMConfigError, load_prompt
 from copilot.llm.client import LLMTextError
 from copilot.transcript.models import FactBatch, FactCandidate, RoleBatch
@@ -260,7 +261,9 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
             elif c.kind == "measured" and role != "consultant" and not _measured(turn, context):
                 c = c.model_copy(update={"kind": "stated"})  # nobody said it was measured
             far = bool(context) and _context_out_of_reach(context[0], turn, c.evidence.quote)
-            return Grounded(c, f"{topic['entity']}:{c.object_key}", turn, offset, old, model,
+            # "solar_thermal" as the key of a solar_thermal fact is the main one: one window saying "main" and
+            # another "solar_thermal" for the same quote is not a disputed object (p-002 lost "Three." that way)
+            return Grounded(c, type_repeat_main(f"{topic['entity']}:{c.object_key}"), turn, offset, old, model,
                             context[0] if context else None, chained=far)
     return None
 

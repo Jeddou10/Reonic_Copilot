@@ -223,6 +223,25 @@ def test_review_edit_on_a_hidden_item_is_kept_in_history():
     assert new.run["contractErrors"] == []
 
 
+def test_an_inspector_retake_survives_a_refine_that_does_not_touch_photos(first):
+    """The unreadable-1.8.0 retake (slots.flag_unreadable_readings) lives on the slot placements; a field edit reuses
+    the slots, so the retake flag must still be there afterwards."""
+    import copy
+
+    from copilot.photos.slots import Placement
+
+    prev = copy.copy(first)
+    prev.slots = copy.deepcopy(first.slots)
+    target = next(r for r in prev.slots if "meter_reading" in r.slot.categories and "1.8.0" in (r.slot.verify or ""))
+    target.placements = [Placement(first.visit.photos[0].name, "meter photo", True, "good",
+                                   retake="glare on the display", retake_by="inspector")]
+    target.status = "needs_human"
+    listed = item_by(first, "Is the building listed", "Radio")
+    new, _ = refine(prev, [Edit(listed["id"], "Planner", {"partIds": [part(listed, "yes")]})], mode="offline")
+    flag = next(f for f in new.filled["flags"] if f["id"] == f"photo-retake-{target.slot.part_id[:8]}")
+    assert "Photo inspector: glare on the display" in flag["text"]
+
+
 def test_flag_without_verified_evidence_is_removed_in_run_and_refine(monkeypatch, tmp_path):
     """Grounding removes a flag that lost all its evidence (here: a photo not in the visit) in the first run and in
     Refine alike; a gap flag without evidence stays. Refine's flagsRemoved lists only flags the edit removed."""
