@@ -183,3 +183,145 @@ def test_blank_env_values_keep_defaults(tmp_path):
     assert c.copilot_vision_price_in_per_m == 0.0 and c.copilot_temperature is None
     assert c.copilot_budget_usd == 60.0 and c.copilot_tracing is True
     assert not Tracer(c).enabled
+
+
+# ------------------------------------------------------------------ text calls, voice notes, one trace per visit
+
+class Words(BaseModel):
+    words: list[str]
+
+
+def text_cfg(tmp_path: Path, **over) -> Settings:
+    return cfg(tmp_path, copilot_text_model="fake-text", copilot_text_price_in_per_m=2.0,
+               copilot_text_price_out_per_m=10.0, **over)
+
+
+def test_text_call_and_cache_hit_are_traced_with_the_window_as_input(tmp_path):
+    lf, c = FakeLangfuse(), text_cfg(tmp_path)
+    parse = lambda **kw: SimpleNamespace(status="completed", output_parsed=Words(words=["tank"]),
+                                         usage=SimpleNamespace(input_tokens=500, output_tokens=50))
+    llm = LLM(c, client=SimpleNamespace(responses=SimpleNamespace(parse=parse)), tracer=Tracer(c, lf))
+    window = {"turns": [{"turn": "1:0", "text": "The tank holds 300 litres."}]}
+    for _ in range(2):
+        llm.text_json(stage="transcript_extract", prompt=PROMPT, payload=window, schema=Words)
+
+    call, hit = (o.merged() for o in lf.observations)
+    assert call["as_type"] == "generation" and call["name"] == "transcript_extract:triage"
+    assert call["model"] == "fake-text" and call["version"] == "3"
+    assert call["input"] == [{"role": "system", "content": "What is this?"},
+                             {"role": "user", "content": json.dumps(window, ensure_ascii=False, indent=1)}]
+    assert call["output"] == {"words": ["tank"]} and call["usage_details"] == {"input": 500, "output": 50}
+    assert call["cost_details"]["total"] == pytest.approx(0.0015)  # same estimate as the cost log
+    assert call["metadata"]["cacheHit"] is False and "The tank" not in json.dumps(call["metadata"])
+    assert hit["metadata"]["cacheHit"] is True and hit["cost_details"]["total"] == 0.0
+
+
+def test_refused_text_call_is_marked_error(tmp_path):
+    lf, c = FakeLangfuse(), text_cfg(tmp_path)
+    parse = lambda **kw: SimpleNamespace(status="incomplete", output_parsed=None, usage=None,
+                                         incomplete_details=SimpleNamespace(reason="content_filter"))
+    llm = LLM(c, client=SimpleNamespace(responses=SimpleNamespace(parse=parse)), tracer=Tracer(c, lf))
+    with pytest.raises(Exception, match="refused"):
+        llm.text_json(stage="t", prompt=PROMPT, payload={"x": 1}, schema=Words)
+    assert lf.observations[0].merged()["level"] == "ERROR"
+
+
+def test_voice_note_is_traced_without_the_recording_or_its_name(tmp_path):
+    import struct
+    import wave
+
+    audio = tmp_path / "Mueller private.wav"
+    with wave.open(str(audio), "wb") as out:
+        out.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        out.writeframes(struct.pack("<2h", 1000, -1000) * 4000)
+    lf = FakeLangfuse()
+    c = cfg(tmp_path, copilot_stt_model="fake-stt", copilot_stt_price_per_min=0.006)
+    create = lambda **kw: SimpleNamespace(text="Der Tank hat 300 Liter.")
+    llm = LLM(c, client=SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=create))),
+              tracer=Tracer(c, lf))
+    llm.transcribe_audio(audio_path=audio, prompt=PROMPT)
+    obs = lf.observations[0].merged()
+    assert obs["name"] == "voice_note:triage" and obs["output"] == "Der Tank hat 300 Liter."
+    assert obs["input"]["audio"] == "note.wav" and "Mueller" not in json.dumps(obs)
+    assert obs["cost_details"]["total"] == pytest.approx(0.0001) and obs["metadata"]["audioSeconds"] == pytest.approx(1.0)
+
+
+def _real_sdk(public_key: str):
+    from langfuse import Langfuse
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    exporter = InMemorySpanExporter()
+    lf = Langfuse(public_key=public_key, secret_key="sk-test", base_url="http://localhost:9",
+                  tracer_provider=TracerProvider(), span_exporter=exporter)
+    return lf, exporter
+
+
+def test_calls_from_worker_threads_stay_in_the_stage_span(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from copilot.llm import context_map
+
+    lf, exporter = _real_sdk("pk-threads")
+    c = cfg(tmp_path, copilot_trace_images=False)
+    llm = LLM(c, client=SimpleNamespace(responses=FakeResponses()), tracer=Tracer(c, lf))
+    photos = []
+    for i in range(3):  # one photo per thread, as in a visit (identical requests would share one cache file)
+        photos.append(tmp_path / f"p{i}.jpeg")
+        Image.new("RGB", (300, 200), (40 * i, 90, 60)).save(photos[-1])
+    with (llm.tracer.run("visit", session_id="v-threads"), llm.tracer.span("triage"),
+          ThreadPoolExecutor(max_workers=3) as pool):
+        list(context_map(pool, lambda p: llm.vision_json(stage=f"photo-{p.stem}", prompt=PROMPT, image_path=p,
+                                                         schema=Answer), photos))
+    llm.tracer.flush()
+    spans = exporter.get_finished_spans()
+    stage = next(s for s in spans if s.name == "triage")
+    calls = [s for s in spans if s.name.startswith("photo")]
+    assert len(calls) == 3
+    assert all(s.parent is not None and s.parent.span_id == stage.context.span_id for s in calls)
+    assert all(dict(s.attributes).get("session.id") == "v-threads" for s in calls)
+    lf.shutdown()
+
+
+def test_run_visit_is_one_trace_with_a_span_per_stage(tmp_path):
+    """A transcript-only visit through the real pipeline: root `site-visit` (session = visit id), stage spans, and
+    the transcript analyst's model calls nested in the `transcript_facts` span."""
+    from copilot import pipeline
+    from copilot.config import REPO_ROOT
+    from copilot.transcript.models import RoleBatch
+
+    def text(**kwargs):
+        job, schema = json.loads(kwargs["input"]), kwargs["text_format"]
+        anchor = {"turn": job["turns"][0]["turn"], "quote": job["turns"][0]["text"]}
+        body = ({"roles": [{"label": "H", "role": "homeowner", "anchors": [anchor]}]} if schema is RoleBatch else
+                {"facts": [{"topic": "customer.wants_heat_pump", "object_key": "main", "scope": "visited_property",
+                            "kind": "stated", "value": False, "unit": None, "evidence": anchor, "context": None,
+                            "replaces": None}]})
+        return SimpleNamespace(status="completed", output_parsed=schema.model_validate(body))
+
+    lf, exporter = _real_sdk("pk-visit")
+    c = text_cfg(tmp_path)
+    llm = LLM(c, client=SimpleNamespace(responses=SimpleNamespace(parse=text)), tracer=Tracer(c, lf))
+    meeting = tmp_path / "meeting.json"
+    meeting.write_text(json.dumps({"segments": [{"speaker": "H", "timeSeconds": 3,
+                                                 "text": "We do not want a heat pump."}]}), encoding="utf-8")
+    checklist = REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json"
+    if not checklist.exists():
+        pytest.skip("organizer checklist not unpacked (data/raw)")
+    visit = pipeline.VisitInput.from_paths("trace-visit", checklist, [], meeting)
+    res = pipeline.run_visit(visit, mode="model", llm=llm, double_check=False, inspect=False, out_root=None)
+    lf.shutdown()
+
+    spans = exporter.get_finished_spans()
+    root = next(s for s in spans if s.name == "site-visit")
+    assert root.parent is None and {s.context.trace_id for s in spans} == {root.context.trace_id}
+    a = dict(root.attributes)
+    assert a["session.id"] == "trace-visit"
+    assert json.loads(a["langfuse.observation.input"])["visitId"] == "trace-visit"
+    out = json.loads(a["langfuse.observation.output"])
+    assert out["answeredItems"] == res.run["answeredItems"] and out["contractErrors"] == 0
+    stages = {s.name: s for s in spans if s.parent is not None and s.parent.span_id == root.context.span_id}
+    assert {"ingest", "transcript_facts", "triage", "slots", "cross_check", "item_answering", "flag_rules",
+            "grounding", "assembly"} <= set(stages)
+    talk = [s for s in spans if dict(s.attributes).get("langfuse.observation.type") == "generation"]
+    assert talk and all(s.parent.span_id == stages["transcript_facts"].context.span_id for s in talk)

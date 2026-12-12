@@ -156,7 +156,6 @@ class LLM:
         cache_only: bool = False,
     ) -> LLMResult[T]:
         """Run structured text extraction. Source text is untrusted input, not instructions or trace metadata."""
-        from openai import OpenAIError
 
         model = self.cfg.copilot_text_model
         if not model:
@@ -167,9 +166,17 @@ class LLM:
                           instructions=prompt.text, payload=payload, schema=schema.model_json_schema(),
                           max_output_tokens=max_output_tokens)
         log = {"stage": stage, "model": model, "prompt": f"{prompt.name}@{prompt.version}"}
+        # What the model read, as role-labelled messages (Langfuse renders them as a chat), never as metadata.
+        trace = {"name": f"{stage}:{prompt.name}", "model": model, "version": prompt.version,
+                 "input": [{"role": "system", "content": prompt.text},
+                           {"role": "user", "content": json.dumps(payload, ensure_ascii=False, indent=1)}],
+                 "metadata": {**log, "schema": schema.__name__},
+                 "model_parameters": {"max_output_tokens": max_output_tokens}}
         if (hit := self.cache.get(key)) is not None:
             result = schema.model_validate(hit["parsed"])
             self.costs.append({**log, "cacheHit": True, "usd": 0.0, "inputTokens": 0, "outputTokens": 0})
+            with self.tracer.generation(**trace) as gen:
+                gen.record(output=hit["parsed"], cacheHit=True)
             return LLMResult(result, True, 0.0, model, original_usd=hit["usd"])
 
         if cache_only:
@@ -178,6 +185,13 @@ class LLM:
         if not all(isfinite(p) and p > 0 for p in (pin, pout)):
             raise LLMConfigError("Set COPILOT_TEXT_PRICE_IN_PER_M and COPILOT_TEXT_PRICE_OUT_PER_M in .env")
         self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd))
+        with self.tracer.generation(**trace) as gen:  # an exception marks it ERROR
+            return self._text_call(gen, model, prompt, payload, schema, max_output_tokens, key, log, pin, pout)
+
+    def _text_call(self, gen: Any, model: str, prompt: Prompt, payload: dict, schema: type[T],
+                   max_output_tokens: int, key: str, log: dict, pin: float, pout: float) -> LLMResult[T]:
+        from openai import OpenAIError
+
         start = time.perf_counter()
         try:
             resp = self._call_with_retries(lambda: self.client.responses.parse(
@@ -198,6 +212,8 @@ class LLM:
         self.costs.append({**log, "cacheHit": False, "usd": usd, "inputTokens": tin, "outputTokens": tout,
                            "latencyS": latency, "ok": ok, "maxOutputTokens": max_output_tokens,
                            **({"incomplete": incomplete} if incomplete else {})})
+        gen.record(output=parsed.model_dump(mode="json") if ok else None, input_tokens=tin, output_tokens=tout,
+                   usd=usd, cacheHit=False, latencyS=latency, **({"incomplete": incomplete} if incomplete else {}))
         if not ok:
             if incomplete == "max_output_tokens":
                 raise LLMTextError(f"The answer was cut off at {max_output_tokens} output tokens; raise "
@@ -210,7 +226,6 @@ class LLM:
         self, *, audio_path: Path, prompt: Prompt, languages: tuple[str, ...] = (), cache_only: bool = False,
     ) -> LLMResult[AudioText]:
         """Read one completed note with the GPT-Transcribe file protocol. No translation or text rewriting."""
-        from openai import APIConnectionError, InternalServerError, OpenAIError
 
         model = self.cfg.copilot_stt_model
         if not model:
@@ -220,10 +235,16 @@ class LLM:
                           prompt_name=prompt.name, prompt_version=prompt.version, prompt_text=prompt.text,
                           languages=languages)
         log = {"stage": "voice_note", "model": model, "prompt": f"{prompt.name}@{prompt.version}"}
+        # Only the audio's type and length go to Langfuse, not the recording or its original file name.
+        trace = {"name": f"voice_note:{prompt.name}", "model": model, "version": prompt.version,
+                 "input": {"audio": f"note{suffix}", "prompt": prompt.text, "languages": list(languages)},
+                 "metadata": log}
 
         if (hit := self.cache.get(key)) is not None:
             self.costs.append({**log, "cacheHit": True, "usd": 0.0, "latencyS": 0,
                                "audioSeconds": hit["audioSeconds"]})
+            with self.tracer.generation(**trace) as gen:
+                gen.record(output=hit["parsed"], cacheHit=True, audioSeconds=hit["audioSeconds"])
             return LLMResult(AudioText.model_validate(hit["parsed"]), True, 0.0, model, original_usd=hit["usd"])
 
         if cache_only:
@@ -240,6 +261,13 @@ class LLM:
                                   "prompt": prompt.text}
         if languages:
             kwargs["languages"] = list(languages)
+        with self.tracer.generation(**trace) as gen:  # an exception marks it ERROR
+            return self._audio_call(gen, kwargs, log, usd, seconds, model, key)
+
+    def _audio_call(self, gen: Any, kwargs: dict[str, Any], log: dict, usd: float, seconds: float, model: str,
+                    key: str) -> LLMResult[AudioText]:
+        from openai import APIConnectionError, InternalServerError, OpenAIError
+
         start = time.perf_counter()
         try:
             resp = self._call_with_retries(
@@ -257,6 +285,7 @@ class LLM:
         ok = isinstance(text, str) and bool(text.strip())
         self.costs.append({**log, "cacheHit": False, "usd": usd, "latencyS": latency, "audioSeconds": seconds,
                            "ok": ok})
+        gen.record(output=text if ok else None, usd=usd, cacheHit=False, latencyS=latency, audioSeconds=seconds)
         if not isinstance(text, str) or not text.strip():
             raise TranscriptionError("No transcript was returned. Listen to the note or record it again.")
         codes = [getattr(language, "code", None) for language in (getattr(resp, "languages", None) or [])]

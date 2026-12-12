@@ -36,7 +36,7 @@ from copilot.config import settings
 from copilot.fusion import FactStore
 from copilot.fusion.models import PhotoIssue
 from copilot.fusion.topics import Topic, TopicCatalog
-from copilot.llm import BudgetExceeded, LLMConfigError, Prompt, Rung, Step, load_prompt, run_cascade
+from copilot.llm import BudgetExceeded, LLMConfigError, Prompt, Rung, Step, context_map, load_prompt, run_cascade
 from copilot.photos.models import Confidence, PhotoAnalysis
 from copilot.photos.panels import PanelChecker, PanelVerdict, panel_checker
 
@@ -564,7 +564,7 @@ def run(analyses: list[PhotoAnalysis], store: FactStore, photo_paths: Mapping[st
         else:
             todo.append((a, topics))
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        reports = list(pool.map(lambda t: inspect_photo(t[0], Path(photo_paths[t[0].file]), t[1], store, llm,
+        reports = list(context_map(pool, lambda t: inspect_photo(t[0], Path(photo_paths[t[0].file]), t[1], store, llm,
                                                          crop_dir, lock, panel_check,
                                                          required_files is None or t[0].file in required_files),
                                     todo))
