@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from copilot.config import REPO_ROOT
+from copilot.fusion import crosscheck
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
@@ -307,6 +308,9 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
         timer.stages += [{"stage": "slots", "status": "reused"}, {"stage": "photo_facts", "status": "reused"}]
 
     timer.stages.append({"stage": "transcript_facts", "status": "reused"})  # transcript facts stay in the copied store
+    # 6 cross-check again: edits and new photo facts can start or settle a dispute (code only, no model call)
+    cross = timer.stage("cross_check", lambda: crosscheck.run(store, timer.stages))
+    timer.stages[-1].update(crosscheck.stage_info(cross))
     analysed = set(getattr(prev, "analysed", set()) or set())
     analysed |= pl.sources_analysed(timer.stages) & {"photo"}  # photos inspected in this rerun
     checked = pl.answer_and_check(visit, items, item_map, store, analyses, slot_results, timer, user_answers,
@@ -336,6 +340,7 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
     run = {**prev.run, "startedAt": filled["generatedAt"], "refineOf": prev.run.get("startedAt"), "stages": timer.stages,
            "answeredItems": len(assembly.items), "photos": pl.photo_counts(analyses),
            "photoFacts": inspect_report.summary() if inspect_report else None,
+           "crossCheck": cross,
            "grounding": checked.grounding.summary(),
            "checklist": {**assembly.summary(), "segmentProgress": assembly.progress,
                          "hiddenItems": assembly.visibility.hidden, "undecidedItems": assembly.visibility.undecided},

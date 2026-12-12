@@ -1836,6 +1836,7 @@
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
               "updated": "2026-12-11"
             },
+            {"id": "fs.crosscheckstage", "title": "Stage 6 Cross-Check runs as its own pipeline step before the items are answered", "status": "done", "task": "C3", "detail": "fusion/crosscheck.run(store, stages): resolves every claim once photo and transcript facts are in, closes transcript questions as consultant follow-ups when the analyst read every window, and writes a summary (disputes and ties with entity, topic, kind, explanation, sides; open questions per target) to run.json crossCheck. Refine reruns it (code only). sides counts distinct values; an escalated follow-up closes when its claim resolves. The dispute rules live in the resolver.", "files": ["backend/src/copilot/fusion/crosscheck.py", "backend/src/copilot/pipeline.py", "backend/src/copilot/refine/__init__.py"], "tests": ["backend/tests/test_cross_check.py", "backend/tests/test_pipeline.py"], "detect": {"grep": "def transcript_read_fully", "path": "backend/src/copilot/fusion/crosscheck.py"}, "updated": "2026-12-12"},
             {
               "id": "fs.scope",
               "title": "Declined products: their checklist parts are suggested not applicable",
