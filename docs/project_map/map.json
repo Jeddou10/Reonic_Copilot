@@ -3196,7 +3196,7 @@
               "id": "orc.outputs",
               "title": "Every stage output saved under out/runs/<visit>/<time>",
               "status": "done",
-              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors).",
+              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors: the FilledChecklist and the fact_store.json snapshot, the latter prefixed `fact_store: `, in run_visit and refine).",
               "task": "A3",
               "files": [
                 "backend/src/copilot/pipeline.py"
