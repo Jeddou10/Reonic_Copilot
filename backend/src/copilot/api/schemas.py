@@ -21,6 +21,26 @@ class RunIn(BaseModel):
     """Default: the server's mode (cascade). An offline server ignores it."""
 
 
+class EditIn(BaseModel):
+    """Body of `PATCH /api/visits/{id}/items/{itemId}`: copilot.refine's Edit (the item id comes from the path).
+    `value`: Radio `{"partIds": [one option id]}`, Checkbox `{"partIds": [...]}`, Freetext `{"text": ...}`, Image
+    `{"slots": {partId: [file names of this visit]}}` (only the named slots change, `[]` empties one). `status`
+    "not_applicable" needs no value. refine checks everything against the checklist and rejects with a reason."""
+    model_config = ConfigDict(extra="forbid")
+
+    author: str = ""
+    value: dict | None = None
+    status: str = "filled"
+    note: str | None = None
+    maxUsd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    """New spend this edit may make (a declined product reruns slot assignment); 0 = cached answers only."""
+
+    def edit_dict(self, item_id: str) -> dict:
+        """The `Edit.from_dict` shape, as logged in edits.jsonl."""
+        return {"itemId": item_id, "author": self.author, "value": self.value, "status": self.status,
+                "note": self.note}
+
+
 def budget() -> dict[str, float]:
     """This machine's spend so far (the LLM cost log) and the global cap every uncached call checks."""
     from copilot.llm import CostLog
@@ -41,6 +61,8 @@ def cost_safety(run: dict) -> dict[str, Any]:
     photos = list((run.get("photos") or {}).get("modelFailed", []))
     facts = list((run.get("photoFacts") or {}).get("failed", []))
     talk = _stage(run, "transcript_facts")
+    if talk.get("status") == "reused":  # a refined result: the transcript state of the pipeline run underneath
+        talk = run.get("baseTranscriptStage") or {}
     transcript = (f"{talk.get('status')}: {talk.get('errors')} error(s)"
                   if talk.get("status") in ("partial", "skipped") and talk.get("errors") else None)
     notes = [r.get("file") for r in run.get("voiceNotes", []) if r.get("status") != "ready"]
