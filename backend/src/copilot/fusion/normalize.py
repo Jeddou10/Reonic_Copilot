@@ -317,13 +317,31 @@ def _bound_units(t: str) -> list[tuple[int, int, str, bool]]:
     return sorted(found)
 
 
+# A number the speaker took back is no reading (docs/CHALLENGE.md, self-corrections): "Thirty-five degrees. Not forty."
+# (never 40), "the end of two thousand, sorry, ... the end of 2005" (never 2000). "no" counts as a cue only with
+# punctuation after it: "no insulation, 18 cm" still gives 18.
+_NOT_NUMBER = re.compile(r"\bnot\s+(?:\d+(?:[.,]\d+)*|(?:(?:" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True))
+                         + r")\b[\s-]*)+)")
+_CORRECTION_CUE = re.compile(r"\bno[,.!]|\bsorry\b|\bi mean\b|\bcorrection\b")
+
+
+def _without_retracted(t: str) -> str:
+    """The normalized text without numbers the speaker took back: a number right after "not", and every number before
+    the last correction cue that a number follows."""
+    t = _NOT_NUMBER.sub(" | ", t)
+    for cue in reversed(list(_CORRECTION_CUE.finditer(t))):
+        if find_numbers(t[cue.end():]):
+            return t[cue.end():]
+    return t
+
+
 def roundtrip_readings(quote: str, topic_unit: str | None, year: bool = False) -> list[tuple[set[float], set[float]]]:
     """(readings, factors) per number of the quote, for the round-trip check. A number said with its own unit
     ("seventy centimetres", "8000 watts", "Seventy. Centimetres.") is rescaled only by that unit's conversion into the
     topic's unit, and is no reading at all when the unit cannot convert ("nine kW" on a distance, "fifty percent" on a
     pitch, any unit on a topic without one). A number without a unit uses the quote-level factors: "About three from
     the neighbour and the unit is 9 kW" still verifies 3 m, "seventy centimetres so 0.7 metres" no longer 70 m."""
-    t = strip_compound_units(quote, topic_unit)
+    t = _without_retracted(strip_compound_units(quote, topic_unit))
     fallback = quote_conversion_factors(quote, topic_unit)
     out: list[tuple[set[float], set[float]]] = []
 

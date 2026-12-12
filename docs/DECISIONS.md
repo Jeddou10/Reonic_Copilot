@@ -17,6 +17,13 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **A conflict answered as `filled` counts as a conflict-recall miss, not as an invention** (invention is only about items expected missing/needs_human/not_applicable or mustNotFill).
 - **Held-out photo items are not independent today:** p-002 reuses c-001's 12 photos, c-003 and p-003 share 5 photos with c-001. Held-out transcript items are independent. Noted in every report.
 - Owner: workstream A (A6).
+## 2026-12-12 — A number the speaker took back does not verify (C3)
+
+- **The round-trip drops retracted numbers** (`_without_retracted` in `normalize.py`): a number right after "not" is never a reading, and after a correction cue ("no" with punctuation after it, "sorry", "I mean", "correction") the numbers before the last cue that a number follows are not readings. Transcript 3 verified a 40 deg pitch against "Thirty-five degrees. Not forty." (#285) and an install year of 2000 against "end of two thousand, sorry, ... end of 2005" (#24); both are refused now, 35 and 2005 still verify.
+- **"no" without punctuation is not a cue**: "no insulation, 18 cm" still verifies 18 cm. A cue with no number after it ("No, nothing.") changes nothing.
+- **Rejected:** a model judge for corrections (the round-trip is code only); treating every "no" as a cue (would drop the 18 cm in "no insulation, 18 cm").
+- Owner: workstream C (asked by the supervisor, 2026-12-12).
+
 ## 2026-12-12 — Synthetic test visits s-001 (Sommer) and s-002 (Brandl, held out) (D4)
 
 - **Fact sheet first, then a hand-written transcript, then catalog photos.** Each visit folder has `fact_sheet.md` (invented household, house, products, the true answer to every scored question, what is deliberately not covered), `transcript.json` in the provided format, `visit.json` (`kind: synthetic`) and `expected.json`. s-001: heat pump for a 1971 semi-detached house with a gas boiler and a 150 L tank, old wooden-board cabinet, 3.40 m side passage. s-002 (`heldOut: true`): PV 12 kWp + 10 kWh battery + 11 kW wallbox on a half-timbered farmhouse with an asbestos-suspect stable roof and two meters to merge.
