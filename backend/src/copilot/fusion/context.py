@@ -71,6 +71,8 @@ class VisitContext:
         """Register the speech-to-text segments of one voice note. The speaker of every segment is 'voice:<file>':
         the consultant records voice notes, so their facts count as the consultant's."""
         name = Path(file).name
+        if name in self.voice_notes:
+            raise ValueError(f"Two voice notes share the filename {name!r}. Give each recording a unique name.")
         self.voice_notes[name] = [
             Segment(index=i, time=float(s.get("timeSeconds", 0.0)), speaker=voice_label(name), text=s["text"])
             for i, s in enumerate(data.get("segments", []))

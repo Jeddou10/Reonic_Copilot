@@ -15,6 +15,53 @@ cd .. && uv run python scripts/check_setup.py
 
 `scripts/setup_data.py` looks for the organizer folder next to this repo; pass `--src <folder with data_reonic_.zip>` otherwise.
 
+## Transcribe a voice note
+
+Put a short, single-installer recording with fictional content in `out/voice-notes/`. Set `OPENAI_API_KEY`,
+`COPILOT_STT_MODEL` and `COPILOT_STT_PRICE_PER_MIN` using `.env.example`. From `backend/`:
+
+```bash
+uv run python -m copilot.transcript.voice_notes ../out/voice-notes/visit.m4a --out ../out/voice-notes/visit.json
+```
+
+Language detection is automatic. If you know the expected languages, you can add hints such as `--language de --language en`.
+`--cache-only` runs without a new API call. Recordings and results belong in `out/`, not in Git.
+
+Add the following to the visit manifest alongside its existing `transcript` entry. Use unique audio filenames within
+a visit. The two paths are repo-relative:
+
+```json
+"voiceNotes": [{"audio": "out/voice-notes/visit.m4a", "transcript": "out/voice-notes/visit.json"}]
+```
+
+The output is the original-language recognizer text in Reonic's transcript format. The whole note is one consultant
+segment starting at `0`; this is the start of the recording, not an exact timestamp for a quote. This tool generates
+the transcript only; it does not extract facts or edit the checklist.
+
+## Run the Transcript Analyst
+
+Set `COPILOT_TEXT_MODEL`, `COPILOT_TEXT_PRICE_IN_PER_M`, and `COPILOT_TEXT_PRICE_OUT_PER_M` in `.env` for a text
+model that supports Structured Outputs. In model or cascade mode the visit pipeline reads both the meeting and
+registered voice notes. See `transcript_analysis.json` for role and extraction diagnostics and `fact_store.json`
+for the resulting facts. The default pipeline CLI only replays cache hits; it does not make fresh billable calls.
+This first version withholds personal data and known ambiguous numeric formats. Checklist answering is separate.
+
+To test a recording end to end, no checklist or manifest is needed. From `backend/`:
+
+```bash
+uv run python -m copilot.pipeline --visit-id recording-test \
+  --voice-note ../out/voice-notes/test.m4a --language de --language en
+```
+
+Omit the language hints for automatic detection or add `--transcript meeting.json` to compare against an existing
+meeting. `--voice-note` is repeatable; it can also be added to a visit-manifest command. A run saves the generated
+transcript under `voice_notes/`, the analyst's diagnostics, and the Fact Store snapshot. `run.json` identifies the
+original audio and reports any transcription failure. A failed note contributes no facts. Fresh model requests
+require a positive `--max-usd` allowance; the default is cache-only.
+
+For recording tests, use the [German scripts and answer keys](docs/TESTAUFNAHMEN_DE.md). The first is a single-person
+voice note; the second is a two-person conversation for comparing the recording with a speaker-labelled transcript.
+
 ## Where to read
 
 | You want | Read |

@@ -288,7 +288,7 @@ def zero_spend_llm(cfg: Any = None, cost_dir: Path | None = None, client: Any = 
     class CountingCostLog(CostLog):
         refused = 0
 
-        def check_budget(self, limit_usd: float) -> None:
+        def check_budget(self, limit_usd: float, *, estimated_usd: float = 0.0) -> None:
             # zero new spend: the guard is only asked right before a paid call, so refuse every time
             CountingCostLog.refused += 1
             raise BudgetExceeded("eval runner: zero new-spend budget, uncached calls are refused (cached calls work)")
