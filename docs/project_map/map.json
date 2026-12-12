@@ -2457,25 +2457,24 @@
               "updated": "2026-12-12"
             },
             {
-              "id": "gr.livegraph",
-              "title": "FactStore-owned evidence graph and live revisioned updates",
+              "id": "gr.graph",
+              "title": "Derived evidence graph and physical consistency flag",
               "status": "partial",
               "task": "A4b",
-              "detail": "Graph projection, source checks, cross-topic solar consistency, live deltas and persisted snapshots implemented. Tests and transport integration pending.",
+              "detail": "Domain checks and one cross-topic rule implemented; revised tests pending. Live C4 integration deferred.",
               "files": [
                 "backend/src/copilot/grounding/graph.py",
-                "backend/src/copilot/grounding/graph_verifier.py",
-                "backend/src/copilot/grounding/live.py",
-                "backend/src/copilot/fusion/store.py"
+                "backend/src/copilot/grounding/graph_verifier.py"
               ],
               "tests": [
                 "backend/tests/test_grounding_graph.py"
               ],
               "detect": {
-                "grep": "class LiveVerifier",
-                "path": "backend/src/copilot/grounding/live.py"
+                "grep": "def verify_facts",
+                "path": "backend/src/copilot/grounding/graph_verifier.py"
               },
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/59"
             }
           ]
         },

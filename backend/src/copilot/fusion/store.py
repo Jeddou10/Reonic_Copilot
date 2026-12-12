@@ -18,10 +18,7 @@ import json
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from copilot.grounding.graph import EvidenceGraph
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -77,9 +74,6 @@ class FactStore:
         self._claims: dict[Key, Claim] = {}
         self._dirty: set[Key] = set()
         self._resolved_once = False
-        self._graph_links: list[dict] | None = None
-        self._graph_scopes: dict[str, str] = {}
-        self._evidence_graph: EvidenceGraph | None = None
 
     @property
     def visit_id(self) -> str:
@@ -496,24 +490,7 @@ class FactStore:
 
     # ------------------------------------------------------------------------------------------- snapshot
 
-    def configure_evidence_graph(self, links: list[dict], scopes: dict[str, str] | None = None) -> EvidenceGraph:
-        """Store the graph configuration for this visit, then project current facts."""
-        from copy import deepcopy
-
-        self._graph_links = deepcopy(links)
-        self._graph_scopes = dict(scopes or {})
-        return self.evidence_graph
-
-    @property
-    def evidence_graph(self) -> EvidenceGraph:
-        """Current graph, owned by this store. Rebuild from facts, not from stale edges."""
-        from copilot.grounding.graph import EvidenceGraph
-
-        self._evidence_graph = EvidenceGraph(self.snapshot(include_graph=False), self._graph_links or [],
-                                             self._graph_scopes)
-        return self._evidence_graph
-
-    def snapshot(self, item_topic_map: list[dict] | None = None, *, include_graph: bool = True) -> dict[str, Any]:
+    def snapshot(self, item_topic_map: list[dict] | None = None) -> dict[str, Any]:
         """Everything known about the visit, matching contracts/fact_store.schema.json."""
         claims = self.claims()
         snap: dict[str, Any] = {
@@ -526,14 +503,8 @@ class FactStore:
             "speakers": [s.dump() for s in sorted(self.speakers.values(), key=lambda s: s.label)],
             "requiredTopics": sorted(self.required_topics),
         }
-        links = item_topic_map if item_topic_map is not None else self._graph_links
-        if links is not None:
-            snap["itemTopicMap"] = links
-            if include_graph:
-                from copilot.grounding.graph import EvidenceGraph
-
-                self._evidence_graph = EvidenceGraph(snap, links, self._graph_scopes)
-                snap["evidenceGraph"] = {**self._evidence_graph.dump(), "scopes": dict(self._graph_scopes)}
+        if item_topic_map is not None:
+            snap["itemTopicMap"] = item_topic_map
         return snap
 
     def save(self, run_dir: Path | None = None, item_topic_map: list[dict] | None = None) -> Path:
@@ -546,13 +517,7 @@ class FactStore:
         run_dir = Path(run_dir)
         run_dir.mkdir(parents=True, exist_ok=True)
         path = run_dir / "fact_store.json"
-        # Atomic replacement: a concurrent reader never sees a half-written snapshot.
-        from tempfile import NamedTemporaryFile
-
-        with NamedTemporaryFile("w", dir=run_dir, encoding="utf-8", delete=False) as tmp:
-            json.dump(self.snapshot(item_topic_map), tmp, indent=2, ensure_ascii=False)
-            pending = Path(tmp.name)
-        pending.replace(path)
+        path.write_text(json.dumps(self.snapshot(item_topic_map), indent=2, ensure_ascii=False), encoding="utf-8")
         return path
 
     @classmethod
@@ -573,9 +538,6 @@ class FactStore:
             store.questions[q["id"]] = OpenQuestion.model_validate(q)
         store._dirty = store._keys()
         store._index_merged_ids()
-        if "itemTopicMap" in data and "evidenceGraph" in data:
-            # Never trust stored edges; reconstruct them from authoritative facts.
-            store.configure_evidence_graph(data["itemTopicMap"], data["evidenceGraph"].get("scopes"))
         return store
 
 

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 from pathlib import Path
-from typing import Any
 
 Node = tuple[str, ...]
 
@@ -54,14 +53,6 @@ class EvidenceGraph:
         # This also handles a new meter or an item whose condition was previously unknown.
         for fact in self.facts.values():
             self.add(("claim", fact["entity"], fact["topic"]), ("topic", fact["topic"]), "about")
-        # A change in either side of a cross-topic invariant can change both answers.
-        for entity in sorted({e for e, t in self.claims if t.startswith("solar_thermal.")}):
-            a = ("claim", entity, "solar_thermal.present")
-            b = ("claim", entity, "solar_thermal.collector_count")
-            self.add(a, b, "cross_constraint")
-            self.add(b, a, "cross_constraint")
-            self.add(a, ("topic", a[2]), "about")
-            self.add(b, ("topic", b[2]), "about")
         for link in links:
             item = ("item", link["itemId"])
             for topic in link["topics"]:
@@ -101,7 +92,7 @@ class EvidenceGraph:
                                   "claim": [entity, topic], "role": role})
         return paths
 
-    def dump(self) -> dict[str, Any]:
+    def dump(self) -> dict:
         """Stable, JSON-safe topology; original quotes remain in fact_store.json."""
         return {"edges": [{"from": list(a), "to": list(b), "relations": sorted(roles)}
                           for (a, b), roles in sorted(self.relations.items())]}

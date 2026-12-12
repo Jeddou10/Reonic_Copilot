@@ -98,8 +98,3 @@ The machine-readable version is `contracts/filled_checklist.schema.json`. Backen
 - `ItemAnswer`: one entry of `items` above.
 
 Fact, claim and open-question shapes are defined in `contracts/fact_store.schema.json`; topic names in `contracts/topics.json`. Design: `docs/FACT_STORE.md`. Keep topics generic, never tied to item ids.
-
-
-### Live graph extension (A4)
-
-`FactStoreSnapshot.evidenceGraph` is an optional derived index with `edges[]` (from, to, relations) and `scopes` (item id -> product topic). Each node is represented by an array of strings. `FactStore.load` reconstructs it from facts and the stored item-topic map. Live updates use the existing ItemAnswer shape: see [GROUNDING_GRAPH.md](GROUNDING_GRAPH.md) for the event contract. The FilledChecklist schema is unchanged.

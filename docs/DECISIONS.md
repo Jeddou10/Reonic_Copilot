@@ -2,12 +2,11 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
-## 2026-12-12 — FactStore-owned live evidence graph (A4 extension)
+## 2026-12-12 — A4b scope reduced after C3 review
 
-- **Decided:** keep the existing final grounding verifier; add an evidence graph owned by FactStore, a live session wrapper and an optional semantic judge. Rebuild the graph from current facts and emit changed item answers with a revision.
-- **Why:** a visit is small; one authoritative store avoids graph/DB synchronization issues. Corrections can retract previous answers and preserve evidence.
-- **Rejected:** separate Neo4j deployment, always-on LLM verifier, and overwriting the team's existing A4 verifier. Incremental edge mutation is deferred until measurements justify it.
-- **Owner:** A4 graph extension, pending teammate review.
+- **Decided:** keep only the derived graph, physical checks and cross-topic flag in grounding; leave FactStore and contract unchanged. No temporary answer renderer or NLI dependency.
+- **Why:** avoid inverted layering and duplicate C4 behaviour shortly before freeze. Live updates wait for C2/C4 and will use the actual answer writer.
+- **Owner:** A4b, PR #59.
 
 ## 2026-12-12 — Grounding verifier: exact span match, quotes rewritten from the source, status rules in code (A4)
 
