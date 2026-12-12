@@ -2,6 +2,16 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Voice notes: one segment per sentence, approximate times from audio pauses (C6)
+
+- **Decided:** replaces the handoff of "Voice notes produce the existing transcript JSON (C6)". `transcribe_voice_note` splits the recognizer text with the analyst's sentence rule (`sources._SENTENCE_BREAK`, so a correction stays with the sentence it corrects); each segment is an exact, stripped substring of the text. Each sentence start is estimated locally (`copilot.transcript.voice_timing`): decode once with PyAV (mono, 8 kHz), 25 ms frame energy, silence = 20 dB under the recording's own 90th-percentile level, pauses ≥ 0.25 s; place the sentence by its character share across the speech span and snap to the nearest pause end (or the speech onset) within 1.5 s that is later than the previous sentence; without one, keep the estimate. Times are non-decreasing, first = speech onset, rounded to 0.1 s; any decoding problem gives 0.0 (the transcript is never lost). Computed after the cached STT call, so the cache key is unchanged.
+- **Why:** one segment at 0 made every voice-memo fact cite time 0, so the UI could not seek inside a memo. `gpt-transcribe` returns no timestamps.
+- **Accuracy:** on the v-001 memo (TTS, 38 s) 8 of 9 sentence starts are within 0.2 s of the synthesiser's own word positions, the worst 1.3 s early (it snapped to the pause after the short sentence before). A breath pause can attract a sentence start up to 1.5 s off; noise less than 20 dB under the speech leaves times proportional to the text. Times are for seeking, not evidence.
+- **Consequences:** a memo is now one turn per sentence for the analyst, so its distance rules (context reach, `_remeasured`, `_chained`, `_id_cued`, ambiguous occurrences) work per sentence in a memo as they do per speaker turn in a meeting. `fact_time` breaks ties between voice-note sentences by segment index (their order never contradicts the index), so when timing falls back to 0.0 a later correction still counts as later.
+- **Test case `v-001-hoffmann-voice-memo`** (kind `voice`, new id prefix `v-`): c-001 plus a fictional 38 s consultant memo synthesised offline with Windows SAPI (script in the folder). It fills § 14a Module 1 from the memo only, and makes the passage (memo 68 cm stair vs meeting 71 cm door) and the control box (memo relay vs meeting EEBUS) conflicts with flags. `eval/run_eval.py` now checks voice-note evidence against every voice note the run registered (also raw recordings transcribed in the run), and reports `voiceNotesNotTranscribed` (a cache-only run refuses uncached speech-to-text before the budget counter sees it).
+- **Rejected:** whisper-1 for word timestamps (deprecated, second paid call); a second model call or forced alignment dependency; inventing times without the audio.
+- Owner: workstream C (C6).
+
 ## 2026-12-12 — Submission package: public README, HTML deck exported to PDF, video script, committed eval report (D5)
 
 - **Decided:**

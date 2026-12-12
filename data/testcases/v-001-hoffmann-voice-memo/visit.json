@@ -1,0 +1,26 @@
+{
+  "visitId": "v-001-hoffmann-voice-memo",
+  "kind": "voice",
+  "heldOut": false,
+  "description": "c-001 (Hoffmann heat pump, transcript 3, same 12 photos) plus a 38 s consultant voice memo recorded after the visit, run through speech-to-text. The memo gives one fact only it has (the customer confirmed § 14a Module 1 on a call-back; the meeting only declines a second meter), names a narrower passage than the meeting (cellar stair 68 cm vs the 71 cm door) and corrects the meeting on the control box (relay contact, not EEBUS): both disagreements must surface as conflicts with flags. Checks that audio reaches the Fact Store, that voice-note evidence is verified and timed, and that a memo cannot invent anything.",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/raw/transcripts/transcript-3.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_7y7qae7y7qae7y7q.jpeg",
+    "data/raw/images/Gemini_Generated_Image_n1y805n1y805n1y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg",
+    "data/raw/images/Gemini_Generated_Image_b30evsb30evsb30e.jpeg",
+    "data/raw/images/Gemini_Generated_Image_vytndzvytndzvytn.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg",
+    "data/raw/images/Gemini_Generated_Image_djus69djus69djus.jpeg",
+    "data/raw/images/Gemini_Generated_Image_qodve7qodve7qodv.jpeg",
+    "data/raw/images/Gemini_Generated_Image_299wuk299wuk299w.jpeg",
+    "data/raw/images/Gemini_Generated_Image_a7y88la7y88la7y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_jqbxgmjqbxgmjqbx.jpeg",
+    "data/raw/images/Gemini_Generated_Image_fyapcnfyapcnfyap.jpeg"
+  ],
+  "voiceNotes": [
+    "data/testcases/v-001-hoffmann-voice-memo/voice_memo.m4a"
+  ],
+  "changes": "Meeting transcript and photos unchanged from c-001. New: voice_memo.m4a, fictional, synthesised offline with Windows SAPI (voice 'Microsoft David Desktop', 16 kHz mono, AAC 32 kbps) from the script in memo_script.txt. No real person's voice or data."
+}

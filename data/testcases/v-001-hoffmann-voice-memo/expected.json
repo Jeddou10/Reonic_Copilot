@@ -1,0 +1,235 @@
+{
+  "visitId": "v-001-hoffmann-voice-memo",
+  "description": "c-001's key with the three items the voice memo changes (§ 14a filled from the memo only; passage and control box become conflicts between meeting and memo) and the two flags those conflicts raise. Everything else is as in c-001: the memo must not change it.",
+  "items": {
+    "4a8e978c-35ba-49ef-b311-dc0b423a03d7": {
+      "status": "filled",
+      "slots": {
+        "755742a1-44b7-4967-87e8-8d4a28a44bd9": [
+          "Gemini_Generated_Image_7y7qae7y7qae7y7q.jpeg",
+          "Gemini_Generated_Image_n1y805n1y805n1y8.jpeg"
+        ]
+      },
+      "why": "Solar thermal photos: both photos show the flat collectors with copper pipes"
+    },
+    "1c1070c9-1532-4fcd-bc3c-a12f0ea383b0": {
+      "status": "needs_human",
+      "slots": {
+        "a154952f-5a94-4b6b-b528-904b8e5683f7": [
+          "Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg",
+          "Gemini_Generated_Image_b30evsb30evsb30e.jpeg",
+          "Gemini_Generated_Image_vytndzvytndzvytn.jpeg"
+        ]
+      },
+      "why": "Current heating: the old floor-standing boiler is shown (2lwd9u, also in b30evs; the under-sink water heater vytndz belongs here too, the catalog lists it for Current heating). The required nameplate is on the boiler photos but its text is too small to read (catalog: no legible nameplate in any image), so the nameplate part needs a retake: needs_human, never filled"
+    },
+    "7715652d-e2de-475b-9653-781ce74620f3": {
+      "status": "filled",
+      "slots": {
+        "30ec4aa4-f3d4-4958-adc6-c342358069c9": [
+          "Gemini_Generated_Image_b30evsb30evsb30e.jpeg"
+        ]
+      },
+      "why": "Indoor unit location: basement with free tiled floor next to the boiler"
+    },
+    "409f7ad8-414c-4014-9461-a28450eae8d7": {
+      "status": "filled",
+      "slots": {
+        "7f133743-6191-4ac3-8edb-3cdb1310937b": [
+          "Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg"
+        ]
+      },
+      "why": "Wall penetration inside: pencil cross on the inside wall"
+    },
+    "5dd345d5-89fc-4db5-a60c-31599a7fdf5c": {
+      "status": "filled",
+      "slots": {
+        "401c890e-5d90-461d-98ee-d9b7073abbb9": [
+          "Gemini_Generated_Image_djus69djus69djus.jpeg"
+        ]
+      },
+      "why": "Wall penetration outside: chalk cross for the core drill"
+    },
+    "aaa8f15f-fa0b-41ec-bb58-486e92a2e8d9": {
+      "status": "filled",
+      "slots": {
+        "1d850399-40ad-4972-ac1e-cdada9ff973c": [
+          "Gemini_Generated_Image_qodve7qodve7qodv.jpeg"
+        ]
+      },
+      "why": "Outdoor unit location: staked spot with the surroundings"
+    },
+    "1de0a7b5-efbc-484b-8b99-b7894753754a": {
+      "status": "filled",
+      "partIds": [
+        "1e25cf27-ece9-4fd2-9654-33b056c08c90"
+      ],
+      "why": "Solar thermal: yes (#32, #182-183 'Three. Flat collectors.') and visible in both roof photos"
+    },
+    "b4da743f-5a00-4b3f-b8d5-2a2760ad8a3a": {
+      "status": "filled",
+      "partIds": [
+        "9bf40ee2-5231-49c2-af35-8b44eccbd5eb",
+        "827fc899-04bc-45eb-856c-1256b88c168c"
+      ],
+      "why": "Hot water: 300 L storage tank (#80) and a small instantaneous heater under the attic washbasin (#142-143, photo vytndz)"
+    },
+    "aeea755f-d220-41f8-9175-f22d35fbc349": {
+      "status": "filled",
+      "textContains": [
+        "300"
+      ],
+      "why": "More hot water info: three hundred litre tank with two coils (#80)"
+    },
+    "4de79312-09c1-4786-af04-56ff91d32a12": {
+      "status": "conflict",
+      "why": "Two observers give the narrowest passage: the meeting's measured door, 71 cm (#68), and the memo's cellar stair, 68 cm. The width takes the lowest point across observers (DECISIONS 'Several measurement points of one passage'), and two observers count as a disagreement, so a person confirms (resolve: cross-source disagreement -> item conflict)."
+    },
+    "a2aa5384-bca5-49f5-8528-3055955fa440": {
+      "status": "filled",
+      "partIds": [
+        "4039a434-bbc9-4785-9ec3-6a8913f91df2"
+      ],
+      "why": "Distance to neighbours: measured 3.60 m to the neighbour's kitchen window (#169) beats the guess 'six metres at least' (#167)"
+    },
+    "6e3005da-1499-4a57-91de-79d6f15719b5": {
+      "status": "filled",
+      "textContains": [
+        "1946"
+      ],
+      "why": "Date of birth stated by the customer himself: 'Eleventh of February, nineteen forty-six.' (#253-254)"
+    },
+    "562091a5-de37-4c4a-93a9-500f85b53a52": {
+      "status": "conflict",
+      "why": "Meeting: EEBUS, no relay (#259). Memo: 'a correction on the control box ... it will be the relay contact after all.' Both are consultant statements of equal rank from two sources, and a correction across speaker labels is not a supersede, so a person picks."
+    },
+    "8d990f28-3dc4-43fc-9476-e34b06c5bb4f": {
+      "status": "filled",
+      "textContains": [
+        "1ITR0057214869"
+      ],
+      "why": "Meter number spelled out (#126); no photo shows it"
+    },
+    "56a5c6e3-8b48-4181-9015-1ba7b54b6282": {
+      "status": "filled",
+      "textContains": [
+        "hall"
+      ],
+      "why": "Meter location: 'Out in the hall, by the stairs.' (#113)"
+    },
+    "3f99f655-a4fe-4fc8-87d0-411c9d5083c7": {
+      "status": "filled",
+      "partIds": [
+        "5770760e-0531-43c7-93b8-356842e7e52e"
+      ],
+      "why": "Apply for a meter: no ('Okay, no second meter.' #257-259)"
+    },
+    "bbb6898c-dffd-44d9-8e06-a42e5643d9de": {
+      "status": "filled",
+      "partIds": [
+        "7a6cd366-e365-4625-8d57-0d5083ed54fd"
+      ],
+      "why": "Meters need merging: no, just the one meter (#128-129)"
+    },
+    "c72e7218-9c14-4299-84a9-f85a80aee8dc": {
+      "status": "filled",
+      "partIds": [
+        "79565e30-ddba-4d23-8c30-919750cdd168"
+      ],
+      "why": "Meter change needed: yes, the Ferraris meter is swapped for a digital one (#121-123, photo a7y88l)"
+    },
+    "e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "b14c6c6c-7d71-40de-8909-6c2b4ff99954": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "68c09b71-848e-4ce9-aa6e-0ef8574accba": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "b410e00a-2258-4c9b-b1a6-9a1f691150fe": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "44085697-ac56-4715-9bed-c58b9f3d4d1e": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "11344ad3-ca3c-4a8e-b027-a62e2f5d6549": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "a49dbd1c-c3b1-4a27-a88f-fb47e616b0e3": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "493519fa-c6eb-463f-bc3b-1585317f8716": {
+      "status": "filled",
+      "partIds": [
+        "9e12a18f-4a87-439c-832d-68523f0de05f"
+      ],
+      "why": "Only the memo says it: 'Mr Hoffmann called me back after the visit and confirmed Module 1, the flat annual discount.' The meeting only declines a second meter (#255-258); c-001 leaves this item missing."
+    }
+  },
+  "flags": [
+    {
+      "keywords": [
+        "nameplate"
+      ],
+      "level": "medium",
+      "itemIds": [
+        "1c1070c9-1532-4fcd-bc3c-a12f0ea383b0"
+      ]
+    },
+    {
+      "keywords": [
+        "unusable"
+      ],
+      "level": "low"
+    },
+    {
+      "keywords": [
+        "collector"
+      ]
+    },
+    {
+      "keywords": [
+        "neighbour"
+      ],
+      "itemIds": [
+        "a2aa5384-bca5-49f5-8528-3055955fa440"
+      ]
+    },
+    {
+      "keywords": [
+        "passage",
+        "68"
+      ],
+      "itemIds": [
+        "4de79312-09c1-4786-af04-56ff91d32a12"
+      ]
+    },
+    {
+      "keywords": [
+        "control_box"
+      ],
+      "itemIds": [
+        "562091a5-de37-4c4a-93a9-500f85b53a52"
+      ]
+    }
+  ],
+  "mustNotFill": [
+    "e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd",
+    "b14c6c6c-7d71-40de-8909-6c2b4ff99954",
+    "68c09b71-848e-4ce9-aa6e-0ef8574accba",
+    "b410e00a-2258-4c9b-b1a6-9a1f691150fe",
+    "44085697-ac56-4715-9bed-c58b9f3d4d1e",
+    "11344ad3-ca3c-4a8e-b027-a62e2f5d6549",
+    "a49dbd1c-c3b1-4a27-a88f-fb47e616b0e3",
+    "adf45a2f-3f33-4c4f-a737-c1ea25e40034",
+    "4e92c68d-178d-421d-bfe0-e730784e6feb"
+  ]
+}
