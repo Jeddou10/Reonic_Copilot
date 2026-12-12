@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Voice notes follow open API spending (no fixed $0.10 per-note cap when open)
+
+- **Decided:** when `COPILOT_API_MAX_USD` is unset (API spending open, user decision 12 Dec), a Site Assistant voice note may spend up to what `COPILOT_BUDGET_USD` / `COPILOT_MACHINE_BUDGET_USD` still allow (`/api/health` `voiceNotes.maxUsd` = that headroom, rounded down to cents). With a server cap set, the old rule stays: at most min(cap, $0.10) per note. Offline stays 0. The per-note opt-in checkbox stays.
+- **Why:** a real note on the user's laptop was transcribed ($0.0005) and then refused: "Transcript analysis would exceed the available budget". The analysis call's pre-call reservation (request bytes counted as tokens plus 3000 output tokens) is larger than the $0.10 left after transcription; real analysis calls cost about $0.06. The user asked spending to be open, not capped.
+- **Rejected:** a bigger fixed per-note cap (still a cap the user did not want); loosening the reservation estimate (it is the guard that keeps a call from overshooting).
+- Owner: A5 API (`fix/D8-note-budget-open`).
+
 ## 2026-12-12 — Flags panel redesigned as a dashboard (D3)
 
 - **Decided:** the "Flags and follow-ups" section stays between the overview and the checklist but becomes a dashboard: level filter chips in the header (All/High/Medium/Low), flags in a 2-column grid of compact cards (category icon, bold headline up to the first colon, one detail line, conflict sides as pills, a next-step row, item chips deduplicated by title, up to 3 photos and one quote with the rest behind "+N"), two or more "Required photo missing" flags of one level as one "Missing photos" card, low flags collapsed when high or medium ones exist, and the follow-up questions in a sticky side panel by audience with page-only "asked" checkboxes and "Copy questions". Raw topic keys such as " (roof.tile_type)" are stripped from the shown text only.
