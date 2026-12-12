@@ -123,15 +123,23 @@ def units_mentioned(text: str) -> set[str]:
 
 
 _NUMBER_START = r"(?:\d|\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True)) + r")\b)"
-_UNIT_THEN_NUMBER = re.compile(r"\b(?:" + "|".join(p for p, _ in _LOOSE_UNITS) + r")\b[\s,-]+" + _NUMBER_START)
+# across any punctuation: a transcript writes a pause as a full stop ("Metre. Ninety." is still 1.90 m)
+_UNIT_THEN_NUMBER = re.compile(
+    r"\b(?:" + "|".join(p for p, _ in _LOOSE_UNITS) + r")\b[\s,.;:!?-]+" + _NUMBER_START)
 
 
 def unit_then_number(text: str) -> bool:
     """True when a unit word is directly followed by another number: "a metre twenty" (1.20 m), "metre ninety",
-    "a kilowatt twenty". The number before the unit and the one after it form one value, so neither may be read
-    alone."""
+    "Metre. Ninety.", "a kilowatt twenty". The number before the unit and the one after it form one value, so
+    neither may be read alone."""
     t = norm_text(str(text)).replace("°", " deg ")
     return bool(_UNIT_THEN_NUMBER.search(t))
+
+
+def meter_after_number_word(text: str) -> bool:
+    """True for "meter(s)" right after a number word: "two meters in here", "one meter for the whole house" are
+    electricity meters in our transcripts (a distance is said as "metres"), so the value is not a distance."""
+    return bool(_METER_AFTER_NUMBER_WORD.search(norm_text(str(text))))
 
 
 def stray_unit_word(text: str) -> str | None:

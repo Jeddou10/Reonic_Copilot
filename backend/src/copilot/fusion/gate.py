@@ -12,6 +12,7 @@ from copilot.fusion.context import VisitContext
 from copilot.fusion.models import FactIn
 from copilot.fusion.normalize import (
     clean_number,
+    meter_after_number_word,
     norm_enum,
     norm_id,
     parse_bool,
@@ -155,11 +156,12 @@ def normalize_value(topic: Topic, fi: FactIn) -> tuple[Any, list[Any], str | Non
         if given is None and isinstance(raw_value, str) and topic.unit:
             stray = stray_unit_word(raw_value)
             # a stray unit at the topic's own scale cannot be misread ("Sixty-six hundred. Kilowatt hours." on a kWh
-            # topic, "fourteen meters" on an m topic): keep the number in the topic's unit. Not when another number
-            # follows the unit: "a metre twenty" is 1.20 m, and reading it as 20 m would be wrong
+            # topic): keep the number in the topic's unit. Not when another number follows the unit ("a metre twenty"
+            # is 1.20 m, not 20 m), and not for "meter(s)" after a number word ("two meters in here" are the
+            # electricity meters, not 2 m)
             mentioned = units_mentioned(raw_value)
             if (stray and mentioned and all(unit_factor(u, topic.unit) == 1.0 for u in mentioned)
-                    and not unit_then_number(raw_value)):
+                    and not unit_then_number(raw_value) and not meter_after_number_word(raw_value)):
                 stray = None
             if stray:
                 why = (f"{topic.key}: the unit in {raw_value!r} is unclear ({stray!r} is not right after a number, or "
