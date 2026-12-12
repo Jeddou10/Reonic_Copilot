@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — FactStore-owned live evidence graph (A4 extension)
+
+- **Decided:** keep the existing final grounding verifier; add an evidence graph owned by FactStore, a live session wrapper and an optional semantic judge. Rebuild the graph from current facts and emit changed item answers with a revision.
+- **Why:** a visit is small; one authoritative store avoids graph/DB synchronization issues. Corrections can retract previous answers and preserve evidence.
+- **Rejected:** separate Neo4j deployment, always-on LLM verifier, and overwriting the team's existing A4 verifier. Incremental edge mutation is deferred until measurements justify it.
+- **Owner:** A4 graph extension, pending teammate review.
+
 ## 2026-12-12 — Grounding verifier: exact span match, quotes rewritten from the source, status rules in code (A4)
 
 - **Decided:** stage 8 (`copilot.grounding.verify`) checks every answer and flag after they are built. A transcript or voice-note quote is accepted only if it is found as whole words in the cited, contiguous segments (whitespace, case, curly quotes and dashes ignored); the kept quote is then the exact source text and `time` the first segment's time. Photos must be files of the visit, option ids parts of the item (labels rebuilt from the checklist), Image slots parts of the item. Status rules in order: signature -> `needs_human`; filled/conflict without evidence -> `missing`; personal data (title patterns: birth date, bank, power of attorney, ID) without a quote, user edit or document photo -> `needs_human`; broken value or one-sided conflict -> `needs_human`; filled below 0.5 -> `needs_human`. Email evidence is dropped until an email source exists. Every change is reported in `grounding.json`.

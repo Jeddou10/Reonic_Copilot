@@ -10,6 +10,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | A2 | `checklist/`: load checklist JSON into typed models, item index by id, visibility from `conditionalAction`, required-task logic, empty `FilledChecklist` skeleton | todo |
 | A3 | `pipeline.py`: run stages in order, save every intermediate output under `out/runs/` | partial: stages 1-3 (ingest, triage, slots) + partial assembly, saved per run; CLI `python -m copilot.pipeline` (branch `feat/A3-pipeline-photos`). Stages 4-8 plug in as they are built |
 | A4 | `grounding/`: verbatim quote check (normalized whitespace and case), file existence, option id validity, status rules, signature and personal-data rules | done: `copilot.grounding.verify`, stage 8 in `run_visit` (report in run.json `grounding` and grounding.json); design `docs/research/grounding-verifier.md` (branch `feat/A4-grounding-verifier`) |
+| A4b | FactStore-owned evidence graph, live verification and item deltas, graph-aware C4 integration | doing (graph extension implemented; tests and integration review pending) |
 | A5 | `api/`: FastAPI endpoints: create visit, upload photos/transcript/audio, run, get result, patch item, add photo | todo |
 | A6 | `eval/`: runner over `data/testcases/`, metrics from `docs/EVALUATION.md`, markdown report | done: `eval/run_eval.py` (cache only, zero new spend; not-answered kept apart from wrong; dev vs held-out), metric tests + `test_testcases.py` integrity test, branch `eval/A6-eval-runner`. Flag precision not computed |
 

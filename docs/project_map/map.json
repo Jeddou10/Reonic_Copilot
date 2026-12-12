@@ -2360,7 +2360,8 @@
           "title": "Grounding verifier",
           "stage": 8,
           "tasks": [
-            "A4"
+            "A4",
+            "A4b"
           ],
           "description": "Final check of every answer against its evidence.",
           "paths": [
@@ -2453,6 +2454,27 @@
                 "backend/src/copilot/grounding/verifier.py",
                 "backend/tests/test_grounding.py"
               ],
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "gr.livegraph",
+              "title": "FactStore-owned evidence graph and live revisioned updates",
+              "status": "partial",
+              "task": "A4b",
+              "detail": "Graph projection, source checks, cross-topic solar consistency, live deltas and persisted snapshots implemented. Tests and transport integration pending.",
+              "files": [
+                "backend/src/copilot/grounding/graph.py",
+                "backend/src/copilot/grounding/graph_verifier.py",
+                "backend/src/copilot/grounding/live.py",
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "tests": [
+                "backend/tests/test_grounding_graph.py"
+              ],
+              "detect": {
+                "grep": "class LiveVerifier",
+                "path": "backend/src/copilot/grounding/live.py"
+              },
               "updated": "2026-12-12"
             }
           ]
