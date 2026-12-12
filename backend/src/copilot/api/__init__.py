@@ -269,8 +269,11 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
         note_cap = note_allowance()
         # Do not offer to buy transcription when the second (extraction) step cannot run.
-        configured = (settings.openai_api_key and settings.copilot_stt_model and settings.copilot_text_model
-                      and all(math.isfinite(p) and p > 0 for p in (settings.copilot_stt_price_per_min,
+        note_stt = settings.copilot_voice_note_stt_model or settings.copilot_stt_model
+        note_stt_price = (settings.copilot_voice_note_stt_price_per_min if settings.copilot_voice_note_stt_model
+                          else settings.copilot_stt_price_per_min)
+        configured = (settings.openai_api_key and note_stt and settings.copilot_text_model
+                      and all(math.isfinite(p) and p > 0 for p in (note_stt_price,
                               settings.copilot_text_price_in_per_m, settings.copilot_text_price_out_per_m)))
         note_disabled = ("This server is offline." if mode == "offline" else
                          "New recordings require analysis to be enabled on the server." if note_cap == 0 else
@@ -522,7 +525,11 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         if summary["run"] is None:
             raise HTTPException(409, {"message": "no result yet: run the visit first", "status": state.status,
                                       "error": state.error})
+        context = getattr(getattr(res, "store", None), "context", None)
+        voice_notes = [{"file": file, "text": " ".join(segment.text for segment in segments)}
+                       for file, segments in getattr(context, "voice_notes", {}).items()]
         return {"visitId": visit_id, "status": state.status, "filled": res.filled, "run": summary["run"],
+                 "noteTranscripts": voice_notes,
                  "costSafety": summary["run"]["costSafety"], "speakers": speaker_roles(res),
                  "resultRevision": res.filled.get("generatedAt")}
 
