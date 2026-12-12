@@ -32,6 +32,7 @@ from typing import Any
 
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import crosscheck
+from copilot.llm.cost import max_usd_arg
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
@@ -162,7 +163,9 @@ def user_answer(edit: Edit, item: dict, value: dict | None, previous: dict | Non
     history = list((previous or {}).get("history") or [])
     if previous is not None:
         history.append({"status": previous.get("status"), "value": previous.get("value"),
-                        "evidence": previous.get("evidence", []), "note": previous.get("note"), "replacedAt": at})
+                        "evidence": previous.get("evidence", []), "note": previous.get("note"), "replacedAt": at,
+                        # a replaced conflict keeps its other sides, so the UI can say what the sources disagreed on
+                        **({"alternatives": previous["alternatives"]} if previous.get("alternatives") else {})})
     return {"itemId": item["id"], "type": item["type"], "status": edit.status, "value": value,
             "confidence": 1.0 if edit.status == "filled" else None, "evidence": evidence,
             "note": f"Set by {edit.author.strip()}." + (f" {edit.note}" if edit.note else ""), "history": history}
@@ -172,8 +175,10 @@ def topic_value(store: Any, link: Any, item: dict, value: dict | None) -> tuple[
     """(topic, value) when the edit names exactly one value of the item's single topic, else None."""
     if link is None or len(link.topics) != 1 or not value:
         return None
-    if link.entity_selector and link.entity_selector.startswith("all "):
-        return None  # the item covers every entity of a type (e.g. both meter numbers): no single value to record
+    if link.entity_selector and link.entity_selector.startswith("all ") and "text" in value:
+        return None  # text over every entity of a type (e.g. both meter numbers): no single value to record
+    # one enum option over every entity of a type (hot water supply) is recorded on the main one; number ranges
+    # (the distance to the neighbours) are bands, not values, and stay out below
     topic = store.catalog.get(link.topics[0])
     if topic is None:
         return None
@@ -309,6 +314,7 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
                                  **({} if not added else {"note": "photo facts were off for this visit"})})
         if inspect_report is not None:
             slotmod.drop_unseen_registers(slot_results, inspect_report)
+            slotmod.flag_unreadable_readings(slot_results, inspect_report)
     else:
         timer.stages += [{"stage": "slots", "status": "reused"}, {"stage": "photo_facts", "status": "reused"}]
 
@@ -352,8 +358,14 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
                          "hiddenItems": assembly.visibility.hidden, "undecidedItems": assembly.visibility.undecided},
            "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                    "newSpendUsd": round(sum(c.get("usd", 0.0) for c in calls), 4)},
-           "refine": report.summary(), "contractErrors": pl.contract_errors(filled)}
-    run_dir = out_root / visit.visit_id / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-refine") if out_root else None
+           "refine": report.summary(), "contractErrors": pl.contract_errors(filled) + pl.fact_store_errors(store)}
+    if llm is not None:  # this step's own model settings; without an LLM nothing was called and the base run's stand
+        run.pop("modelNamesMissing", None)
+        if missing := pl.missing_model_names(llm):
+            run["modelNamesMissing"] = missing
+    # the slugged id, like run_visit: the refine folder sits next to its pipeline runs and never leaves out_root
+    run_dir = (out_root / pl.slug_visit_id(visit.visit_id) / (datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-refine")
+               if out_root else None)
     if run_dir is not None:
         pl._save(run_dir, filled, run, slot_results, store, inspect_report, grounding=checked.grounding)
         (run_dir / "refine.json").write_text(json.dumps(report.dump(), indent=1, ensure_ascii=False), encoding="utf-8")
@@ -394,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--edits", type=Path, help='JSON list of {"itemId", "author", "value" | "status", "note"}')
     ap.add_argument("--photo", type=Path, action="append", default=[], help="a photo to add (repeatable)")
     ap.add_argument("--mode", choices=["offline", "model", "cascade"], default="cascade")
-    ap.add_argument("--max-usd", type=float, default=0.0, help="new spend allowed; 0 = cached answers only")
+    ap.add_argument("--max-usd", type=max_usd_arg, default=0.0, help="new spend allowed; 0 = cached answers only")
     args = ap.parse_args(argv)
     edits = [Edit.from_dict(d) for d in json.loads(args.edits.read_text(encoding="utf-8"))] if args.edits else []
     first = run_visit(VisitInput.from_visit_json(args.visit), mode=args.mode, max_usd=args.max_usd, out_root=OUT_RUNS)

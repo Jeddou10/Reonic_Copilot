@@ -120,6 +120,7 @@
       "topics": [
         "hot_water.system"
       ],
+      "entitySelector": "all hot_water",
       "valueMap": {
         "storage_tank": "Hot water storage tank",
         "instantaneous_heater": "Instantaneous water heater"
@@ -139,6 +140,7 @@
         "hot_water.tank_volume_l",
         "hot_water.note"
       ],
+      "entitySelector": "all hot_water",
       "partialFill": true
     },
     {
@@ -146,7 +148,8 @@
       "topics": [
         "hp_indoor.passage_width_cm",
         "hp_indoor.passage_height_cm"
-      ]
+      ],
+      "entitySelector": "all hp_indoor_site"
     },
     {
       "title": "Anything else noticeable",
@@ -164,7 +167,8 @@
       "title": "How far is the heat pump's location from neighbouring buildings?",
       "topics": [
         "hp_outdoor.distance_to_neighbour_m"
-      ]
+      ],
+      "entitySelector": "all hp_outdoor_site"
     },
     {
       "title": "More information about the outdoor area",

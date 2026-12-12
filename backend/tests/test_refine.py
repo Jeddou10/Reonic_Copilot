@@ -1,11 +1,13 @@
 """Stage 10 Refine: planner edits and added photos, rerun only what changed. Offline runs, no model calls."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from copilot.config import REPO_ROOT
 from copilot.pipeline import VisitInput, contract_errors, run_visit
-from copilot.refine import Edit, refine
+from copilot.refine import Edit, refine, user_answer
 
 VISIT = REPO_ROOT / "data" / "testcases" / "c-001-hoffmann-heatpump" / "visit.json"
 pytestmark = pytest.mark.skipif(not VISIT.is_file() or not (REPO_ROOT / "data" / "raw" / "images").is_dir(),
@@ -87,6 +89,20 @@ def test_option_shared_by_several_values_is_not_a_store_correction(first):
     assert new.filled["items"][tile["id"]]["status"] == "filled"
 
 
+def test_two_topic_freetext_edit_settles_its_rule_flag(first):
+    """A Freetext answer on two topics (passage width and height) is no store correction: the "passage not measured"
+    reminder about it must still go once the planner has answered (fast check M1: corrections ripple)."""
+    passage = item_by(first, "What are the dimensions of the narrowest", "Freetext")
+    flag = next(f for f in first.filled["flags"] if f["id"] == "rule-access_too_narrow")
+    assert passage["id"] in flag["itemIds"]
+    new, rep = refine(first, [Edit(passage["id"], "Planner", {"text": "75 cm wide, 190 cm high"})], mode="offline")
+    assert rep.applied and not rep.store_corrections
+    assert "rule-access_too_narrow" not in {f["id"] for f in new.filled["flags"]}
+    assert "rule-access_too_narrow" in rep.flags_removed
+    assert not any(passage["id"] in q.get("itemIds", []) for q in new.filled["followUps"])
+    assert new.run["contractErrors"] == []
+
+
 def test_image_edit_settles_its_photo_flags_and_checks_files(first):
     missing = [f for f in first.filled["flags"] if f["id"].startswith("photo-missing-")]
     assert missing, "c-001 should have a required photo missing"
@@ -151,7 +167,9 @@ def test_not_applicable_and_second_refine_keeps_first_edit_with_history(first):
     assert two.filled["items"][comp["id"]]["status"] == "not_applicable"
     a = two.filled["items"][listed["id"]]
     assert a["value"]["partIds"] == [part(listed, "no")]
-    assert [h["status"] for h in a["history"]] == ["filled"] and a["history"][0]["value"]["partIds"] == [part(listed, "yes")]
+    # the computed needs_human (offline: nothing analysed) came first, then the planner's first edit
+    assert [h["status"] for h in a["history"]] == ["needs_human", "filled"]
+    assert a["history"][-1]["value"]["partIds"] == [part(listed, "yes")]
     assert two.store.claim("property:main", "property.listed_building").value is False  # the latest edit wins
     assert not any(f["id"].startswith("rule-listed_building") for f in two.filled["flags"])
 
@@ -177,6 +195,19 @@ def test_refine_saves_its_run(first, tmp_path):
     assert new.run["refine"]["edits"] == 1 and new.run_dir.name.endswith("-refine")
 
 
+def test_refine_folder_uses_the_slugged_visit_id_next_to_its_pipeline_run(tmp_path):
+    visit = VisitInput.from_visit_json(VISIT)
+    visit.visit_id = "../Höffmann/a:b"  # escapes out_root and is illegal on Windows as a raw folder name
+    out_root = tmp_path / "out" / "runs"
+    run = run_visit(visit, mode="offline", out_root=out_root)
+    listed = item_by(run, "Is the building listed", "Radio")
+    new, _ = refine(run, [Edit(listed["id"], "Planner", {"partIds": [part(listed, "yes")]})], mode="offline",
+                    out_root=out_root)
+    assert new.run_dir.parent == run.run_dir.parent == out_root / "hoffmann-a-b"
+    assert new.run_dir.resolve().is_relative_to(out_root.resolve()) and new.run_dir.name.endswith("-refine")
+    assert sorted(p.name for p in out_root.iterdir()) == ["hoffmann-a-b"] and not (tmp_path / "out" / "Höffmann").exists()
+
+
 def test_review_edit_on_a_hidden_item_is_kept_in_history():
     """x-001: 'merge meters? No' hides 'Both meter numbers'; the planner's text for it is kept, not shown."""
     visit = REPO_ROOT / "data" / "testcases" / "x-001-hoffmann-other-checklist" / "visit.json"
@@ -190,3 +221,65 @@ def test_review_edit_on_a_hidden_item_is_kept_in_history():
     assert a["history"][-1]["value"] == {"text": "123 and 456"} and "returns if the condition changes" in a["note"]
     assert rep.hidden_edits[0]["itemId"] == both["id"]
     assert new.run["contractErrors"] == []
+
+
+def test_an_inspector_retake_survives_a_refine_that_does_not_touch_photos(first):
+    """The unreadable-1.8.0 retake (slots.flag_unreadable_readings) lives on the slot placements; a field edit reuses
+    the slots, so the retake flag must still be there afterwards."""
+    import copy
+
+    from copilot.photos.slots import Placement
+
+    prev = copy.copy(first)
+    prev.slots = copy.deepcopy(first.slots)
+    target = next(r for r in prev.slots if "meter_reading" in r.slot.categories and "1.8.0" in (r.slot.verify or ""))
+    target.placements = [Placement(first.visit.photos[0].name, "meter photo", True, "good",
+                                   retake="glare on the display", retake_by="inspector")]
+    target.status = "needs_human"
+    listed = item_by(first, "Is the building listed", "Radio")
+    new, _ = refine(prev, [Edit(listed["id"], "Planner", {"partIds": [part(listed, "yes")]})], mode="offline")
+    flag = next(f for f in new.filled["flags"] if f["id"] == f"photo-retake-{target.slot.part_id[:8]}")
+    assert "Photo inspector: glare on the display" in flag["text"]
+
+
+def test_flag_without_verified_evidence_is_removed_in_run_and_refine(monkeypatch, tmp_path):
+    """Grounding removes a flag that lost all its evidence (here: a photo not in the visit) in the first run and in
+    Refine alike; a gap flag without evidence stays. Refine's flagsRemoved lists only flags the edit removed."""
+    from copilot.flags import rules as flag_rules
+
+    real = flag_rules.run
+
+    def with_extra(*args, **kwargs):
+        flags, followups = real(*args, **kwargs)
+        ghost = {"id": "rule-ghost", "level": "high", "category": "safety", "text": "t", "itemIds": [],
+                 "evidence": [{"type": "photo", "file": "ghost.jpg"}], "suggestedAction": "a"}
+        gap = {"id": "rule-gap", "level": "low", "category": "missing", "text": "t", "itemIds": [],
+               "evidence": [], "suggestedAction": "a"}
+        return [*flags, ghost, gap], followups
+
+    monkeypatch.setattr(flag_rules, "run", with_extra)
+    base = run_visit(VisitInput.from_visit_json(VISIT), mode="offline", out_root=tmp_path)
+    ids = {f["id"] for f in base.filled["flags"]}
+    assert "rule-ghost" not in ids and "rule-gap" in ids
+    assert base.run["grounding"]["flagsRemoved"] == 1
+    dump = json.loads((base.run_dir / "grounding.json").read_text(encoding="utf-8"))
+    assert dump["removedFlags"] == [{"flagId": "rule-ghost", "reason": "no verified evidence left"}]
+    listed = item_by(base, "Is the building listed", "Radio")
+    new, rep = refine(base, [Edit(listed["id"], author="Planner", value={"partIds": [part(listed, "yes")]})],
+                      mode="offline")
+    assert "rule-ghost" not in {f["id"] for f in new.filled["flags"]} and new.run["grounding"]["flagsRemoved"] == 1
+    assert "rule-ghost" not in rep.flags_removed and "rule-gap" not in rep.flags_removed
+
+
+def test_a_replaced_conflict_keeps_its_sides_in_history():
+    """The UI rebuilds "Changes" from history after a reload; a conflict's other sides must survive the edit."""
+    item = {"id": "d9a11fbf-0000-0000-0000-000000000000", "type": "Radio"}
+    sides = [{"source": "talk", "partIds": ["p-beaver"], "value": "Beaver tail", "evidence": [{"type": "transcript", "segments": [3]}]}]
+    conflict = {"status": "conflict", "value": {"partIds": ["p-frankfurt"]}, "evidence": [], "note": "two sides",
+                "alternatives": sides}
+    answer = user_answer(Edit(item_id=item["id"], author="Planner", value={"partIds": ["p-frankfurt"]}), item,
+                         {"partIds": ["p-frankfurt"]}, conflict)
+    assert answer["history"][-1]["alternatives"] == sides and answer["history"][-1]["status"] == "conflict"
+    plain = user_answer(Edit(item_id=item["id"], author="Planner", value={"text": "x"}), item, {"text": "x"},
+                        {"status": "filled", "value": {"text": "y"}, "evidence": []})
+    assert "alternatives" not in plain["history"][-1]

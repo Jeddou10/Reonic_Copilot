@@ -7,6 +7,7 @@ from test_transcript_analyst import FakeText, anchor, candidate, role, transcrip
 
 from copilot.fusion import FactStore, VisitContext
 from copilot.transcript import analyst
+from copilot.transcript.sources import WINDOW_TURNS
 
 
 def _run(segments, facts):
@@ -174,6 +175,56 @@ def test_a_letter_spelled_with_a_spelling_alphabet_word_is_read():
     assert analyst.spoken_ids("B, like Otto, one two three four five six.") == ["123456"]  # Otto is no B
 
 
+@pytest.mark.parametrize(("quote", "suffix"), [
+    ("G0065013377", "G0065013377"),
+    ("1LO like Otto G0065013317", "G0065013317"),
+    ("G 0065013377", "G0065013377"),
+])
+def test_a_suffix_after_a_spelling_cue_is_not_a_complete_meter_id(quote, suffix):
+    rendering = "1LO like Otto G 0065013377" if "G " in quote else f"1LO like Otto {suffix}"
+    store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {rendering}.")], [
+        candidate(2, quote, topic="meter.number", value=suffix)])
+    assert not store.facts and report.refused["unsupported_value"] == 1
+
+
+def test_a_standalone_compact_meter_id_is_not_a_fragment():
+    value = "G0065013377"
+    store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {value}.")], [
+        candidate(2, value, topic="meter.number", value=value)])
+    assert [f.value for f in store.facts.values()] == [value], report.refused
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("3LR as in Romeo Z12569873", "3LRZ12569873"),
+    ("7BA wie Anton T21094387", "7BAT21094387"),
+    ("3L0 like Otto Z12569873", None),
+    ("3LB like Otto Z12569873", None),
+])
+def test_normalizing_a_raw_meter_id_joins_only_a_confirmed_letter(raw, expected):
+    line = f"Its meter number is {raw}."
+    store, report = _run([INSTALLER, OWNER, ("I", line)], [
+        candidate(2, line, topic="meter.number", value=raw)])
+    assert [f.value for f in store.facts.values()] == ([expected] if expected else []), report.refused
+
+
+@pytest.mark.parametrize(("french_value", "accepted"), [("sept", True), ("six", False)])
+def test_an_inline_revision_accepts_repeated_values_but_not_disagreeing_translations(french_value, accepted):
+    old = "vier gilt nicht mehr."
+    line = f"Nein, {old} Je préfère {french_value} kilowattheures. Seven kilowatt-hours is my final choice."
+    topic = "customer.battery_wish"
+    store, _ = _run([INSTALLER, OWNER, ("H", line)], [
+        candidate(2, line, topic=topic, value=7, unit="kWh", kind="wish", replaces=anchor(2, old))])
+    assert store.claim("customer:main", topic).value == (7 if accepted else None)
+
+
+def test_inline_correction_can_keep_a_measurement_without_recording_the_withdrawn_number():
+    line = "Die lichte Breite beträgt 75 Zentimeter, nein Korrektur, 73 Zentimeter."
+    topic = "hp_indoor.passage_width_cm"
+    store, _ = _run([INSTALLER, OWNER, ("I", line)], [
+        candidate(2, line, topic=topic, value=73, unit="cm", kind="measured",
+                  replaces=anchor(2, "75 Zentimeter"))])
+    assert [(f.value, f.supersedes) for f in store.facts.values()] == [(73, None)]
+
 
 @pytest.mark.parametrize(("quote", "wrong"), [
     ("one E S, like seven two three four five", "1ES2345"),
@@ -218,6 +269,40 @@ def test_a_customer_answer_after_a_new_consultant_question_is_refused():
                                ("I", "And what budget did you have in mind?"), ("H", "Let me talk to my wife."),
                                ("I", "Sure.")])
     assert not store.facts and report.refused["context_out_of_reach"] == 1
+
+
+@pytest.mark.parametrize("use_nearby_context", [True, False])
+def test_becker_timeline_revision_uses_the_date_the_homeowner_replies_to(use_nearby_context):
+    """Replay model candidates, not model accuracy: the old wish and the revision are in different windows."""
+    topic = "customer.timeline"
+    date = "End of August, actually."
+    question = "When do we install?"
+    early = "Honestly, as soon as possible. The old boiler is really struggling."
+    segments = [INSTALLER, OWNER, ("H", early), *[("I", "Let me take a look.")] * WINDOW_TURNS]
+    q = len(segments)
+    segments.extend([
+        ("I", f"So. {question} That's the question."),
+        ("H", "You won't get an answer from me today. Definitely not."),
+        ("I", "Okay."),
+        ("H", "I'm getting more offers. Sorry. That's just how I do it."),
+        ("I", "No, I understand. It's only the slots, and the subsidy going down."),
+        ("H", "When is your group installation?"),
+        ("I", date),
+        ("H", ANSWER),
+    ])
+    store, report = _run(segments, [
+        candidate(2, "as soon as possible", topic, "asap", kind="wish"),
+        candidate(q + 7, ANSWER, topic, "4_6_months", kind="wish",
+                  context=anchor(q + 6, date) if use_nearby_context else anchor(q, question)),
+    ])
+    claim = store.claim("customer:main", topic)
+    if use_nearby_context:
+        assert claim.status == "resolved" and claim.value == "4_6_months", report.dump()
+        fact = next(f for f in store.facts.values() if f.value == "4_6_months")
+        assert fact.evidence[0].segments == [q + 7] and fact.evidence[0].quote == ANSWER
+        assert fact.evidence[0].note == f"context segment {q + 6} (I): {date}"
+    else:
+        assert claim.value == "asap" and report.refused["context_out_of_reach"] == 1
 
 
 REAL = [("H", "You won't get an answer from me today."), ("I", "Okay."), ("H", "When is your group installation?"),
@@ -340,3 +425,118 @@ def test_a_revision_word_next_to_a_hedge_links_nothing():
                   context=anchor(2, "When would you want it done?"),
                   replaces=anchor(3, "Two, three months from now."))])
     assert not any(f.supersedes for f in store.facts.values()), report.refused
+
+
+# ------------------------------------------------------------------------------------------------ c-003: a measurement refined
+
+DOOR = ("I", "Then let me measure. The door is... eighty.")
+FRAME = ("H", "Eighty with the frame?")
+CLEAR = ("I", "Hold on. Yeah, the frame takes some off. Seventy-six clear.")
+
+
+def _passage(segments, earlier, kind="measured", quote=None, extra=()):
+    i = len(segments) - 1
+    return _run(segments, [*extra, candidate(i, quote or segments[i][1], topic="hp_indoor.passage_width_cm", value=76,
+                                             unit="cm", kind=kind, replaces=anchor(earlier, "eighty"))])
+
+
+def test_a_refined_measurement_whose_first_figure_is_no_fact_is_kept():
+    """c-003: the model links "Seventy-six clear" to "The door is... eighty.", which it never proposed as a fact."""
+    store, report = _passage([INSTALLER, OWNER, DOOR, FRAME, CLEAR], 2)
+    assert [(f.value, f.supersedes) for f in store.facts.values()] == [(76, None)], report.refused
+
+
+@pytest.mark.parametrize(("segments", "earlier", "kind"), [
+    # the figure it corrects was said by someone else
+    ([INSTALLER, OWNER, ("H", "The door is about eighty, I think."), FRAME, CLEAR], 2, "measured"),
+    # the figure is more than 3 turns back
+    ([INSTALLER, OWNER, DOOR, FRAME, ("I", "Okay."), ("H", "Mind the step."), CLEAR], 2, "measured"),
+    # not a measurement
+    ([INSTALLER, OWNER, DOOR, FRAME, ("I", "Hold on. Yeah, the frame takes some off. Seventy-six clear.")], 2,
+     "stated"),
+    # a hedged or questioned figure
+    ([INSTALLER, OWNER, DOOR, FRAME, ("I", "Hold on. The frame takes some off. Seventy-six clear?")], 2, "measured"),
+])
+def test_a_refined_measurement_without_the_same_measurer_close_by_stays_held(segments, earlier, kind):
+    store, report = _passage(segments, earlier, kind)
+    assert not store.facts and report.refused["unverified_correction"] == 1, report.refused
+
+
+def test_a_refined_measurement_with_a_hedge_in_its_turn_stays_held():
+    """Review of PR #94: the hedge is outside the quote, so the kind stays `measured` and the turn check decides."""
+    hedged = ("I", "Hold on, maybe I should check the frame again, it takes some off, I am not sure. Seventy-six clear.")
+    store, report = _passage([INSTALLER, OWNER, DOOR, FRAME, hedged], 2, quote="Seventy-six clear.")
+    assert not store.facts and report.refused["unverified_correction"] == 1, report.refused
+
+
+def test_a_refined_measurement_next_to_another_figure_on_the_topic_stays_held():
+    """Review of PR #94: an earlier width that is a fact would win on a `min` topic, so the topic stays held."""
+    segments = [INSTALLER, ("I", "Let me measure the hall. Seventy."), DOOR, FRAME, CLEAR]
+    earlier = candidate(1, "Seventy.", topic="hp_indoor.passage_width_cm", value=70, unit="cm", kind="measured")
+    store, report = _passage(segments, 2, extra=[earlier])
+    assert report.refused["unverified_correction"] == 1 and 76 not in [f.value for f in store.facts.values()], \
+        report.refused
+
+
+# ------------------------------------------------------------------------------------------------ c-001: a number said twice
+
+def _width(text, quote, value=71):
+    return _run([INSTALLER, OWNER, ("I", text)], [
+        candidate(2, quote, topic="hp_indoor.passage_width_cm", value=value, unit="cm", kind="measured",
+                  object_key="boiler_room_door")])
+
+
+def test_a_number_repeated_in_its_own_turn_with_one_reading_is_kept():
+    """c-001 #68: "Seventy-one. Seventy-one wide, ..." says 71 twice, both times 71."""
+    store, report = _width("Seventy-one. Seventy-one wide, and one ninety-eight high.", "Seventy-one wide")
+    assert [(f.entity, f.value) for f in store.facts.values()] == [("hp_indoor_site:boiler_room_door", 71)], \
+        report.refused
+
+
+@pytest.mark.parametrize(("text", "quote"), [
+    # the value is negated in the turn: the quote cites the negated reading
+    ("Not seventy-one wide, seventy-two.", "seventy-one wide"),
+    # the value is negated elsewhere in the turn: the standing repeat cannot license it
+    ("Not seventy-one. Seventy-two. Sorry, seventy-one wide after all.", "seventy-one wide after all"),
+    # the value is withdrawn by a correction cue earlier in the turn, then said again
+    ("Seventy-one wide? No, seventy-two. Well, seventy-one wide at the frame.", "seventy-one wide at the frame"),
+])
+def test_a_repeated_number_with_a_negated_or_withdrawn_reading_is_refused(text, quote):
+    store, report = _width(text, quote)
+    assert not store.facts and report.refused["unsupported_value"] == 1, report.refused
+
+
+def test_a_quote_carrying_the_number_twice_is_still_refused():
+    """The quote itself must carry the value once: which of its two mentions is the assertion is not guessed."""
+    store, report = _width("Seventy-one, seventy-one wide.", "Seventy-one, seventy-one wide")
+    assert not store.facts and report.refused["unsupported_value"] == 1, report.refused
+
+
+# ------------------------------------------------------------------------------------------------ s-001: the one grid connection
+
+GRID = [INSTALLER, OWNER, ("H", "Then let's do module two."), ("H", "I apply for the second meter."),
+        ("I", "And the control box from the grid operator gets connected to the heat pump with a relay contact.")]
+
+
+def test_grid_facts_without_object_key_are_about_the_one_grid_connection():
+    """s-001 #139-141: the model leaves the key empty; a property has one grid connection."""
+    store, report = _run(GRID, [
+        candidate(2, "Then let's do module two.", topic="grid.para14a_module", value="module_2", object_key=None),
+        candidate(3, "I apply for the second meter.", topic="grid.apply_for_meter", value=True, object_key=None),
+        candidate(4, "gets connected to the heat pump with a relay contact", topic="grid.control_box_connection",
+                  value="relay", object_key=None)])
+    assert sorted((f.entity, f.topic, f.value) for f in store.facts.values()) == [
+        ("grid:main", "grid.apply_for_meter", True), ("grid:main", "grid.control_box_connection", "relay"),
+        ("grid:main", "grid.para14a_module", "module_2")], report.refused
+
+
+def test_a_grid_object_correction_still_needs_a_correction_word():
+    """Only the key default is widened: a grid fact is no wish, a revision word does not supersede an earlier one."""
+    segments = [INSTALLER, OWNER, ("H", "Module one sounds simpler."), ("I", "Okay."),
+                ("H", "Let's be realistic. Module two.")]
+    store, report = _run(segments, [
+        candidate(2, "Module one sounds simpler.", topic="grid.para14a_module", value="module_1", object_key=None),
+        candidate(4, "Let's be realistic. Module two.", topic="grid.para14a_module", value="module_2",
+                  object_key=None, replaces=anchor(2, "Module one sounds simpler."))])
+    assert "module_2" not in [f.value for f in store.facts.values()] and report.refused["unverified_correction"], \
+        report.refused

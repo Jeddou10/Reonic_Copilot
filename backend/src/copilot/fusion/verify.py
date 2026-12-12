@@ -17,6 +17,7 @@ from copilot.fusion.normalize import (
     quote_in,
     roundtrip_readings,
 )
+from copilot.fusion.quotes import check_quote
 from copilot.fusion.topics import Topic
 
 LOW_QUALITY = {"obstructed", "dark", "blur", "reflection", "ai_text_artifact"}
@@ -40,13 +41,16 @@ def verify_fact(
     talk = [e for e in fact.evidence if e.type in {"transcript", "voice_note"}]
 
     # quotes are verbatim in the cited segments (meeting transcript or voice-note speech-to-text)
+    # (copilot.fusion.quotes: the same check grounding runs later, so an accepted quote is never dropped there)
     for ev in talk:
-        source_text = ctx.text_of(ev.segments or []) if ev.type == "transcript" else ctx.voice_text_of(ev.file or "", ev.segments or [])
-        if quote_in(ev.quote or "", source_text):
+        exact, segs, why = check_quote(ctx, ev.type, ev.quote or "", ev.segments or [], ev.file)
+        if exact is not None:
             checks.append("quote_verbatim")
-        else:
+        elif segs:
             where = "segments" if ev.type == "transcript" else f"voice note {ev.file!r} segments"
             failures.append(f"quote {ev.quote!r} is not verbatim in {where} {ev.segments}")
+        else:
+            failures.append(f"quote {ev.quote!r} cannot be checked: {why}")
 
     # speaker role matches the speaker map, using the segments that actually contain the quote
     labels = speaker_labels(fact, ctx)
@@ -173,6 +177,9 @@ def fact_time(fact: Fact, ctx: VisitContext) -> float | None:
             text, q = norm_text(seg.text), norm_text(ev.quote or "").strip(" .,!?;:\"'")
             pos = text.find(q) if q else -1
             if pos >= 0 or n == len(segs) - 1:
-                times.append(seg.time + (max(pos, 0) / max(len(text), 1)) * 1e-3)
+                t = seg.time + (max(pos, 0) / max(len(text), 1)) * 1e-3
+                # voice-note sentences carry estimated times that can tie (all 0.0 when timing failed); their order
+                # never contradicts the index, so the index breaks ties and a later correction stays later
+                times.append(t + seg.index * 2e-3 if seg.speaker.startswith(VOICE_PREFIX) else t)
                 break
     return min(times) if times else None

@@ -364,6 +364,22 @@ def test_real_upload_of_c001_matches_the_offline_pipeline(tmp_path):
            {k: (v["status"], v.get("value")) for k, v in want.items()}
 
 
+def test_result_names_the_speaker_roles_from_the_fact_store():
+    roles = {"Speaker 1": SimpleNamespace(role="consultant"), "Speaker 2": SimpleNamespace(role="homeowner")}
+    assert api_mod.speaker_roles(SimpleNamespace(store=SimpleNamespace(speakers=roles))) == \
+        {"Speaker 1": "consultant", "Speaker 2": "homeowner"}
+    assert api_mod.speaker_roles(SimpleNamespace(filled={})) == {}  # a fake run without a store
+
+
+def test_result_carries_a_speakers_map(tmp_path):
+    c = make(tmp_path)
+    upload(c, "v1")
+    assert c.post("/api/visits/v1/run?wait=true", json={}).json()["status"] == "done"
+    speakers = c.get("/api/visits/v1/result").json()["speakers"]
+    assert isinstance(speakers, dict)
+    assert set(speakers.values()) <= {"consultant", "homeowner", "other_present", "media", "unknown"}
+
+
 # ------------------------------------------------------------------------------------------------ PR 2: refine
 
 class GatedRun:
@@ -582,6 +598,26 @@ def test_cost_safety_reports_refused_photos_and_keeps_the_transcript_state():
     cs = cost_safety(run)
     assert cs["complete"] is False and cs["refused"]["photos"] == ["new.jpg"] and cs["refused"]["transcript"]
     assert "spending is off" in cs["message"] and "1 photo" in cs["message"]
+
+
+def test_cost_safety_names_missing_model_settings_instead_of_spending():
+    from copilot.api.schemas import cost_safety
+
+    run = {"mode": "cascade", "maxUsd": 0.0, "llm": {"calls": 0, "cacheHits": 0, "newSpendUsd": 0.0},
+           "photos": {"modelFailed": ["a.jpg", "b.jpg"]}, "photoFacts": None, "voiceNotes": [],
+           "stages": [{"stage": "transcript_facts", "status": "partial", "errors": 4}],
+           "modelNamesMissing": ["COPILOT_VISION_MODEL", "COPILOT_TEXT_MODEL"]}
+    cs = cost_safety(run)
+    assert cs["complete"] is False
+    assert "COPILOT_VISION_MODEL, COPILOT_TEXT_MODEL empty in .env" in cs["message"]
+    assert "spending is off" not in cs["message"] and "2 photo(s), the transcript" in cs["message"]
+
+
+def test_missing_model_names_reads_the_run_llm_settings():
+    cfg = SimpleNamespace(copilot_vision_model="", copilot_text_model="m-text", copilot_stt_model=None)
+    assert pipeline.missing_model_names(SimpleNamespace(cfg=cfg)) == ["COPILOT_VISION_MODEL", "COPILOT_STT_MODEL"]
+    assert pipeline.missing_model_names(None) == []  # offline: no LLM, nothing to report
+    assert pipeline.missing_model_names(SimpleNamespace()) == []  # a test fake without settings
 
 
 @needs_raw

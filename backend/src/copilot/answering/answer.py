@@ -9,7 +9,8 @@ ids). This stage adds what the output contract needs and the draft does not have
   suggested value, every other side is an `alternative`, and a tie has value null and at least two alternatives;
   the top-level evidence lists both sides; the note is the resolver's explanation;
 - **explicit unknown**: `missing` with a note on who could answer it, once every source that could answer the item
-  was analysed. Otherwise (no transcript facts in a cache-only run) the item is left out, never `missing`.
+  was analysed. Otherwise (no transcript facts in a cache-only run) it is `needs_human` with that reason, never
+  `missing`; an item no topic covers (another checklist's own wording) is `needs_human` too. No item is dropped.
 - unsure parts of a catch-all Freetext item are written "not confirmed", cited, and asked as a follow-up;
 - an answer that rests only on photos that did not see something ("no PV on these photos") is `needs_human`.
 
@@ -24,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from copilot.answering.evidence import fact_evidence
-from copilot.answering.render import label, plain, sentence, value_text
+from copilot.answering.render import is_fragment, label, plain, sentence, value_text
 from copilot.fusion import Claim, FactStore
 from copilot.fusion.items import ItemDraft, ItemTopicMap, is_disputed, sides_for, value_key
 from copilot.fusion.models import ItemTopicLink
@@ -37,7 +38,8 @@ DEFAULT_CONFIDENCE = 0.7
 class AnswerReport:
     statuses: Counter = field(default_factory=Counter)
     left_out: list[dict[str, str]] = field(default_factory=list)
-    """{itemId, reason}: items with no topic link, or whose sources were not analysed in this run."""
+    """{itemId, reason}: items with no topic link, or whose sources were not analysed in this run. They are still
+    answered (`needs_human` with the reason); this list says why."""
 
     def summary(self) -> dict[str, Any]:
         return {"answered": sum(self.statuses.values()), **{k: self.statuses[k] for k in sorted(self.statuses)},
@@ -65,11 +67,16 @@ def answer_items(items: list[dict], item_map: ItemTopicMap, store: FactStore,
             continue
         link = item_map.get(item["id"])
         draft = item_map.draft(store, item["id"])
+        # an item this run cannot answer still gets an honest status: needs_human with the reason, never dropped
         if draft is None or (link is None and draft.status != "not_applicable"):
             report.left_out.append({"itemId": item["id"], "reason": "no topic covers this item"})
+            answers.append(unanswerable(item, UNLINKED_NOTE))
+            report.statuses["needs_human"] += 1
             continue
         if draft.status == "missing" and link is not None and not _sources_looked(link, store, looked):
             report.left_out.append({"itemId": item["id"], "reason": "its sources were not analysed in this run"})
+            answers.append(unanswerable(item, _not_looked_note(link, store, looked)))
+            report.statuses["needs_human"] += 1
             continue
         answer, asks = answer_one(item, link, draft, store, looked)
         report.statuses[answer["status"]] += 1
@@ -78,10 +85,31 @@ def answer_items(items: list[dict], item_map: ItemTopicMap, store: FactStore,
     return AnswerResult(answers, followups, report)
 
 
+def _link_topics(link: ItemTopicLink, store: FactStore) -> list:
+    return [store.catalog.get(t) for t in [*link.topics, *([link.only_if.topic] if link.only_if else [])]]
+
+
 def _sources_looked(link: ItemTopicLink, store: FactStore, looked: set[str]) -> bool:
-    topics = [store.catalog.get(t) for t in [*link.topics, *([link.only_if.topic] if link.only_if else [])]]
     # explicit unknown only when every source that could answer the item was looked at
-    return all(set(t.sources) <= looked for t in topics if t is not None)
+    return all(set(t.sources) <= looked for t in _link_topics(link, store) if t is not None)
+
+
+UNLINKED_NOTE = ("The copilot cannot read this question from the photos or the conversation (no known topic matches "
+                 "it), so it was not answered; please answer it.")
+SOURCE_NAMES = {"talk": "the conversation", "photo": "the photos", "document": "the documents"}
+
+
+def _not_looked_note(link: ItemTopicLink, store: FactStore, looked: set[str]) -> str:
+    unread = sorted({s for t in _link_topics(link, store) if t is not None for s in t.sources} - looked)
+    names = " and ".join(SOURCE_NAMES.get(s, s) for s in unread) or "its sources"
+    return f"Not known yet: {names} {'were' if len(unread) > 1 else 'was'} not analysed in this run; please check it."
+
+
+def unanswerable(item: dict, note: str) -> dict:
+    """The explicit unknown for an item no source of this run can answer: `needs_human`, no value, the reason.
+    Not `missing`: nobody looked for it, so "not found" would claim more than we know."""
+    return {"itemId": item["id"], "type": item["type"], "status": "needs_human", "value": None, "confidence": None,
+            "evidence": [], "note": note, "history": []}
 
 
 # ------------------------------------------------------------------------------------------------ one item
@@ -154,7 +182,11 @@ def _filled(answer: dict, item: dict, link: ItemTopicLink | None, draft: ItemDra
     answer["evidence"] = evidence + [e for e in fact_evidence(store, unsure_ids, limit=None) if e not in evidence]
     answer["confidence"] = _confidence(draft.claims)
     if item["type"] == "Freetext":
-        answer["value"] = {"text": freetext(store, draft.claims, draft.unsure)}
+        claims, aside = set_aside_fragments(store, draft.claims)
+        answer["value"] = {"text": freetext(store, claims, draft.unsure)}
+        if aside:
+            extra = "Left out of the text, it only reads with the turn it answers: " + "; ".join(aside) + "."
+            answer["note"] = f"{answer['note']} {extra}" if answer.get("note") else extra
         for u in draft.unsure:
             asks.append({"itemIds": [item["id"]], "audience": "consultant",
                          "question": f"Please confirm the {label(u['topic'])}: {_unsure_value(store, u)} (not confirmed)."})
@@ -164,6 +196,48 @@ def _filled(answer: dict, item: dict, link: ItemTopicLink | None, draft: ItemDra
                       note=f"Several values ({', '.join(_labels(item, draft.part_ids))}) for a single-choice item: please decide.")
         return
     answer["value"] = {"partIds": list(draft.part_ids), "labels": _labels(item, draft.part_ids)}
+    named = sorted({_entity_name(store, c.entity) for c in draft.claims if not c.entity.endswith(":main")})
+    if item["type"] == "Radio" and named:
+        # the value was given for a named object ("side passage"): the planner checks it is the planned one
+        where = f"Given for the {', '.join(named)}; confirm it is the planned spot."
+        answer["note"] = f"{answer['note']} {where}" if answer.get("note") else where
+
+
+def set_aside_fragments(store: FactStore, claims: list[Claim]) -> tuple[list[Claim], list[str]]:
+    """(claims for the text, notes). A quoted text that ends in a bare number ("I'd hoped for forty", a reply to
+    "we're at around sixty-two thousand") says nothing on its own: it leaves the text and goes to the note with the
+    turn it answers, so nothing is dropped. Kept in the text when it is all the item has."""
+    kept: list[Claim] = []
+    aside: list[str] = []
+    for c in claims:
+        topic = store.catalog.get(c.topic)
+        values = c.value if isinstance(c.value, list) else [c.value]
+        if topic is None or topic.value_type != "text" or c.status != "resolved":
+            kept.append(c)
+            continue
+        frags = [v for v in values if isinstance(v, str) and is_fragment(v)]
+        rest = [v for v in values if v not in frags]
+        if not frags:
+            kept.append(c)
+            continue
+        for v in frags:
+            aside.append(_with_context(store, c, v))
+        if rest:
+            kept.append(c.model_copy(update={"value": rest if isinstance(c.value, list) else rest[0]}))
+    if aside and not any(c.value not in (None, "", []) for c in kept if c.status == "resolved"):
+        return claims, []  # nothing else to say: the fragment stays, cited
+    return kept, aside
+
+
+def _with_context(store: FactStore, claim: Claim, value: str) -> str:
+    for fid in claim.fact_ids:
+        f = store.fact(fid)
+        if f is not None and f.value == value and f.evidence:
+            ev = f.evidence[0]
+            quote = f'"{(ev.quote or value).strip()}"'
+            note = (ev.note or "").split(": ", 1)
+            return f"{quote} (reply to: \"{note[1].strip()}\")" if ev.note and len(note) == 2 else quote
+    return f'"{value}"'
 
 
 def _entity_name(store: FactStore, entity: str) -> str:
@@ -174,7 +248,7 @@ def _entity_name(store: FactStore, entity: str) -> str:
 def freetext(store: FactStore, claims: list[Claim], unsure: list[dict] | None = None) -> str:
     """Freetext from resolved claims: the value alone for one topic, 'label: value' pieces for several topics, the
     entity name for several objects ('main: 1ESY…; attic: 1EMH…'). Unsure parts end the text as 'not confirmed'."""
-    known = [c for c in claims if c.status == "resolved" and c.value not in (None, "", [])]
+    known = _lowest_points(store, [c for c in claims if c.status == "resolved" and c.value not in (None, "", [])])
     many_topics = len({c.topic for c in known}) > 1 or bool(unsure)
     entities: dict[str, set[str]] = {}
     for c in known:
@@ -182,15 +256,36 @@ def freetext(store: FactStore, claims: list[Claim], unsure: list[dict] | None = 
     pieces = []
     for c in known:
         text = value_text(store.catalog.get(c.topic), c.value).rstrip(".")
-        # the object's name only where one topic has several objects ('main: 1ESY…; attic: 1EMH…')
-        prefix = " ".join(p for p in ((_entity_name(store, c.entity) if len(entities[c.topic]) > 1 else ""),
+        # the object's name where one topic has several objects ('main: 1ESY…; attic: 1EMH…') or where the value
+        # comes from a named point ('passage width: 71 cm at the boiler room door')
+        named = len(entities[c.topic]) > 1
+        prefix = " ".join(p for p in ((_entity_name(store, c.entity) if named else ""),
                                       (label(c.topic) if many_topics else "")) if p)
+        if not named and not c.entity.endswith(":main") and _is_min(store, c.topic):
+            text = f"{text} ({_entity_name(store, c.entity)})"
         pieces.append(f"{prefix}: {text}" if prefix else text)
     text = "; ".join(pieces)
     if unsure:
         extra = "; ".join(f"{label(u['topic'])} {_unsure_value(store, u)}" for u in unsure)
         text = f"{text}. Not confirmed: {extra}." if text else f"Not confirmed: {extra}."
     return sentence(text)
+
+
+def _is_min(store: FactStore, topic_key: str) -> bool:
+    topic = store.catalog.get(topic_key)
+    return topic is not None and topic.aggregate == "min"
+
+
+def _lowest_points(store: FactStore, claims: list[Claim]) -> list[Claim]:
+    """On `aggregate: min` topics (the narrowest passage) several measured points (the beam, the boiler-room door)
+    answer with the lowest one only, as the resolver does within one entity."""
+    lowest: dict[str, Claim] = {}
+    for c in claims:
+        if _is_min(store, c.topic) and isinstance(c.value, (int, float)):
+            best = lowest.get(c.topic)
+            if best is None or c.value < best.value:
+                lowest[c.topic] = c
+    return [c for c in claims if c.topic not in lowest or lowest[c.topic] is c]
 
 
 def _unsure_value(store: FactStore, u: dict) -> str:

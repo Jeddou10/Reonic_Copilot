@@ -48,6 +48,17 @@ Key = tuple[str, str]  # (entity id, topic key)
 _QUESTION_PROGRESS = {"open": 0, "unanswerable": 1, "answered": 2}
 
 
+def type_repeat_main(entity_id: str) -> str:
+    """'<type>:main' when the name part only repeats the type (name == type, or type == name + '_site'); else the id.
+    A transcript model names the one solar thermal system 'solar_thermal:solar_thermal' while photo facts use
+    'solar_thermal:main': two entities for one thing hide a photo-vs-talk dispute (c-001: 2 collectors seen, 3 said)."""
+    etype, sep, name = entity_id.partition(":")
+    key = name.strip().lower()
+    if sep and key != "main" and (key == etype or etype == f"{key}_site"):
+        return f"{etype}:main"
+    return entity_id
+
+
 class FactStore:
     def __init__(
         self,
@@ -167,7 +178,12 @@ class FactStore:
                 self._merged_ids[now] = fid
 
     def canonical_entity(self, id: str) -> str:
-        return self._alias.get(id, id)
+        """The id facts are kept under: an alias names its merged entity, and a name that only repeats the type
+        ('solar_thermal:solar_thermal', 'hp_outdoor_site:hp_outdoor') means that type's `main` entity."""
+        if id in self._alias:
+            return self._alias[id]
+        main = type_repeat_main(id)
+        return self._alias.get(main, main)
 
     # ------------------------------------------------------------------------------------------- speakers
 
@@ -393,8 +409,9 @@ class FactStore:
             # the gap is filled: its question is answered, and so is the follow-up it was escalated to (a transcript
             # or photo question passed on to the consultant, then answered by the planner)
             for q in self.questions.values():
-                if (q.entity, q.topic) == key and q.status == "open" and (
-                        q.asked_by == "resolver" or (q.asked_by or "").startswith("escalated:")):
+                if (q.entity, q.topic) == key and q.status == "open" and q.reason != "announced_photo_missing" and (
+                        q.asked_by == "resolver" or (q.asked_by or "").startswith("escalated:")
+                        or q.reason == "not_given"):
                     q.status = "answered"
         self._replace_resolver_questions(key, questions)
 
@@ -480,11 +497,13 @@ class FactStore:
             if not is_eligible(f, entity, self.catalog):
                 continue
             for cat in f.value if isinstance(f.value, list) else [f.value]:
+                qid = question_id(f.entity, f.topic, "announced_photo_missing", "consultant", cat)
                 if cat in present:
+                    if qid in self.questions and self.questions[qid].status == "open":
+                        self.questions[qid].status = "answered"
                     continue
                 t = fact_time(f, self.context)
                 when = f" at {int(t // 60)}:{int(t % 60):02d}" if t is not None else ""
-                qid = question_id(f.entity, f.topic, "announced_photo_missing", "consultant", cat)
                 self.questions.setdefault(qid, OpenQuestion(
                     id=qid, entity=f.entity, topic=f.topic, reason="announced_photo_missing", target="consultant",
                     question=f"The consultant announced a photo of '{cat}'{when}, but no such photo is in the upload.",

@@ -3,7 +3,8 @@
 Claude Code agent sessions are traced by the per-machine `langfuse-observability` plugin (not in this repo).
 This module covers the other half: every `copilot.llm` call becomes a Langfuse *generation* with prompt, photo,
 parsed output, tokens, our USD estimate and latency. Wrap one visit in `tracer.run(...)` to see all its calls as
-one trace, grouped by session (the visit id).
+one trace, grouped by session (the visit id). What content is sent is decided by the callers (copilot.llm.client,
+copilot.pipeline) from COPILOT_TRACE_IMAGES and COPILOT_TRACE_TEXT; set COPILOT_TRACE_TEXT=0 for real customer data.
 
     llm = LLM()
     with llm.tracer.run("visit", session_id=visit_id):

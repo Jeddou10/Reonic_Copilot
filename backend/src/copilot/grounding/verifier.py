@@ -2,7 +2,7 @@
 
 For every `ItemAnswer` (contracts/filled_checklist.schema.json) and every flag:
 - **Evidence:** a photo must be a plain file name of this visit; transcript and voice-note evidence must cite valid, contiguous
-  segments and carry a quote found in them (whitespace, case, curly quotes and dashes ignored). An accepted quote is
+  segments and carry a quote found in them (the shared rule of `copilot.fusion.quotes`, also applied when a fact is written). An accepted quote is
   replaced by the exact text of the segments and `time` by the first segment's time, so the output is verbatim.
   A user correction needs an author. Email evidence cannot be checked yet (no email source is loaded) and is dropped.
   Evidence that fails is dropped and reported, never repaired by guessing.
@@ -20,6 +20,9 @@ For every `ItemAnswer` (contracts/filled_checklist.schema.json) and every flag:
   5. A conflict whose other side lost all its evidence -> `needs_human` (never silently `filled`).
   6. `filled` with confidence below `MIN_CONFIDENCE`, or not a number in [0, 1] -> `needs_human`.
   `missing` and `not_applicable` carry no confidence. A second answer for the same item is removed.
+- **Flags:** a flag keeps only its verified evidence. A flag that had evidence and lost all of it is removed (its text
+  rests on that evidence) and listed in `removed_flags`; a flag that never had any (a missing photo or measurement)
+  stays.
 
 Fact-level invariants already run when a fact is written (copilot.fusion.verify); this stage checks what reaches
 the planner. Every change is listed in the report, so the UI and the eval can show what was caught.
@@ -33,7 +36,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from copilot.fusion.context import Segment, VisitContext
+from copilot.fusion.context import VisitContext
+from copilot.fusion.quotes import TALK, check_quote, find_verbatim  # noqa: F401  find_verbatim re-exported
 
 MIN_CONFIDENCE = 0.5
 """Same threshold as the Fact Store resolver (`min_confidence`): below it a filled answer goes to a human."""
@@ -44,11 +48,7 @@ PERSONAL_DATA = re.compile(
     r"identity card|id card|passport|personalausweis|reisepass", re.IGNORECASE)
 """Item titles that ask for personal data (AGENTS.md rule 5). Generic words, never item ids."""
 
-TALK = ("transcript", "voice_note")
 EXPLICIT = {"transcript", "voice_note", "email", "user"}
-_EDGE = " .,!?;:\"'“”‘’"
-_STRAIGHT = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
-_SAME = {"'": "['’‘]", '"': "[\"“”]", "-": "[-–—]"}
 
 
 @dataclass
@@ -61,49 +61,21 @@ class GroundingReport:
     """{itemId, from, to, reason} for every status change, and {itemId, fix} for value repairs."""
     removed_items: list[dict[str, str]] = field(default_factory=list)
     """{itemId, reason}: answers for items that are not in the checklist."""
+    removed_flags: list[dict[str, str]] = field(default_factory=list)
+    """{flagId, reason}: flags whose every evidence entry was dropped."""
 
     def summary(self) -> dict[str, Any]:
         return {"evidenceChecked": self.checked, "evidenceDropped": len(self.dropped),
                 "statusChanged": sum("to" in c for c in self.changes),
-                "valuesRepaired": sum("fix" in c for c in self.changes), "answersRemoved": len(self.removed_items)}
+                "valuesRepaired": sum("fix" in c for c in self.changes), "answersRemoved": len(self.removed_items),
+                "flagsRemoved": len(self.removed_flags)}
 
     def dump(self) -> dict[str, Any]:
         return {"summary": self.summary(), "dropped": self.dropped, "changes": self.changes,
-                "removedItems": self.removed_items}
+                "removedItems": self.removed_items, "removedFlags": self.removed_flags}
 
 
 # ------------------------------------------------------------------------------------------------ evidence
-
-def find_verbatim(quote: str, text: str) -> str | None:
-    """The span of `text` the quote stands for, or None. Whitespace, case, curly quotes and dashes are ignored, edge
-    punctuation of the quote too; whole words only ("no" never matches inside "know", "5 kWp" not inside "6,5 kWp")."""
-    if not isinstance(quote, str) or not isinstance(text, str):
-        return None
-    q = re.sub(r"\s+", " ", quote.translate(_STRAIGHT)).strip(_EDGE)
-    if len(q) < 2:
-        return None
-    pattern = "".join(r"\s+" if ch == " " else _SAME.get(ch, re.escape(ch)) for ch in q)
-    m = re.search(r"(?<![\w])(?<!\d[.,])" + pattern + r"(?![\w])", text, re.IGNORECASE)
-    return m.group(0) if m else None
-
-
-def _talk_segments(ev: dict, ctx: VisitContext) -> tuple[list[Segment] | None, str]:
-    idx = ev.get("segments") or []
-    if not idx or any(not isinstance(i, int) or isinstance(i, bool) for i in idx):
-        return None, "no segment indices"
-    idx = sorted(set(idx))
-    if idx != list(range(idx[0], idx[-1] + 1)):
-        return None, f"segments {idx} are not contiguous"
-    if ev["type"] == "transcript":
-        segs = [ctx.segment(i) for i in idx]
-    else:
-        if not ev.get("file") or ev["file"] not in ctx.voice_notes:
-            return None, f"voice note {ev.get('file')!r} is not in this visit"
-        segs = [ctx.voice_segment(ev["file"], i) for i in idx]
-    if any(s is None for s in segs):
-        return None, f"segments {idx} do not exist"
-    return segs, ""  # type: ignore[return-value]
-
 
 def check_evidence(ev: Any, ctx: VisitContext) -> tuple[dict | None, str]:
     """(verified evidence, '') or (None, reason). The returned entry is a copy; quotes and times come from the source."""
@@ -120,12 +92,9 @@ def check_evidence(ev: Any, ctx: VisitContext) -> tuple[dict | None, str]:
             out.pop("region")  # a bad box is dropped, the photo stays
         return out, ""
     if kind in TALK:
-        segs, why = _talk_segments(ev, ctx)
-        if segs is None:
-            return None, why
-        exact = find_verbatim(ev.get("quote"), " ".join(s.text for s in segs))
+        exact, segs, why = check_quote(ctx, kind, ev.get("quote"), ev.get("segments"), ev.get("file"))
         if exact is None:
-            return None, f"quote {ev.get('quote')!r} is not in segments {[s.index for s in segs]}"
+            return None, why
         return {**ev, "segments": [s.index for s in segs], "quote": exact, "time": segs[0].time}, ""
     if kind == "user":
         return (dict(ev), "") if ev.get("author") else (None, "user correction without an author")
@@ -302,7 +271,8 @@ def verify_answer(answer: dict, item: dict, ctx: VisitContext, report: Grounding
 
 def verify(answers: list[dict], items: list[dict], ctx: VisitContext,
            flags: list[dict] | None = None) -> tuple[list[dict], list[dict], GroundingReport]:
-    """(answers, flags, report). Answers for items not in the checklist are removed; flags keep only verified evidence."""
+    """(answers, flags, report). Answers for items not in the checklist are removed; flags keep only verified evidence,
+    and a flag that lost all its evidence is removed."""
     report = GroundingReport()
     by_id = {i["id"]: i for i in items}
     out, seen = [], set()
@@ -320,6 +290,10 @@ def verify(answers: list[dict], items: list[dict], ctx: VisitContext,
     checked_flags = []
     for f in flags or []:
         f = copy.deepcopy(f)
+        had = bool(f.get("evidence"))
         f["evidence"] = _verify_list(f.get("evidence"), ctx, f"flag {f.get('id')}", report)
+        if had and not f["evidence"]:  # an ungrounded warning never reaches the planner
+            report.removed_flags.append({"flagId": str(f.get("id")), "reason": "no verified evidence left"})
+            continue
         checked_flags.append(f)
     return out, checked_flags, report

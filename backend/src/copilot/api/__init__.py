@@ -12,7 +12,7 @@ Start it from backend/ as ONE process (no `--workers`: each worker would have it
 | GET  /api/visits | every VisitSummary (also visits on disk from before a restart: status `stored`) | |
 | GET  /api/visits/{id} | VisitSummary: status created / queued / running / done / failed, error, warnings, latest run | 404 |
 | POST /api/visits/{id}/run?wait=false | JSON `{maxUsd: 0, mode}` -> 202 `{visitId, status}`; with `wait=true` 200 VisitSummary when the run ended | 404, 409 run queued or running, 403 spending is off, 422 maxUsd above the switch |
-| GET  /api/visits/{id}/result | `{visitId, status, filled: FilledChecklist, run: RunSummary, costSafety}` | 404, 409 no result yet |
+| GET  /api/visits/{id}/result | `{visitId, status, filled: FilledChecklist, run: RunSummary, costSafety, speakers: {label: role}}` | 404, 409 no result yet |
 | GET  /api/visits/{id}/photos/{name} | the photo bytes, only for a photo name of this visit (uploaded or added) | 404 |
 | GET  /api/visits/{id}/checklist, /transcript | the checklist JSON the visit uses; its (normalised) transcript JSON | 404 |
 | PATCH /api/visits/{id}/items/{itemId} | JSON copilot.refine Edit `{author, value, status, note, maxUsd}` -> 200 `{visitId, status, filled, run, costSafety, item, refine}` | 404 visit or item, 409 no result or run in progress, 422 `{rejected: [{itemId, reason}]}`, 403/422 spend |
@@ -36,10 +36,12 @@ Tests build the app with `create_app(out_root=tmp, mode="offline")` or an inject
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import math
 import re
 import shutil
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
@@ -101,6 +103,13 @@ def _refine(prev, edits, new_photos, *, mode, max_usd, out_root):
     return refine(prev, edits, new_photos, mode=mode, max_usd=max_usd, out_root=out_root)
 
 
+def speaker_roles(result: Any) -> dict[str, str]:
+    """Transcript speaker label -> role (consultant, homeowner, other_present, media, unknown) from the run's Fact
+    Store, so the page names who said a quote instead of guessing from the label. Empty when the run has none."""
+    speakers = getattr(getattr(result, "store", None), "speakers", None) or {}
+    return {label: str(getattr(sr.role, "value", sr.role)) for label, sr in speakers.items()}
+
+
 def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: RunFn | None = None,
                spend_allowed_usd: float | None = None, cors_origins: list[str] | None = None,
                max_file_mb: float | None = None, max_upload_mb: float | None = None,
@@ -116,6 +125,9 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        # Load the pipeline while the server already listens: on a cold venv the import takes ~20 s, and the
+        # first /api/health (which imports it) would time out in the page and leave it in simulated mode.
+        threading.Thread(target=importlib.import_module, args=("copilot.pipeline",), daemon=True).start()
         yield
         visits.close()
 
@@ -291,7 +303,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             raise HTTPException(409, {"message": "no result yet: run the visit first", "status": state.status,
                                       "error": state.error})
         return {"visitId": visit_id, "status": state.status, "filled": res.filled, "run": summary["run"],
-                "costSafety": summary["run"]["costSafety"]}
+                "costSafety": summary["run"]["costSafety"], "speakers": speaker_roles(res)}
 
     # ---------------------------------------------------------------------------------------------- photos
 

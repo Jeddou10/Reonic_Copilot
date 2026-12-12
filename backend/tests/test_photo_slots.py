@@ -312,8 +312,28 @@ def test_item_status_missing_only_when_required_part_empty(missing):
     slots, _ = S.load_slots(ITEMS)
     roof_parts = [s for s in slots if "roof_overview" in s.categories]
     photos = [] if missing else [photo("roof.jpg", ["roof_overview"])]
-    answers = S.image_answers(S.assign(photos, roof_parts), ITEMS)
-    assert answers[0]["status"] == ("missing" if missing else "filled")
+    answers = {a["itemId"]: a for a in S.image_answers(S.assign(photos, roof_parts), ITEMS)}
+    assert answers[roof_parts[0].item_id]["status"] == ("missing" if missing else "filled")
+
+
+def test_every_image_item_is_answered_even_without_a_category_map_entry():
+    """Another checklist's own wording: a part with no map entry is never dropped and never filled. A whole item
+    without one is needs_human; a required unsorted part keeps a mapped item from `filled`."""
+    items = [{"id": "x", "type": "Image", "title": "Core hole", "path": "0.0.0",
+              "parts": [{"id": "x-p", "title": "Core hole seen from outside", "required": True}]},
+             {"id": "m", "type": "Image", "title": "Meter cabinet", "path": "0.0.1",
+              "parts": [{"id": "m-a", "title": "Meter cabinet door open", "required": True},
+                        {"id": "m-b", "title": "Some part the map does not know", "required": True}]}]
+    known = S.Slot(part_id="m-a", item_id="m", path="0.0.1", item_title="Meter cabinet", item_description="",
+                   part_title="Meter cabinet door open", part_description="", categories=("meter_cabinet",),
+                   required=True, max_attachments=10, verify=None, note=None)
+    results = S.assign([photo("cab.jpg", ["meter_cabinet"])], [known])
+    answers = {a["itemId"]: a for a in S.image_answers(results, items)}
+    assert set(answers) == {"x", "m"}
+    assert answers["x"]["status"] == "needs_human" and answers["x"]["value"] == {"slots": {"x-p": []}}
+    assert "Core hole seen from outside" in answers["x"]["note"] and answers["x"]["evidence"] == []
+    assert answers["m"]["status"] == "needs_human" and answers["m"]["value"]["slots"]["m-b"] == []
+    assert answers["m"]["value"]["slots"]["m-a"] == ["cab.jpg"]
 
 
 def test_a_personal_document_slot_without_a_photo_is_for_a_human_not_missing():
@@ -323,7 +343,8 @@ def test_a_personal_document_slot_without_a_photo_is_for_a_human_not_missing():
     poa = [s for s in slots if "power_of_attorney" in s.categories]
     results = S.assign([], poa)
     assert poa and all(r.status == "needs_human" and "Personal document" in r.notes[0] for r in results)
-    answers = S.image_answers(results, ITEMS)
+    poa_items = {s.item_id for s in poa}
+    answers = [a for a in S.image_answers(results, ITEMS) if a["itemId"] in poa_items]
     assert answers and all(a["status"] == "needs_human" for a in answers)
 
 
@@ -370,3 +391,60 @@ def test_a_2_8_0_slot_emptied_by_the_inspector_is_missing_with_no_value_and_no_f
     assert answers and all(not any(a["value"]["slots"].values()) for a in answers)
     assert not any(r.slot.required for r in results)  # example checklist: the 2.8.0 photo is optional
     assert S.flags_and_followups(results) == ([], [])
+
+
+def test_a_declined_item_with_an_optional_unsorted_part_stays_not_applicable():
+    """Review of the every-item change: all mapped parts not_applicable (customer declined) and one optional part
+    with no map entry: the item stays not_applicable, no "please pick the photo"."""
+    item = {"id": "hp", "type": "Image", "title": "Heat pump photos", "path": "0.0.0",
+            "parts": [{"id": "pA", "title": "Heat pump outdoor unit", "required": True},
+                      {"id": "pB", "title": "Optional odd wording", "required": False}]}
+    slot = S.Slot(part_id="pA", item_id="hp", path="", item_title="Heat pump photos", item_description="",
+                  part_title="Heat pump outdoor unit", part_description="", categories=("x",), required=True,
+                  max_attachments=3)
+    r = S.SlotResult(slot=slot, status="not_applicable", notes=["Suggested not applicable: declined."])
+    (a,) = S.image_answers([r], [item])
+    assert a["status"] == "not_applicable" and "pick the photo" not in (a["note"] or "")
+    item["parts"][1]["required"] = True  # a required part nobody sorted: a person decides
+    assert S.image_answers([r], [item])[0]["status"] == "needs_human"
+
+
+def _reading_slots():
+    slots, _ = S.load_slots(ITEMS)
+    reading = [s for s in slots if "meter_reading" in s.categories and "1.8.0" in (s.verify or "")]
+    assert reading
+    return reading
+
+
+def test_1_8_0_photos_nobody_can_read_get_a_retake_flag_from_the_inspector():
+    """a-001: the glare photo and a too-small display both sit in 'Photo of meter 1.8.0', status needs_human, but
+    nobody asked for a new photo (the strong double-check skips optional slots)."""
+    results = S.assign([photo("glare.jpg", ["meter_reading"]), photo("small.jpg", ["meter_reading"])], _reading_slots())
+    before = [r.status for r in results]
+    S.flag_unreadable_readings(results, _Report(
+        _Rep("glare.jpg", [("meter.reading_1_8_0", "Strong glare obscures the display; no digits are legible.")]),
+        _Rep("small.jpg", [("meter.reading_1_8_0", "The display digits are too small.")])))
+    assert [r.status for r in results] == before and all(s == "needs_human" for s in before)
+    assert all(p.retake and p.retake_by == "inspector" for r in results for p in r.placements)
+    flags, followups = S.flags_and_followups(results)
+    retakes = [f for f in flags if f["id"].startswith("photo-retake-")]
+    assert len(retakes) == len(results) and followups
+    assert all("Photo inspector: Strong glare" in f["text"] and "Strong model" not in f["text"] for f in retakes)
+
+
+def test_no_1_8_0_retake_when_one_photo_is_readable_or_was_not_inspected():
+    for report in (_Report(_Rep("glare.jpg", [("meter.reading_1_8_0", "glare")]), _Rep("read.jpg")),
+                   _Report(_Rep("glare.jpg", [("meter.reading_1_8_0", "glare")]),
+                           _Rep("read.jpg", [("meter.reading_1_8_0", "x")], error="RuntimeError")),
+                   _Report(_Rep("glare.jpg", [("meter.reading_1_8_0", "glare")]))):
+        results = S.assign([photo("glare.jpg", ["meter_reading"]), photo("read.jpg", ["meter_reading"])],
+                           _reading_slots())
+        S.flag_unreadable_readings(results, report)
+        assert not any(p.retake for r in results for p in r.placements)
+        assert not [f for f in S.flags_and_followups(results)[0] if f["id"].startswith("photo-retake-")]
+
+
+def test_an_unreadable_meter_number_alone_raises_no_retake():
+    results = S.assign([photo("serial.jpg", ["meter_reading"])], _reading_slots())
+    S.flag_unreadable_readings(results, _Report(_Rep("serial.jpg", [("meter.number", "serial too small")])))
+    assert not any(p.retake for r in results for p in r.placements)

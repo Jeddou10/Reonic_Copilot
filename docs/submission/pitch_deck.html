@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Site Visit Copilot - pitch deck</title>
+<style>
+  @page { size: 1280px 720px; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #d9dde3; }
+  body {
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: #0f1b2d;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .slide {
+    width: 1280px; height: 720px; position: relative; overflow: hidden;
+    background: #ffffff; padding: 56px 72px 60px;
+    margin: 24px auto; box-shadow: 0 4px 24px rgba(0,0,0,.15);
+    page-break-after: always; break-after: page;
+    display: flex; flex-direction: column;
+  }
+  .slide:last-child { page-break-after: auto; break-after: auto; }
+  @media print {
+    html, body { background: #fff; }
+    .slide { margin: 0; box-shadow: none; }
+  }
+  .kicker { font-size: 20px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #0b7a53; }
+  h1 { font-size: 50px; line-height: 1.1; font-weight: 800; margin-top: 8px; }
+  h2 { font-size: 26px; font-weight: 700; }
+  p, li { font-size: 26px; line-height: 1.35; }
+  .muted { color: #4a5568; }
+  .small { font-size: 18px; color: #4a5568; }
+  .foot { position: absolute; left: 72px; right: 72px; bottom: 22px; font-size: 15px; color: #6b7280; display: flex; justify-content: space-between; gap: 24px; }
+  .accent { color: #0b7a53; }
+  .red { color: #b91c1c; }
+
+  /* title slide */
+  .title-slide { background: #0f1b2d; color: #fff; justify-content: center; }
+  .title-slide .kicker { color: #5eead4; }
+  .title-slide h1 { font-size: 84px; margin: 16px 0 28px; }
+  .title-slide .promise { font-size: 36px; line-height: 1.3; max-width: 1050px; color: #e5e7eb; }
+  .title-slide .foot { color: #9ca3af; }
+  .tags { display: flex; gap: 14px; margin-top: 40px; }
+  .tag { font-size: 20px; padding: 8px 18px; border: 2px solid #5eead4; border-radius: 999px; color: #5eead4; font-weight: 600; }
+
+  /* stats */
+  .stats { display: grid; gap: 22px; margin-top: 34px; }
+  .stat { background: #f3f5f8; border-radius: 16px; padding: 22px 26px; }
+  .stat .n { font-size: 66px; font-weight: 800; line-height: 1; color: #0f1b2d; }
+  .stat .n small { font-size: 32px; font-weight: 700; color: #4a5568; }
+  .stat .l { font-size: 21px; margin-top: 10px; color: #334155; line-height: 1.3; }
+  .stat .l small { display: block; font-size: 16px; color: #64748b; margin-top: 4px; }
+  .stat.good .n { color: #0b7a53; }
+  .stat.flag .n { color: #b45309; }
+
+  /* screenshots: a fixed-size window onto a part of the screenshot */
+  .crop { position: relative; overflow: hidden; border: 2px solid #cbd5e1; border-radius: 10px; background: #f8fafc; }
+  .crop img { position: absolute; display: block; max-width: none; }
+  .cap { font-size: 19px; margin: 8px 0 0; color: #334155; font-weight: 600; }
+
+  /* pipeline */
+  .pipe { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 30px; margin-top: 26px; }
+  .st { position: relative; border-radius: 12px; padding: 14px 16px; font-size: 21px; font-weight: 700; line-height: 1.2; min-height: 80px; border: 2px solid; }
+  .st .k { display: block; font-size: 15px; font-weight: 600; margin-top: 6px; letter-spacing: .03em; }
+  .st.code { background: #ecfdf5; border-color: #0b7a53; }
+  .st.code .k { color: #0b7a53; }
+  .st.model { background: #eff6ff; border-color: #1d4ed8; }
+  .st.model .k { color: #1d4ed8; }
+  .st .num { color: #64748b; font-weight: 700; margin-right: 6px; }
+  .st:not(.last):not(.eol)::after { content: "\2192"; position: absolute; right: -27px; top: 50%; transform: translateY(-50%); font-size: 24px; color: #94a3b8; font-weight: 800; }
+  .legend { display: flex; gap: 28px; margin-top: 22px; font-size: 21px; align-items: center; }
+  .sw { display: inline-block; width: 22px; height: 22px; border-radius: 5px; border: 2px solid; vertical-align: -4px; margin-right: 8px; }
+
+  /* trust */
+  .checks { list-style: none; display: flex; flex-direction: column; gap: 14px; }
+  .checks li { font-size: 24px; padding-left: 38px; position: relative; font-weight: 600; }
+  .checks li::before { content: "\2713"; position: absolute; left: 0; color: #0b7a53; font-weight: 800; }
+  .checks li span { display: block; font-weight: 400; font-size: 18px; color: #4a5568; }
+
+  /* impact */
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 26px; align-items: start; }
+  .box { border-radius: 16px; padding: 22px 28px; }
+  .box.measured { background: #ecfdf5; border: 2px solid #0b7a53; }
+  .box.assume { background: #fffbeb; border: 2px dashed #b45309; }
+  .box h2 { margin-bottom: 12px; }
+  .box .big { font-size: 56px; font-weight: 800; line-height: 1; }
+  .box p { font-size: 20px; margin-top: 8px; }
+  .box ul { list-style: none; margin-top: 4px; }
+  .box li { font-size: 21px; margin: 10px 0; }
+  .badge { display: inline-block; font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 3px 10px; border-radius: 6px; background: #b45309; color: #fff; vertical-align: 3px; }
+  .badge.m { background: #0b7a53; }
+
+  /* limits */
+  .lim h2 { margin-bottom: 10px; }
+  .lim ul { list-style: none; }
+  .lim li { font-size: 22px; margin: 10px 0; padding-left: 30px; position: relative; }
+  .lim.left li::before { content: "\2013"; position: absolute; left: 0; color: #b91c1c; font-weight: 800; }
+  .lim.right li::before { content: "\2192"; position: absolute; left: 0; color: #0b7a53; font-weight: 800; }
+  .team { margin-top: auto; font-size: 22px; font-weight: 700; color: #0f1b2d; border-top: 2px solid #e2e8f0; padding-top: 14px; }
+</style>
+</head>
+<body>
+
+<!-- 1 Title -->
+<section class="slide title-slide">
+  <div class="kicker">Reonic track &middot; CSEE x OpenAI Hackathon Munich 2026</div>
+  <h1>Site Visit Copilot</h1>
+  <p class="promise">Unsorted photos and the conversation go in. A filled Reonic checklist comes out, with evidence for every answer and flags for what is missing.</p>
+  <div class="tags"><span class="tag">Evidence for every answer</span><span class="tag">Flag, don't invent</span><span class="tag">Tested on our own visits</span></div>
+  <div class="foot"><span>Team of 4</span><span>1 / 8</span></div>
+</section>
+
+<!-- 2 Problem -->
+<section class="slide">
+  <div class="kicker">The problem</div>
+  <h1>Installer capacity is the bottleneck, not demand</h1>
+  <div class="stats" style="grid-template-columns: repeat(3, 1fr);">
+    <div class="stat"><div class="n">30<small>%</small></div><div class="l">of an installer's day goes to the actual job. The rest is back office.</div></div>
+    <div class="stat"><div class="n">4,000<small>+</small></div><div class="l">installer companies and 10k+ users run their business on Reonic.</div></div>
+    <div class="stat flag"><div class="n">1</div><div class="l">missed asbestos roof or old meter cabinet = cost, delay, an unhappy customer.</div></div>
+  </div>
+  <p style="margin-top:36px;">Today the checklist is typed by hand after every visit. Details slip through and show up on installation day.</p>
+  <div class="foot"><span>Figures: Reonic kickoff deck, 11 Dec 2026</span><span>2 / 8</span></div>
+</section>
+
+<!-- 3 Solution -->
+<section class="slide">
+  <div class="kicker">The solution</div>
+  <h1>The checklist fills itself, and shows why</h1>
+  <div style="display:flex; gap:28px; margin-top:22px;">
+    <div>
+      <div class="crop" style="width:600px;height:401px"><img src="img/02-checklist-filled.png" alt="Filled checklist" style="width:1027px;left:-71px;top:-48px"></div>
+      <div class="cap">Every item gets a status; every answer shows its evidence.</div>
+    </div>
+    <div>
+      <div class="crop" style="width:508px;height:122px"><img src="img/03-evidence-quote.png" alt="Evidence: transcript quote" style="width:1181px;left:-656px;top:-295px"></div>
+      <div class="cap">The consultant's exact words, with the timestamp.</div>
+      <div class="crop" style="width:508px;height:159px; margin-top:22px;"><img src="img/04-evidence-photo.png" alt="Evidence: photos in their slots" style="width:1181px;left:-656px;top:-279px"></div>
+      <div class="cap">Unsorted photos, sorted into their slots.</div>
+    </div>
+  </div>
+  <div class="foot"><span>Becker test visit in the VisitLens web app, replayed from cache ($0)</span><span>3 / 8</span></div>
+</section>
+
+<!-- 4 Pipeline -->
+<section class="slide">
+  <div class="kicker">Technical depth</div>
+  <h1>A pipeline of stages, not one prompt</h1>
+  <div class="pipe">
+    <div class="st code"><span class="num">1</span>Ingest<span class="k">CODE</span></div>
+    <div class="st model"><span class="num">2</span>Transcript facts<span class="k">LLM, CITES SEGMENTS</span></div>
+    <div class="st model"><span class="num">3</span>Photo triage<span class="k">CV + VISION MODEL</span></div>
+    <div class="st model eol"><span class="num">4</span>Slot assignment<span class="k">CODE + VISION CHECK</span></div>
+    <div class="st model"><span class="num">5</span>Photo facts<span class="k">STRONG VISION MODEL</span></div>
+    <div class="st code"><span class="num">6</span>Cross-check<span class="k">CODE: FACT STORE, PHOTO VS TALK</span></div>
+    <div class="st code"><span class="num">7</span>Item answering<span class="k">CODE</span></div>
+    <div class="st code eol"><span class="num">8</span>Flag rules<span class="k">CODE</span></div>
+    <div class="st code"><span class="num">9</span>Grounding verifier<span class="k">CODE: QUOTES VERBATIM</span></div>
+    <div class="st code"><span class="num">10</span>Checklist assembly<span class="k">CODE</span></div>
+    <div class="st code last"><span class="num">11</span>Refine<span class="k">CODE, USER EDITS WIN</span></div>
+  </div>
+  <div class="legend">
+    <span><span class="sw" style="background:#eff6ff;border-color:#1d4ed8"></span>Models see and read</span>
+    <span><span class="sw" style="background:#ecfdf5;border-color:#0b7a53"></span>Code decides</span>
+    <span class="muted">Numbered in run order. Every model call is cached: a replay costs $0.</span>
+  </div>
+  <p style="margin-top:20px; font-size:23px;">Sorting photos: two cheap reads first. The strong model only when <b>code</b> finds a doubt. Digits are read twice and must agree.</p>
+  <div class="foot"><span>Details: docs/ARCHITECTURE.md, backend/src/copilot/pipeline.py</span><span>4 / 8</span></div>
+</section>
+
+<!-- 5 Trust -->
+<section class="slide">
+  <div class="kicker">User fit</div>
+  <h1>Built so a planner can trust it</h1>
+  <div style="display:flex; gap:30px; margin-top:20px;">
+    <ul class="checks" style="width:440px;">
+      <li>Evidence for every answer<span>a photo or transcript segments</span></li>
+      <li>Quotes checked verbatim by code<span>not trusted from the model</span></li>
+      <li>Flag, don't invent<span>no source: missing or needs human</span></li>
+      <li>Conflicts show every side</li>
+      <li>Planner edits win<span>history keeps the old value</span></li>
+      <li>Signatures stay empty</li>
+    </ul>
+    <div>
+      <div class="crop" style="width:666px;height:125px"><img src="img/09-brandl-asbestos-flags.png" alt="Asbestos flag on the Brandl visit" style="width:1050px;left:-79px;top:-135px"></div>
+      <div class="cap">Brandl: the stable's fibre cement roof is flagged.</div>
+      <div class="crop" style="width:666px;height:123px; margin-top:12px;"><img src="img/06b-conflict-flag.png" alt="Tile type conflict with both sides" style="width:828px;left:0px;top:0px"></div>
+      <div class="cap">Becker: tile type conflict, every side with its evidence.</div>
+      <div class="crop" style="width:666px;height:106px; margin-top:12px;"><img src="img/07-planner-edit.png" alt="Planner edit in the change history" style="width:1549px;left:-860px;top:-760px"></div>
+      <div class="cap">The planner fixes it; the old AI draft stays in the history.</div>
+    </div>
+  </div>
+  <div class="foot"><span>Screens from the Brandl and Becker test visits, replayed from cache ($0)</span><span>5 / 8</span></div>
+</section>
+
+<!-- 6 How we tested -->
+<section class="slide">
+  <div class="kicker">How we know it works</div>
+  <h1>11 own test visits, 6 kinds, 5 held out</h1>
+  <p class="small" style="margin-top:6px;">Composed &middot; perturbed &middot; synthetic &middot; adversarial &middot; voice memo &middot; other checklist. Answer keys hand-written; 2 self-contradicting entries fixed later.</p>
+  <div class="stats" style="grid-template-columns: repeat(5, 1fr); gap:16px; margin-top:20px;">
+    <div class="stat good"><div class="n">0</div><div class="l">inventions in 180 answered at-risk items<small>0 of 107 without signatures</small></div></div>
+    <div class="stat good"><div class="n">837<small>/837</small></div><div class="l">evidence pieces valid</div></div>
+    <div class="stat"><div class="n">277<small>/333</small></div><div class="l">items with the right status (83%), all 333 answered</div></div>
+    <div class="stat good"><div class="n">3<small>/3</small></div><div class="l">planted conflicts found</div></div>
+    <div class="stat flag"><div class="n">37<small>/46</small></div><div class="l">expected flags raised</div></div>
+  </div>
+  <p style="margin-top:20px; font-size:21px;"><b>Also:</b> fully right 256/333 (77%). Choices right 80/108. Photo slots: precision 77%, recall 88%. Voice memo visit: 24/26 right.</p>
+  <p style="margin-top:8px; font-size:21px;"><b>Flags:</b> true asbestos roof (s-002) and old meter cabinet (Becker c-002, s-001) flagged; one false asbestos alarm (Becker tile close-up).</p>
+  <p style="margin-top:8px; font-size:21px;" class="red"><b>Still fails:</b> free text 40/62. A reworded checklist: every item gets a status, only 5 of 24 right.</p>
+  <div class="foot"><span>Source: docs/submission/eval_report.md (main d542e24, cache only, $0). Held out: no prompt tuning on them, but a few code fixes came from failures seen there; they reuse dev photos.</span><span>6&nbsp;/&nbsp;8</span></div>
+</section>
+
+<!-- 7 Business impact -->
+<section class="slide">
+  <div class="kicker">Business impact</div>
+  <h1>Time back for installers</h1>
+  <p style="margin-top:10px; font-size:22px;" class="muted">Basis, from Reonic: only ~30% of an installer's day is the actual job (kickoff).</p>
+  <div class="cols">
+    <div class="box measured">
+      <h2>Model cost</h2>
+      <div class="big">~$1.5&ndash;2</div>
+      <p>per new visit <span class="badge m">estimate from measured cache fills</span></p>
+      <p style="font-size:17px;" class="muted">$3.12 for 35 unique photos (&asymp;$0.09 each), $6.69 for the transcripts (&asymp;$0.7&ndash;1 each)</p>
+      <div class="big" style="margin-top:20px;">$0</div>
+      <p>to replay a visit from cache, in seconds (measured)</p>
+    </div>
+    <div class="box assume">
+      <h2>Time saved <span class="badge">assumption, to confirm with Reonic</span></h2>
+      <ul>
+        <li><b>30 min</b> typing by hand &rarr; <b>10 min</b> reviewing: <b>20 min saved</b> per visit</li>
+        <li><b>10 visits</b> a week per company &rarr; <b>~3 hours</b> a week back</li>
+        <li>Meter cabinet or asbestos flagged <b>before the quote</b>: fewer second visits and installation-day surprises</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>Cache fills on 12 Dec 2026 (docs/STATUS.md). Minutes and visit counts are assumptions, not measurements.</span><span>7 / 8</span></div>
+</section>
+
+<!-- 8 Limits and next steps -->
+<section class="slide">
+  <div class="kicker">Honest limits</div>
+  <h1>What is missing, and what comes next</h1>
+  <div class="cols" style="margin-top:22px; grid-template-columns: 1.15fr 1fr;">
+    <div class="lim left">
+      <h2 class="red">Limits today</h2>
+      <ul>
+        <li>Other checklists: reworded items mostly wrong (5 of 24 right)</li>
+        <li>Free text right only 40 of 62 times</li>
+        <li>Flags: 9 of 46 missed, some false alarms; flag precision not scored yet</li>
+        <li>Held-out visits reuse dev photos</li>
+        <li>One voice-memo test visit only; no email source</li>
+      </ul>
+    </div>
+    <div class="lim right">
+      <h2 class="accent">Next</h2>
+      <ul>
+        <li>Voice-first on site: hear what is missing before leaving</li>
+        <li>Ask the homeowner for gaps automatically</li>
+        <li>Any checklist built from the same blocks</li>
+      </ul>
+    </div>
+  </div>
+  <div class="team">Team of 4, CSEE x OpenAI Hackathon Munich 2026</div>
+  <div class="foot" style="position:static; margin-top:8px;"><span>Code, setup and test cases: see the repository README</span><span>8 / 8</span></div>
+</section>
+
+</body>
+</html>

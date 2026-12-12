@@ -1,6 +1,6 @@
-# Architecture (proposed, v0)
+# Architecture
 
-Status: **agreed starting point, not implemented yet.** Change it through `docs/DECISIONS.md`.
+Status: **implemented** (Sat 12 Dec). This was the agreed starting point; the stages below are built. The real run order is in `backend/src/copilot/pipeline.py` and the public README: ingest, transcript facts, photo triage, slots, photo facts, cross-check, item answering, flag rules, grounding verifier, checklist assembly, then refine on planner edits. Change it through `docs/DECISIONS.md`.
 
 ## Principles
 

@@ -2,13 +2,13 @@
 
 ## Deliverables checklist
 
-- [ ] Working demo that runs end to end
-- [ ] Demo video, about 5 minutes, also as fallback for live failures (deck: submission Saturday 23:59)
-- [ ] GitHub repository with README: setup, pipeline design, test approach and results, known limitations, public images used
-- [ ] Short pitch deck: problem, solution, how we tested it, value for installers
+- [x] Working demo that runs end to end (tested live at $0: New visit upload of s-002 Brandl, Run the copilot on Becker, evidence, flags, planner edit through refine, add photo; screenshots in `docs/submission/img/`)
+- [ ] Demo video, about 5 minutes, also as fallback for live failures (deck: submission Saturday 23:59). **Shooting script ready: `docs/submission/DEMO_VIDEO_SCRIPT.md`; record it, then put the link in README (`<!-- VIDEO_LINK -->`).**
+- [x] GitHub repository with README: setup, pipeline design, test approach and results, known limitations, public images used (`README.md`, developer details in `docs/DEVELOPER.md`)
+- [x] Short pitch deck: problem, solution, how we tested it, value for installers (`docs/submission/pitch_deck.pdf`, source `pitch_deck.html`)
 - [ ] Confirm the exact deadline and submission channel with Reonic on site; write it into `docs/STATUS.md`
 
-## 5-minute demo script (draft)
+## 5-minute demo script (first draft; the final shooting script is `docs/submission/DEMO_VIDEO_SCRIPT.md`)
 
 | Time | Step | What the jury sees | Must be visibly right |
 |---|---|---|---|

@@ -23,6 +23,7 @@ const publicFiles = new Map([
   ['/component-summaries.js', 'component-summaries.js'],
   ['/pdf-summary.js', 'pdf-summary.js'],
   ['/run-adapter.js', 'run-adapter.js'],
+  ['/api-client.js', 'api-client.js'],
   ['/fake-extract.js', 'fake-extract.js'],
   ['/upload-files.js', 'upload-files.js'],
   ['/site-inputs.js', 'site-inputs.js'],
@@ -123,6 +124,34 @@ function stream(request, response) {
   });
 }
 
+/* ---------- the copilot API (backend/src/copilot/api) on the same origin ----------
+   /api/health, /api/visits and /api/visits/* are forwarded as they are (multipart uploads and photo
+   bytes are streamed, not buffered), so the pages use relative URLs and need no CORS. Another API
+   address: VISITLENS_API=http://127.0.0.1:8001 node server.mjs. /api/updates and /api/stream stay here. */
+
+const API = new URL(process.env.VISITLENS_API ?? 'http://127.0.0.1:8000');
+const isApiPath = (path) => path === '/api/health' || path === '/api/visits' || path.startsWith('/api/visits/');
+
+function proxy(request, response) {
+  const headers = { ...request.headers, host: API.host };
+  delete headers.connection;
+  const upstream = httpRequest({
+    protocol: API.protocol, hostname: API.hostname, port: API.port, method: request.method, path: request.url, headers,
+  }, (reply) => {
+    response.writeHead(reply.statusCode, reply.headers);
+    reply.pipe(response);
+  });
+  upstream.on('error', () => {
+    if (response.headersSent) {
+      response.destroy();
+      return;
+    }
+    json(response, 502, { detail: `The copilot API is not running at ${API.origin} (start it in backend/ with “uv run uvicorn copilot.api:app --port ${API.port || 80}”).` });
+  });
+  request.on('aborted', () => upstream.destroy());
+  request.pipe(upstream);
+}
+
 function photoName(path) {
   if (!path.startsWith('/photos/')) return null;
   let name;
@@ -202,6 +231,7 @@ const server = createServer(async (request, response) => {
   if (path === '/api/updates' && request.method === 'POST') return receiveUpdates(request, response);
   if (path === '/api/updates' && request.method === 'GET') return json(response, 200, log);
   if (path === '/api/stream' && request.method === 'GET') return stream(request, response);
+  if (isApiPath(path)) return proxy(request, response);
 
   if (!['GET', 'HEAD'].includes(request.method)) {
     response.writeHead(405, { Allow: 'GET, HEAD' }).end();
@@ -244,6 +274,7 @@ const port = Number(process.env.VISITLENS_PORT ?? 3000);
 server.listen(port, 'localhost', () => {
   console.log(`VisitLens is running at http://localhost:${server.address().port}`);
   console.log(`Pipeline updates: POST http://localhost:${server.address().port}/api/updates`);
+  console.log(`Copilot API: /api/visits is forwarded to ${API.origin} (VISITLENS_API)`);
 });
 
 if (process.env.VISITLENS_WEBHOOK_PORT) {

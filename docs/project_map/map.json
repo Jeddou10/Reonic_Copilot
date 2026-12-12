@@ -1566,7 +1566,7 @@
               "title": "Corrections linked with supersedes (same speaker)",
               "status": "partial",
               "task": "C2",
-              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
+              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; an id or number corrected in one of the next two turns (\"Wait, sorry, the last digit is an eight\") is held for a human; a question never links a correction or stands as a revised wish; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
               "detect": {
                 "grep": "def _correction_targets",
                 "path": "backend/src/copilot/transcript/analyst.py"
@@ -1574,7 +1574,8 @@
               "tests": [
                 "backend/tests/test_transcript_analyst.py",
                 "backend/tests/test_transcript_review_fixes.py",
-                "backend/tests/test_transcript_grounding_followups.py"
+                "backend/tests/test_transcript_grounding_followups.py",
+                "backend/tests/test_transcript_grounding_tricky.py"
               ],
               "updated": "2026-12-12"
             },
@@ -1603,7 +1604,7 @@
               "title": "Facts about other houses do not answer the visit",
               "status": "partial",
               "task": "C2",
-              "detail": "Non-visit scopes are withheld; other-property cues in English, German, French and Arabic, checked in the evidence and the context turn (neighbour-distance topics exempt, from the catalog). Full semantic scope accuracy not measured.",
+              "detail": "Non-visit scopes are withheld; other-property cues in English, German, French and Arabic, checked in the evidence and the context turn (neighbour-distance topics exempt, from the catalog); \"the customer's\" is the visited house, \"that/another customer's\" is not. Full semantic scope accuracy not measured.",
               "detect": {
                 "grep": "unverified_scope_or_object",
                 "path": "backend/src/copilot/transcript/analyst.py"
@@ -1618,8 +1619,12 @@
             {
               "id": "tr.announced",
               "title": "Announced photos ('I'll take a photo of ...')",
-              "status": "todo",
-              "task": "C2"
+              "status": "partial",
+              "task": "C2",
+              "detail": "Validates existing announcement candidates and closes the missing-photo question only when the category is available. Dedicated prompt guidance is deferred so v3 cache keys remain valid.",
+              "tests": ["backend/tests/test_transcript_completion.py"],
+              "detect": {"grep": "def _photo_intent", "path": "backend/src/copilot/transcript/analyst.py"},
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.search",
@@ -1632,9 +1637,9 @@
               "title": "Voice note: speech-to-text into the transcript format",
               "status": "partial",
               "task": "C6",
-              "detail": "A completed consultant memo becomes a sidecar with original wording and optional detectedLanguages, no invented quote times. C2 ingests it alongside meetings; live recognition quality is pending.",
-              "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
-              "tests": ["backend/tests/test_voice_notes.py", "backend/tests/test_recording_pipeline.py"],
+              "detail": "A completed consultant memo becomes a sidecar with original wording, one segment per sentence and optional detectedLanguages. Sentence times are approximate, from pauses in the audio (0.0 if it cannot be decoded). C2 ingests it alongside meetings; live recognition quality is pending.",
+              "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/voice_timing.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
+              "tests": ["backend/tests/test_voice_notes.py", "backend/tests/test_voice_timing.py", "backend/tests/test_recording_pipeline.py"],
               "detect": {"grep": "def transcribe_voice_note", "path": "backend/src/copilot/transcript/voice_notes.py"},
               "updated": "2026-12-12"
             },
@@ -1647,6 +1652,17 @@
               "files": ["backend/src/copilot/fusion/localized.py", "backend/src/copilot/fusion/normalize.py"],
               "tests": ["backend/tests/test_localized_measurements.py", "backend/tests/test_transcript_analyst.py"],
               "detect": {"grep": "def measurement_text", "path": "backend/src/copilot/fusion/localized.py"},
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "tr.dob",
+              "title": "Date of birth read by code; asked but not given -> needs_human",
+              "status": "done",
+              "task": "C2",
+              "detail": "copilot.transcript.personal: a consultant's date-of-birth question, the customer-side answer within 6 segments, a full date only (a two-digit year only with the consultant's four-digit read-back; several dates only with a read-back of the last). Recorded as a stated fact with the verbatim turn. Asked but not given: open question `not_given` -> item needs_human. Cached eval: all 10 date-of-birth items right, nothing else changed.",
+              "files": ["backend/src/copilot/transcript/personal.py", "backend/src/copilot/fusion/items.py"],
+              "tests": ["backend/tests/test_personal_data_reader.py"],
+              "detect": {"grep": "def read_date", "path": "backend/src/copilot/transcript/personal.py"},
               "updated": "2026-12-12"
             }
           ]
@@ -1731,19 +1747,21 @@
             },
             {
               "id": "fs.quotes",
-              "title": "Verbatim quote check on whole words",
+              "title": "One verbatim quote check, shared by the Fact Store verifier and grounding (whole words, whole numbers, contiguous segments, NFKC)",
               "status": "done",
               "task": "C0",
               "files": [
-                "backend/src/copilot/fusion/normalize.py",
-                "backend/src/copilot/fusion/verify.py"
+                "backend/src/copilot/fusion/quotes.py",
+                "backend/src/copilot/fusion/verify.py",
+                "backend/src/copilot/grounding/verifier.py",
+                "backend/tests/test_quotes.py"
               ],
               "detect": {
-                "grep": "def quote_in",
-                "path": "backend/src/copilot/fusion/normalize.py"
+                "grep": "def check_quote",
+                "path": "backend/src/copilot/fusion/quotes.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12"
             },
             {
               "id": "fs.speaker",
@@ -2521,6 +2539,26 @@
               "detail": "Category presenceTopic (solar thermal, existing PV; not wallbox) -> slot not_applicable only when the planner or a clear statement says False and every claim of the topic is an undisputed False with nothing opposing and no speaker waiting. Photos that saw nothing keep the slot missing with a confirm note. On a copy, before the planner's photos (planner wins)."
             },
             {
+              "id": "ans.allobjects",
+              "title": "Items that read every object of a kind (hot water, narrowest passage, distance to the neighbours)",
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "backend/src/copilot/answering/answer.py",
+                "data/catalog/item_topic_hints.json"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer_objects.py"
+              ],
+              "detect": {
+                "grep": "def is_all_selector",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "Hint entitySelector 'all <type>': visited-property entities only, main first. Checkbox ticks every object (solar tank + attic heater); Freetext names the object; aggregate-min topics answer with the lowest point ('185 cm (beam)'); a Radio fills only when every value seen on any object picks the same option. Cached eval with the C2 gate fixes: fully right 209 -> 223/287, choice 65 -> 75/94, 0 inventions."
+            },
+            {
               "id": "ans.segment",
               "title": "Model call only to map reworded items to a title hint (cut for now)",
               "status": "todo",
@@ -2866,7 +2904,7 @@
               "id": "rf.module",
               "title": "Refine module implemented (not a stub)",
               "status": "done",
-              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; UI and API endpoint still to do (D3, A5).",
+              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; saves to out/runs/<slugged visit id>/<time>-refine, next to the pipeline runs of the visit (same slug as run_visit, never outside out_root); UI and API endpoint still to do (D3, A5).",
               "detect": {
                 "module": "backend/src/copilot/refine"
               }
@@ -3097,7 +3135,7 @@
               "title": "Langfuse: one trace per visit, a span per stage, every model call (photo, text, voice) a generation; off without keys",
               "status": "done",
               "task": "A1",
-              "detail": "run_visit opens one site-visit trace (session = visit id, environment from LANGFUSE_ENVIRONMENT, visit summary as input and checklist outcome as output); each stage is a span; vision_json, text_json (system/user messages) and transcribe_audio (no recording, no file name) are generations, cache hits too; thread pools keep the trace via context_map. Never breaks a run: SDK errors are logged once and ignored. Checked on c-001: 76 observations, 65 generations all nested in their stage.",
+              "detail": "run_visit opens one site-visit trace (session = visit id, environment from LANGFUSE_ENVIRONMENT, visit summary as input and checklist outcome as output); each stage is a span; vision_json, text_json (system/user messages) and transcribe_audio (no recording, no file name) are generations, cache hits too; thread pools keep the trace via context_map. Never breaks a run: SDK errors are logged once and ignored. Checked on c-001: 76 observations, 65 generations all nested in their stage. Content switches in .env: COPILOT_TRACE_IMAGES (photo or name only) and COPILOT_TRACE_TEXT (default 1; 0 for real customer data: text-call payloads and outputs, voice-note transcripts and contract-error comments become sizes only, tokens/cost/latency stay).",
               "files": [
                 "backend/src/copilot/llm/tracing.py",
                 "backend/tests/test_tracing.py"
@@ -3106,7 +3144,7 @@
                 "grep": "self.tracer.generation",
                 "path": "backend/src/copilot/llm/client.py"
               },
-              "updated": "2026-12-11"
+              "updated": "2026-12-12"
             },
             {
               "id": "llm.online-scores",
@@ -3196,7 +3234,7 @@
               "id": "orc.outputs",
               "title": "Every stage output saved under out/runs/<visit>/<time>",
               "status": "done",
-              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors).",
+              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors: the FilledChecklist and the fact_store.json snapshot, the latter prefixed `fact_store: `, in run_visit and refine).",
               "task": "A3",
               "files": [
                 "backend/src/copilot/pipeline.py"
@@ -3411,32 +3449,34 @@
             {
               "id": "ui.types",
               "title": "Contract adapter: FilledChecklist -> VisitLens field states",
-              "status": "partial",
+              "status": "done",
               "task": "D2",
-              "detail": "frontend/run-adapter.js maps a FilledChecklist to live updates: full item ids, contract statuses, values, transcript excerpts, photos, alternatives -> conflict options, flags and follow-ups into item notes; signatures never sent. load-run.mjs posts a run to the server. Tested on a schema-valid hand-written sample (no cached pipeline run on this machine). Open: edits back into contract shape (needs A5), a flags panel.",
-              "files": ["frontend/run-adapter.js", "frontend/load-run.mjs"],
-              "detect": {"grep": "export function updatesFromRun", "path": "frontend/run-adapter.js"},
-              "tests": ["frontend/test-run-adapter.mjs"],
+              "detail": "frontend/run-adapter.js maps a FilledChecklist to live updates: full item ids, contract statuses, values, transcript excerpts, photos, alternatives -> conflict options, flags and follow-ups into item notes, evidence type user -> 'Entered by the installer'; signatures never sent. fieldsFromRun + changedKeys swap an API result in without a reset; flagsView feeds the flags panel. Back into contract shape: api-client.js editBody (part texts -> option ids, full item id, author Installer), slotTarget / slotFilesBody for photo slots. Checked live on c-001 through the A5 API ($0).",
+              "files": ["frontend/run-adapter.js", "frontend/api-client.js", "frontend/load-run.mjs"],
+              "detect": {"grep": "export function editBody", "path": "frontend/api-client.js"},
+              "tests": ["frontend/test-run-adapter.mjs", "frontend/test-api-client.mjs"],
               "updated": "2026-12-12"
             },
             {
               "id": "ui.upload",
               "title": "Upload screen: photos, transcript or voice note",
-              "status": "partial",
+              "status": "done",
               "task": "D3",
-              "detail": "'New visit' on the board adds a card. 'Add site files' shows simulated photo and text-note answers with evidence, keeps the label in the PDF, and acknowledges audio pending transcription. The browser saves answers and their quoted lines together. Pipeline upload and transcription depend on A5.",
+              "detail": "With the A5 API, 'New visit' on the board sends the original photos (thumbnails only downscaled), a transcript JSON file (checked as JSON), an optional checklist JSON and an optional voice note to POST /api/visits, starts the run and opens /visits/<id>, which loads the result with flags and edits as for a test-case run; a 422 lists every problem and warning under the form. The board lists uploaded visits from GET /api/visits, so they survive a new tab and an API restart. On an API visit 'Add site files' posts original photos. Checked live: c-001's 12 photos renamed + transcript-3 + checklist -> 65/65 cached, $0. Notes: a typed or .txt note is not analysed by the backend (simulated stand-in on non-API visits only); at $0 an uncached voice note is uploaded but reported as not analysed. Without the API the simulated flow is unchanged.",
               "files": [
                 "frontend/board.js",
+                "frontend/board.html",
+                "frontend/api-client.js",
                 "frontend/app.js",
                 "frontend/fake-extract.js",
                 "frontend/upload-files.js",
                 "frontend/visit-store.js",
                 "frontend/pdf-summary.js"
               ],
-              "tests": ["frontend/test-fake-extract.mjs"],
+              "tests": ["frontend/test-fake-extract.mjs", "frontend/test-api-client.mjs"],
               "detect": {
-                "grep": "function runUploads",
-                "path": "frontend/app.js"
+                "grep": "async function sendToCopilot",
+                "path": "frontend/board.js"
               },
               "updated": "2026-12-12",
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/78"
@@ -3488,7 +3528,7 @@
               "title": "Items fill in step by step while the pipeline runs (POST /api/updates + SSE)",
               "status": "partial",
               "task": "D2",
-              "detail": "Works with the recorded run (simulate.mjs) and with pipeline output: npm run load-run -- ../out/runs/<visit> posts filled_checklist.json as updates; open the printed /visits/<id>?live. The pipeline does not post by itself yet; replace with A5 endpoints.",
+              "detail": "Works with the recorded run (simulate.mjs), with pipeline output (npm run load-run -- ../out/runs/<visit>, open /visits/<id>?live) and with the A5 API: 'Run the copilot' polls the run status (queued / running, also through the $0 rebuild after an API restart) and fills the page block by block from the result. Missing: a per-stage stream from the pipeline (the API has none), so the page fills only when the run is done.",
               "files": [
                 "frontend/server.mjs",
                 "frontend/visit-updates.js",
@@ -3511,9 +3551,10 @@
               "title": "Evidence pane: photo per item",
               "status": "partial",
               "task": "D2",
-              "detail": "Shows the photo; no highlighted region.",
+              "detail": "Shows the photo, for API visits from /api/visits/<id>/photos/<name> through the server.mjs proxy (also in the flags panel). Missing: the evidence region box (evidence.region) is not drawn.",
               "files": [
-                "frontend/app.js"
+                "frontend/app.js",
+                "frontend/api-client.js"
               ],
               "detect": {
                 "grep": "field\\.image",
@@ -3555,25 +3596,30 @@
             {
               "id": "ui.flags",
               "title": "Flags panel linked to evidence",
-              "status": "todo",
+              "status": "done",
               "task": "D2",
-              "detail": "Issues per component are shown, but the pipeline's flags[] and followUps[] are not.",
+              "detail": "Visit page section 'Flags and follow-ups' (nav link 'Flags') for API visits: every filled.flags[] by level high -> low with category, text and suggested action, links to its checklist rows (open the detail panel), photo thumbnails (evidence dialog) and quotes (transcript); flags without itemIds are shown too. followUps[] grouped by audience. Redrawn after every edit or added photo. c-001: 6 flags, 3 follow-ups.",
+              "files": ["frontend/app.js", "frontend/run-adapter.js", "frontend/index.html", "frontend/styles.css"],
+              "detect": {"grep": "function renderFlags", "path": "frontend/app.js"},
+              "tests": ["frontend/test-api-client.mjs"],
               "updated": "2026-12-12"
             },
             {
               "id": "ui.refine",
               "title": "Edit a field, drop in a photo, see history",
-              "status": "partial",
+              "status": "done",
               "task": "D3",
-              "detail": "Inline edits and adding photos work; state kept in sessionStorage per tab, no history list, nothing sent to the backend.",
+              "detail": "On API visits an edit (choice, free text, confirm, conflict pick, not needed) goes to PATCH /api/visits/{id}/items/{full item id} (twins too) and 'Add photo' posts the ORIGINAL file to /photos with itemId + partId; the page swaps in the returned FilledChecklist without a reset, so 'Changes' (AI draft -> installer value) stays, and shows 'Entered by the installer'. 422 reasons, 409 and the proxy's 502 are shown as one sentence and the edit is reverted. 'Not needed' on one photo of several stays page-only (API status is item level). Non-API visits keep local edits in sessionStorage.",
               "files": [
                 "frontend/app.js",
+                "frontend/api-client.js",
                 "frontend/visit-store.js"
               ],
               "detect": {
-                "grep": "function commitEdit",
+                "grep": "function sendEdit",
                 "path": "frontend/app.js"
               },
+              "tests": ["frontend/test-api-client.mjs"],
               "updated": "2026-12-12",
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             },
@@ -3920,43 +3966,67 @@
             "D5"
           ],
           "description": "What the jury receives.",
-          "paths": [],
+          "paths": ["docs/submission"],
           "points": [
             {
               "id": "sub.e2e",
               "title": "Working demo end to end",
-              "status": "todo",
-              "task": "D5"
+              "status": "done",
+              "detail": "Tested live at $0 (API + VisitLens, cache only): New visit upload (s-002 Brandl), Run the copilot (Becker), evidence clicks, flags, planner edit through refine, add photo, reload keeps edits. Screenshots in docs/submission/img/.",
+              "files": ["docs/submission/img/02-checklist-filled.png"],
+              "detect": {"file": "docs/submission/img/07-planner-edit.png"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.video",
               "title": "Demo video (~5 min), also as a fallback",
-              "status": "todo",
-              "task": "D5"
+              "status": "partial",
+              "detail": "Shooting script with exact clicks and narration done (docs/submission/DEMO_VIDEO_SCRIPT.md); the recording is made by a human and its link goes into README.",
+              "files": ["docs/submission/DEMO_VIDEO_SCRIPT.md"],
+              "detect": {"file": "docs/submission/DEMO_VIDEO_SCRIPT.md"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.readme",
               "title": "Final README: setup, design, tests, limits",
-              "status": "todo",
-              "task": "D5"
+              "status": "done",
+              "detail": "Public README: pitch, results, pipeline, how we tested, setup, limitations, public images (none). Developer sections moved to docs/DEVELOPER.md.",
+              "files": ["README.md", "docs/DEVELOPER.md"],
+              "detect": {"grep": "Public images used", "path": "README.md"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.deck",
               "title": "Pitch deck (6-8 slides)",
-              "status": "todo",
-              "task": "D5"
+              "status": "done",
+              "detail": "8-slide HTML deck exported to PDF with headless Edge.",
+              "files": ["docs/submission/pitch_deck.html", "docs/submission/pitch_deck.pdf"],
+              "detect": {"file": "docs/submission/pitch_deck.pdf"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.impact",
               "title": "Business impact estimate (minutes saved, revisits avoided)",
-              "status": "todo",
-              "task": "D5"
+              "status": "partial",
+              "detail": "Deck slide 7: cost per visit estimated from measured cache fills; time saved labelled as assumptions, to confirm with Reonic.",
+              "files": ["docs/submission/pitch_deck.html"],
+              "detect": {"grep": "ssumption", "path": "docs/submission/pitch_deck.html"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.numbers",
               "title": "Real eval numbers on a slide",
-              "status": "todo",
-              "task": "D5"
+              "status": "done",
+              "detail": "Cache-only eval on main d542e24 ($0, 11 visits): 0/180 inventions, evidence 837/837, status right 277/333, conflicts 3/3, flags 37/46. Report committed as docs/submission/eval_report.md.",
+              "files": ["docs/submission/eval_report.md"],
+              "detect": {"file": "docs/submission/eval_report.md"},
+              "task": "D5",
+              "updated": "2026-12-12"
             }
           ]
         }

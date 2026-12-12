@@ -11,7 +11,10 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from copilot.config import settings
+from copilot.fusion.context import Segment
 from copilot.llm import LLM, BudgetExceeded, LLMConfigError, TranscriptionError, load_prompt
+from copilot.transcript.sources import turns
+from copilot.transcript.voice_timing import audio_sentence_starts
 
 PROMPT_PATH = Path(__file__).with_name("prompts") / "voice_note.md"
 
@@ -20,6 +23,7 @@ class VoiceNoteSegment(BaseModel):
     text: str
     speaker: str = "Consultant"
     time_seconds: float = Field(default=0.0, serialization_alias="timeSeconds")
+    """Approximate sentence start, estimated from pauses in the audio (0.0 if unknown); not from the recognizer."""
 
 
 class VoiceNoteTranscript(BaseModel):
@@ -31,11 +35,24 @@ class VoiceNoteTranscript(BaseModel):
 def transcribe_voice_note(
     audio_path: Path, *, llm: LLM, languages: tuple[str, ...] = (), cache_only: bool = False,
 ) -> VoiceNoteTranscript:
-    """Keep the recognizer's exact text. Zero marks the start of the memo, not the time of a quote."""
+    """One segment per sentence of the recognizer's exact text, with approximate start times from audio pauses.
+
+    The recognizer gives no timestamps. Times are computed locally after the (cached) call and fall back to 0.0.
+    """
     prompt = load_prompt(PROMPT_PATH)
     result = llm.transcribe_audio(audio_path=audio_path, prompt=prompt, languages=languages, cache_only=cache_only)
-    return VoiceNoteTranscript(meeting_name=audio_path.stem, segments=[VoiceNoteSegment(text=result.parsed.text)],
+    text = result.parsed.text
+    sentences = split_sentences(text)
+    times = audio_sentence_starts(audio_path, [offset / max(len(text), 1) for offset, _ in sentences])
+    segments = [VoiceNoteSegment(text=piece, time_seconds=time) for (_, piece), time in zip(sentences, times)]
+    return VoiceNoteTranscript(meeting_name=audio_path.stem, segments=segments,
                                detected_languages=result.parsed.languages or None)
+
+
+def split_sentences(text: str) -> list[tuple[int, str]]:
+    """Sentences with their character offsets, split like the analyst's turns so corrections stay attached."""
+    pieces = [(turn.start, turn.text) for turn in turns([Segment(0, 0.0, "Consultant", text)], split_sentences=True)]
+    return pieces or [(0, text.strip())]
 
 
 def main(argv: list[str] | None = None) -> int:

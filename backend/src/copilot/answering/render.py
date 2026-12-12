@@ -34,6 +34,18 @@ def label(topic_key: str) -> str:
     return _UNIT_SUFFIX.sub("", name).replace("_", " ")
 
 
+BARE_NUMBER_END = re.compile(
+    r"(?:\d[\d.,]*|\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+    r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)"
+    r"(?:-\w+)?)\s*[.!?]*$", re.IGNORECASE)
+"""A quoted text ending in a number with no unit or noun ("I'd hoped for forty") only reads with the turn it answers.
+'one' is left out: "keep the old one" is a whole clause."""
+
+
+def is_fragment(text: str) -> bool:
+    return bool(BARE_NUMBER_END.search(text.strip()))
+
+
 def number(x: float) -> str:
     """71.0 -> '71', 1.85 -> '1.85', 1.23456 -> '1.23456': the digits as recorded, never rounded to fewer."""
     if isinstance(x, bool):
@@ -66,6 +78,9 @@ def plain(topic: Any, text: str) -> str:
 def value_text(topic: Any, value: Any) -> str:
     """One value as plain text: bool -> yes/no, number + unit, enum key -> words, ids and text unchanged."""
     if isinstance(value, list):
+        if topic is not None and topic.value_type == "text":
+            # quoted texts are whole clauses: "The cooker we'd like to keep; I'd hoped for forty", never "keep., I'd"
+            return "; ".join(t for t in (value_text(topic, v).strip().rstrip(".,;:") for v in value) if t)
         return ", ".join(value_text(topic, v) for v in value)
     if isinstance(value, bool):
         return "yes" if value else "no"

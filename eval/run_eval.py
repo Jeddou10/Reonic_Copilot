@@ -263,6 +263,7 @@ def sum_visits(visits: list[dict]) -> dict:
         "refusedCalls": sum(v["run"]["refusedCalls"] for v in ok),
         "slotsNotDoubleChecked": sum(v["run"]["slotsNotDoubleChecked"] for v in ok),
         "photosNotInspected": sum(v["run"]["photosNotInspected"] for v in ok),
+        "voiceNotesNotTranscribed": sum(v["run"].get("voiceNotesNotTranscribed", 0) for v in ok),
         "durationS": round(sum(v["run"]["durationS"] for v in ok), 1),
     })
     return out
@@ -341,8 +342,8 @@ def run_one(folder: Path, out_root: Path) -> tuple[dict, dict | None]:
 
         transcript = json.loads(vin.transcript.read_text(encoding="utf-8")) if vin.transcript else {"segments": []}
         segments = [s["text"] for s in transcript.get("segments", [])]
-        notes = {a.name: [s["text"] for s in json.loads(t.read_text(encoding="utf-8")).get("segments", [])]
-                 for a, t in vin.voice_notes.items()}
+        # every voice note the run registered: supplied sidecars and raw recordings transcribed in this run
+        notes = {name: [s.text for s in segs] for name, segs in res.store.context.voice_notes.items()}
         run = res.run
         return {**info, "runDir": str(res.run_dir.relative_to(REPO_ROOT)) if res.run_dir else None,
                 "items": records, "extra": extra, "flags": score_flags(res.filled, expected),
@@ -353,6 +354,8 @@ def run_one(folder: Path, out_root: Path) -> tuple[dict, dict | None]:
                         "slotsNotDoubleChecked": sum(any("not double-checked" in n or "failed: BudgetExceeded" in n
                                                          for n in s.notes) for s in res.slots),
                         "photosNotInspected": sum(bool(p.error) for p in res.inspect.photos) if res.inspect else 0,
+                        # raw recordings not transcribed (an uncached speech-to-text call is refused by cache_only)
+                        "voiceNotesNotTranscribed": sum(r.get("status") != "ready" for r in run.get("voiceNotes", [])),
                         "durationS": round(sum(s.get("durationS", 0) for s in run["stages"]), 2),
                         "stages": {s["stage"]: s["status"] for s in run["stages"]},
                         "contractErrors": run["contractErrors"]}}, expected
@@ -394,7 +397,9 @@ def headline_rows(g: dict) -> list[tuple[str, str]]:
         ("Output items not in the key (not scored)", f"{g['extraOutput']} ({g['extraOutputFilled']} filled)"),
         ("New spend", f"${g['newSpendUsd']:.4f} ({g['llmCalls']} calls, {g['cacheHits']} from cache)"),
         ("Calls refused by the zero budget", (f"{g['refusedCalls']} (slots not fully double-checked "
-                                             f"{g['slotsNotDoubleChecked']}, photos not inspected {g['photosNotInspected']})")),
+                                             f"{g['slotsNotDoubleChecked']}, photos not inspected "
+                                             f"{g['photosNotInspected']}, voice notes not transcribed "
+                                             f"{g['voiceNotesNotTranscribed']})")),
         ("Pipeline time (cached run)", f"{g['durationS']} s"),
     ]
 

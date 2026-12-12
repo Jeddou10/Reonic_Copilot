@@ -294,7 +294,9 @@ def select_claims(store: FactStore, link: ItemTopicLink) -> list[Claim]:
     """Claims for the item's topics, on the entities the selector names.
 
     Selector: None -> the topic's main entity; 'roof:dormer' -> that entity; 'all meter' -> every visited-property
-    entity of that type (e.g. both meter numbers when meters are merged).
+    entity of that type (e.g. both meter numbers when meters are merged; the solar tank and the attic's instantaneous
+    heater for "How is hot water supplied?"). With 'all', `<type>:main` comes first, and claims with no eligible fact
+    are left out unless no entity of the type has anything (then the main one stands for the explicit unknown).
     """
     out: list[Claim] = []
     for t in link.topics:
@@ -302,13 +304,42 @@ def select_claims(store: FactStore, link: ItemTopicLink) -> list[Claim]:
         if topic is None:
             continue
         sel = link.entity_selector
-        if sel and sel.startswith("all "):
+        if is_all_selector(link):
             etype = sel[4:].strip()
-            out += [c for c in store.claims(topic=t) if entity_type(c.entity) == etype]
+            main = f"{etype}:main"
+            found = [c for c in store.claims(topic=t) if entity_type(c.entity) == etype and on_visited_property(store, c.entity)]
+            found.sort(key=lambda c: (c.entity != main, c.entity))
+            known = [c for c in found if c.status != "unknown"]
+            out += known or found[:1]
         else:
             c = store.claim(sel or topic.default_entity(), t)
             if c is not None:
                 out.append(c)
+    return out
+
+
+def is_all_selector(link: ItemTopicLink | None) -> bool:
+    """The item reads every visited-property entity of one type ('all meter', 'all hot_water')."""
+    return bool(link is not None and link.entity_selector and link.entity_selector.startswith("all "))
+
+
+def on_visited_property(store: FactStore, entity: str) -> bool:
+    ent = store.entities.get(entity)
+    return ent is None or ent.scope == "visited_property"
+
+
+def _options(store: FactStore, link: ItemTopicLink, claims: list[Claim]) -> set[str] | None:
+    """Option ids for every value of these claims (resolved value, else the candidates), None when one has no option."""
+    out: set[str] = set()
+    for c in claims:
+        topic = store.catalog.get(c.topic)
+        values = c.value if isinstance(c.value, list) else [c.value] if c.value is not None else list(c.candidates or [])
+        for v in values:
+            key = value_key(topic, v, link.value_map)
+            part = (link.value_map or {}).get(key) if key is not None else None
+            if not part:
+                return None
+            out.add(part)
     return out
 
 
@@ -345,7 +376,28 @@ def draft_for_item(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     return draft
 
 
+def not_given(store: FactStore, link: ItemTopicLink) -> str | None:
+    """The note of an open `not_given` question on the item's topics: the conversation asked for it and the customer
+    did not give it ("I'd rather send it by email"). Such an item is `needs_human`, not `missing`, and gets no value."""
+    sel = link.entity_selector
+    for q in store.open_questions():
+        topic = store.catalog.get(q.topic)
+        if q.reason != "not_given" or q.topic not in link.topics or topic is None:
+            continue
+        if (sel and sel.startswith("all ") and entity_type(q.entity) == sel[4:].strip()) or \
+                q.entity == store.canonical_entity(sel or topic.default_entity()):
+            return q.question
+    return None
+
+
 def _draft_from_claims(store: FactStore, link: ItemTopicLink) -> ItemDraft:
+    draft = _draft_from_known(store, link)
+    if draft.status == "missing" and (why := not_given(store, link)):
+        draft.status, draft.note = "needs_human", why
+    return draft
+
+
+def _draft_from_known(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     claims = select_claims(store, link)
     draft = ItemDraft(item_id=link.item_id, status="missing", claims=claims)
     if not claims:
@@ -353,6 +405,14 @@ def _draft_from_claims(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     statuses = [item_status(c) for c in claims]
     known = [c for c in claims if c.status == "resolved"]
     unsure = [c for c, s in zip(claims, statuses, strict=True) if s == "needs_human"]
+    if unsure and known and link.item_type == "Radio" and is_all_selector(link) and link.value_map:
+        # one site seen as several objects (a photo's rough guess on the main one, a measurement at "the side passage"):
+        # a weak value elsewhere does not block the settled one when every value seen picks the same option
+        chosen = _options(store, link, known)
+        if chosen is not None and len(chosen) == 1 and all(_options(store, link, [c]) == chosen for c in unsure):
+            claims = [c for c in claims if c not in unsure]
+            statuses = [item_status(c) for c in claims]
+            draft.claims, unsure = claims, []
     # an item is filled when at least one topic is resolved and none is in conflict or needs a human (Freetext:
     # unsettled parts go to `unsure`). A claim that precedence decided against a different source is a conflict
     # with a suggestion (the stronger side preselected).

@@ -43,6 +43,11 @@ notes of the items they name; signatures are never sent).
 The server keeps updates in memory only and listens on `localhost`. Run the pipeline on the
 same machine, or put a proxy in front.
 
+`/api/health`, `/api/visits` and `/api/visits/*` are not handled here: `server.mjs` forwards them unchanged to the
+copilot API (`VISITLENS_API`, default `http://127.0.0.1:8000`; endpoint table in `backend/src/copilot/api/__init__.py`)
+and answers 502 with one sentence when it is not running. The visit page uses them for "Run the copilot", edits and
+added photos; these live updates stay for `simulate.mjs`, `load-run.mjs` and `?live`.
+
 ## The update
 
 ```json

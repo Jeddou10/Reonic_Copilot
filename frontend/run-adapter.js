@@ -8,12 +8,16 @@
 //             {slots: {partId: [files]}} → one field per photo part, with the first photo
 //   evidence  transcript segments → excerpts; the first photo file → photo
 //   conflict  value + alternatives → options, each with its own excerpts
-//   flags, followUps → added to the note of the items they name
+//   flags, followUps → added to the note of the items they name (and flagsView for the flags panel)
+//   evidence of type user (an installer edit through the API) → by: 'installer'
 // Signature items are never sent: the page keeps them for the consultant.
 //
 // Options (all optional): merge adds to what the page shows (no reset, no "complete", empty photo
 // parts left alone), stage and from name the source in the messages, photoSrc(file) gives the
 // address of a photo that is not in data/raw/images (for example one uploaded in the browser).
+
+import { itemSlots } from './checklist-model.js';
+import { applyUpdate } from './visit-updates.js';
 
 export const STATUS_MAP = {
   filled: null,
@@ -68,7 +72,8 @@ function patchesFor(answer, item, extraNote, { merge = false, photoSrc = photoUr
   const status = STATUS_MAP[answer.status];
   const excerpts = excerptsOf(answer.evidence);
   const confidence = typeof answer.confidence === 'number' ? answer.confidence : undefined;
-  const common = { ...(confidence === undefined ? {} : { confidence }) };
+  const byInstaller = (answer.evidence ?? []).some((entry) => entry.type === 'user');
+  const common = { ...(confidence === undefined ? {} : { confidence }), ...(byInstaller ? { by: 'installer' } : {}) };
 
   if (item.type === 'Image') {
     const parts = item.parts ?? [];
@@ -116,7 +121,15 @@ function patchesFor(answer, item, extraNote, { merge = false, photoSrc = photoUr
       const alternativeValue = plainValue(alternative.partIds?.length ? { partIds: alternative.partIds, labels: [].concat(alternative.value ?? []) } : alternative.value, item);
       if (alternativeValue !== undefined) options.push({ value: alternativeValue, excerpts: excerptsOf(alternative.evidence) });
     }
-    if (options.length) patch.options = options;
+    // The photo and the transcript can name the same value: one button per value, with both sources' quotes.
+    const unique = new Map();
+    for (const option of options) {
+      const key = JSON.stringify(option.value);
+      const seen = unique.get(key);
+      if (!seen) unique.set(key, { ...option });
+      else if (option.excerpts?.length) seen.excerpts = [...new Set([...(seen.excerpts ?? []), ...option.excerpts])];
+    }
+    if (unique.size) patch.options = [...unique.values()];
   }
   if (!patch.note) delete patch.note;
   return [patch];
@@ -185,4 +198,78 @@ export function updatesFromRun(filled, template, { merge = false, stage = 'Pipel
     },
   ];
   return { updates, warnings, counts };
+}
+
+// The installer's edits in a result from the API (a reload has no "Changes" in memory): each
+// edited item as the copilot drafted it (the first entry of its history) and when it was edited.
+export function installerEdits(filled) {
+  const items = {};
+  const edits = [];
+  for (const [id, answer] of Object.entries(filled?.items ?? {})) {
+    const user = (answer.evidence ?? []).find((entry) => entry.type === 'user');
+    const first = answer.history?.[0];
+    if (user && first) {
+      // A replaced conflict keeps its other sides in history (copilot.refine), so the draft lists them again.
+      items[id] = { ...answer, status: first.status, value: first.value ?? null, evidence: first.evidence ?? [], note: first.note ?? null, alternatives: first.alternatives ?? [], history: [] };
+      edits.push({ itemId: id, at: user.at ?? null });
+    } else items[id] = answer;
+  }
+  return { draft: { ...filled, items }, edits };
+}
+
+// The page's field states for a whole run, as a fresh object: what the page swaps in after an edit
+// or an added photo, so the installer's history (kept outside the fields) survives. No reset.
+export function fieldsFromRun(filled, template, options = {}) {
+  const slots = itemSlots(template);
+  const fields = {};
+  for (const update of updatesFromRun(filled, template, { ...options, merge: false }).updates) applyUpdate(fields, update, slots);
+  return fields;
+}
+
+// The row keys (item id, or "id-slot" for one photo of several) whose state differs.
+export function changedKeys(before, after) {
+  const changed = new Set();
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const a = before[id];
+    const b = after[id];
+    if (a?.slots || b?.slots) {
+      const count = Math.max(a?.slots?.length ?? 0, b?.slots?.length ?? 0);
+      for (let slot = 0; slot < count; slot += 1) {
+        if (!same(a?.slots?.[slot], b?.slots?.[slot])) changed.add(count > 1 ? `${id}-${slot}` : id);
+      }
+    } else if (!same(a, b)) changed.add(id);
+  }
+  return changed;
+}
+
+const LEVELS = ['high', 'medium', 'low'];
+const AUDIENCES = ['homeowner', 'consultant', 'planner'];
+
+// The flags panel: flags by level (high first), each with the checklist items it names (ids the
+// checklist does not know keep a null title), its photos and transcript lines; flags that name no
+// item are kept. Follow-up questions grouped by who should answer them.
+export function flagsView(filled, template) {
+  const titles = new Map([...templateItems(template)].map(([id, { item }]) => [id, item.title ?? null]));
+  const itemsOf = (ids = []) => [...new Set(ids)].map((itemId) => ({ itemId, id8: String(itemId).slice(0, 8), title: titles.get(itemId) ?? null }));
+  const flags = (filled.flags ?? []).map((flag) => ({
+    id: flag.id,
+    level: LEVELS.includes(flag.level) ? flag.level : 'low',
+    category: flag.category,
+    text: flag.text,
+    action: flag.suggestedAction ?? null,
+    items: itemsOf(flag.itemIds),
+    photos: [...new Set((flag.evidence ?? []).filter((entry) => entry.type === 'photo' && entry.file).map((entry) => basename(entry.file)))],
+    segments: excerptsOf(flag.evidence),
+  }));
+  const levels = LEVELS.map((level) => ({ level, flags: flags.filter((flag) => flag.level === level) })).filter((group) => group.flags.length);
+  const asked = filled.followUps ?? [];
+  const audiences = [...new Set([...AUDIENCES, ...asked.map((followUp) => followUp.audience)])];
+  const followUps = audiences
+    .map((audience) => ({
+      audience,
+      questions: asked.filter((followUp) => followUp.audience === audience).map((followUp) => ({ question: followUp.question, items: itemsOf(followUp.itemIds) })),
+    }))
+    .filter((group) => group.questions.length);
+  return { levels, count: flags.length, followUps, followUpCount: asked.length };
 }
