@@ -15,7 +15,7 @@ from fastapi import APIRouter, BackgroundTasks, Cookie, File, Form, HTTPExceptio
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from copilot.api.submissions import ANALYSIS_FAILED, InvalidSubmission, Submissions
+from copilot.api.submissions import ANALYSIS_FAILED, UNASSIGNED, InvalidSubmission, Submissions
 from copilot.api.whatsapp import whatsapp_enabled
 from copilot.config import Settings
 from copilot.llm import LLM, CostLog, load_prompt
@@ -46,7 +46,8 @@ class ProfileIn(BaseModel):
 
 
 class AssignIn(BaseModel):
-    page: str = Field(pattern=r"^[A-Za-z0-9-]{1,80}$")
+    # Same visit ids as the website proxy and the board (email-inbox.js): lowercase, digits, hyphens.
+    page: str = Field(pattern=r"^[a-z0-9-]{1,80}$")
 
 
 class SubmissionDraft(BaseModel):
@@ -135,7 +136,8 @@ def input_router(store: Submissions, config: Settings, process: Callable[[str], 
     router = APIRouter(prefix="/api/input")
 
     def owner(page: str, token: str | None) -> str:
-        if not PAGE_PATTERN.fullmatch(page):
+        # The unassigned emails are listed only through /email/unassigned, never as a visit page.
+        if not PAGE_PATTERN.fullmatch(page) or page == UNASSIGNED:
             raise HTTPException(404, "Visit not found.")
         if not token or not COOKIE_PATTERN.fullmatch(token):
             raise HTTPException(401, "Start a website session to access visit submissions.")

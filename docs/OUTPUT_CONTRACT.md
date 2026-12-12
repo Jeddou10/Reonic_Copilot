@@ -149,8 +149,8 @@ name that visit; otherwise the email waits for a person. `EMAIL_SUBJECT_FILTER` 
 limits all of this to emails whose subject contains that text; Gmail filters, so other emails are never downloaded:
 
 - `POST /api/input/visits/{page_id}/profile` with `{name, address}` tells the server a visit exists (the website
-  sends it for every visit it lists). Matching only knows visits sent this way.
-- `GET /api/input/email/unassigned` returns `{enabled, emails: [{id, sender, subject, receivedAt, reason, parts:
+  sends it for every visit it lists) and returns `204`. Matching only knows visits sent this way.
+- `GET /api/input/email/unassigned` returns `{enabled, emails: [{id, sender, subject, received_at, reason, parts:
   [{type, text, filename}]}]}`, newest first. `reason` says why the email was not matched.
 - `POST /api/input/email/{id}/assign` with `{page}` moves every part of that email to the visit and returns
   `{moved, page}`; `404` when it is no longer waiting.

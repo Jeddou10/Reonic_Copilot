@@ -26,7 +26,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from email import policy
-from email.utils import parseaddr
+from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -53,6 +53,7 @@ class ParsedEmail:
     sender: str
     subject: str
     body: str
+    received_at: str | None = None  # the email's Date header, ISO 8601
     attachments: list[tuple[str, str, bytes]] = field(default_factory=list)  # (type, filename, data)
     skipped: list[str] = field(default_factory=list)
 
@@ -89,7 +90,8 @@ def parse_email(raw: bytes) -> ParsedEmail:
             break
     body = re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n\n", body)).strip()[:MAX_BODY_CHARS]
     parsed = ParsedEmail(message_id=message_id[:500], sender=str(message.get("From") or ""),
-                         subject=str(message.get("Subject") or "").strip(), body=body)
+                         subject=str(message.get("Subject") or "").strip(), body=body,
+                         received_at=_date(message.get("Date")))
     for attachment in message.iter_attachments():
         name = Path(attachment.get_filename() or "attachment").name[:255]
         data = attachment.get_payload(decode=True) or b""
@@ -279,7 +281,7 @@ class EmailIntake:
         if parsed.skipped:
             reason += " Not read: " + ", ".join(parsed.skipped) + "."
         ids = self.store.receive_email(parsed.message_id, page=page, sender=parseaddr(parsed.sender)[1] or parsed.sender,
-                                       subject=parsed.subject, reason=reason, parts=parts)
+                                       subject=parsed.subject, reason=reason, parts=parts, received_at=parsed.received_at)
         log.warning("Email stored under %s (%d parts): %s", page or "Unassigned emails", len(ids), reason)
         for submission in ids:
             try:
@@ -287,6 +289,13 @@ class EmailIntake:
             except Exception as error:  # noqa: BLE001 - one failed analysis must not stop the other parts
                 log.warning("Email part analysis failed (%s)", type(error).__name__)
         return ids
+
+
+def _date(value: object) -> str | None:
+    try:
+        return parsedate_to_datetime(str(value)).isoformat() if value else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _header_value(response: list) -> str | None:

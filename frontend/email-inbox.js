@@ -4,6 +4,8 @@
 
 const JSON_POST = { method: 'POST', headers: { 'Content-Type': 'application/json' } };
 const REFRESH_MS = 15000;
+// Visit ids the server accepts for email (the same rule as the website proxy).
+const VISIT_ID = /^[a-z0-9-]{1,80}$/;
 
 async function api(url, options) {
   const response = await fetch(url, { signal: AbortSignal.timeout(15000), ...options });
@@ -42,7 +44,7 @@ export async function mountEmailInbox(panel, visitsNow) {
   }
 
   async function sendProfiles() {
-    await Promise.all(visitsNow().filter((visit) => /^[a-z0-9-]{1,80}$/.test(visit.id) && visit.name)
+    await Promise.all(visitsNow().filter((visit) => VISIT_ID.test(visit.id) && visit.name)
       .map((visit) => api(`/api/input/visits/${visit.id}/profile`, {
         ...JSON_POST, body: JSON.stringify({ name: visit.name, address: visit.address ?? '' }),
       }).catch(() => {})));
@@ -52,7 +54,7 @@ export async function mountEmailInbox(panel, visitsNow) {
     const picker = node('select', 'email-visit');
     picker.append(node('option', '', 'Choose a visit…'));
     picker.firstElementChild.value = '';
-    for (const visit of visitsNow()) {
+    for (const visit of visitsNow().filter(({ id }) => VISIT_ID.test(id))) {
       const option = node('option', '', `${visit.name}${visit.address ? ` · ${visit.address}` : ''}`);
       option.value = visit.id;
       picker.append(option);
@@ -75,12 +77,12 @@ export async function mountEmailInbox(panel, visitsNow) {
         assign.disabled = false;
       }
     });
-    const received = new Date(email.receivedAt);
+    const received = new Date(email.received_at);
     return node('li', 'email-row',
       node('div', 'email-head',
         node('strong', '', email.subject || '(no subject)'),
         node('span', 'email-from', email.sender ?? ''),
-        node('time', 'email-time', Number.isNaN(received) ? '' : received.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))),
+        node('time', 'email-time', Number.isNaN(received.getTime()) ? '' : received.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }))),
       node('ul', 'email-parts', ...email.parts.map((part) => node('li', '', partText(part)))),
       node('p', 'email-reason', email.reason ?? ''),
       node('div', 'email-actions', picker, assign));

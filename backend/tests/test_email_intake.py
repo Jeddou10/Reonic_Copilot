@@ -1,9 +1,12 @@
 """Email intake: parse, match to a visit (code first, model checked by code), store, assign, poll."""
 from __future__ import annotations
 
+import json
 from email.message import EmailMessage
 from io import BytesIO
+from pathlib import Path
 
+import jsonschema
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -182,6 +185,10 @@ def test_routes_save_profiles_list_and_assign_emails(tmp_path):
     EmailIntake(config, store, lambda submission: None, None).handle(make_email("Photos attached."))
     listed = client.get("/api/input/email/unassigned").json()
     assert listed["enabled"] is True and len(listed["emails"]) == 1
+    schema = Path(__file__).resolve().parents[2] / "contracts" / "email_unassigned.schema.json"
+    jsonschema.validate(listed, json.loads(schema.read_text(encoding="utf-8")))
+    # Unmatched emails are never served as a visit page.
+    assert client.get("/api/input/visits/_unassigned/submissions").status_code == 404
     email_id = listed["emails"][0]["id"]
     assert client.post(f"/api/input/email/{email_id}/assign", json={"page": "becker"}).json()["moved"] == 1
     assert client.post(f"/api/input/email/{email_id}/assign", json={"page": "becker"}).status_code == 404
@@ -228,3 +235,12 @@ def test_street_without_its_leading_word_and_quoted_model_evidence():
     renamed = [dict(profiles[0]), dict(profiles[1]), {"page": "hoffmann", "name": "H. residence", "address": "Am Mühlbach 30, Dachau"}]
     answer = EmailMatch(visit_id="hoffmann", evidence=['"Mühlbach 3, Dachau"'])
     assert match_visit(parsed, renamed, lambda payload: answer)[0] == "hoffmann"
+
+
+def test_received_at_is_the_email_date_header():
+    message = EmailMessage()
+    message["From"], message["Subject"], message["Message-ID"] = "a@example.test", "Reonic inquiry", "<d@example.test>"
+    message["Date"] = "Sat, 12 Dec 2026 20:46:00 +0100"
+    message.set_content("Lindenweg 24")
+    assert parse_email(message.as_bytes()).received_at == "2026-12-12T20:46:00+01:00"
+    assert parse_email(make_email("no date")).received_at is None

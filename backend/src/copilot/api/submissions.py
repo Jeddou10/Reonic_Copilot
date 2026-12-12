@@ -297,13 +297,14 @@ class Submissions:
             db.execute("INSERT OR IGNORE INTO emails VALUES (?, '', '', ?, 'ignored')", (message_id, utc_now()))
 
     def receive_email(self, message_id: str, *, page: str | None, sender: str, subject: str, reason: str,
-                      parts: list[tuple[str, str | None, str | None, bytes | None]]) -> list[str]:
+                      parts: list[tuple[str, str | None, str | None, bytes | None]],
+                      received_at: str | None = None) -> list[str]:
         """Store one email as submissions: parts are (type, text, filename, data). Returns their ids,
         or [] when this email was stored before. page None keeps it for manual assignment."""
         ids = []
         with self.database(write=True) as db:
             if not db.execute("INSERT OR IGNORE INTO emails VALUES (?, ?, ?, ?, ?)",
-                              (message_id, sender[:300], subject[:300], utc_now(), reason[:500])).rowcount:
+                              (message_id, sender[:300], subject[:300], received_at or utc_now(), reason[:500])).rowcount:
                 return []
             visit = self.visit(db, EMAIL_OWNER, page or UNASSIGNED)
             for kind, text, filename, data in parts:
@@ -330,7 +331,7 @@ class Submissions:
         for row in rows:
             email = emails.setdefault(row["message_id"], {
                 "id": digest(row["message_id"])[:32], "sender": row["sender"], "subject": row["subject"],
-                "receivedAt": row["received_at"], "reason": row["reason"], "parts": []})
+                "received_at": row["received_at"], "reason": row["reason"], "parts": []})
             email["parts"].append({"type": row["type"], "text": row["text"], "filename": row["filename"]})
         return list(emails.values())
 
