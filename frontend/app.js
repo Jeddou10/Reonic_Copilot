@@ -1,0 +1,1625 @@
+import { visitAreas as beckerAreas } from './visit-data.js';
+import { findVisit, saveFields, savePipeline } from './visit-store.js';
+import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf } from './checklist-model.js';
+import { checklistLayout } from './checklist-layout.js';
+import { mountHouse } from './house-model.js';
+import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
+import { componentSummary } from './component-summaries.js';
+
+const icons = {
+  'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+  'chevron-right': '<path d="m9 6 6 6-6 6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  reset: '<path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/>',
+  roof: '<path d="m2 12 10-9 10 9M5 10v10h14V10"/>',
+  meter: '<path d="M13 2 4 14h7l-1 8 10-13h-8z"/>',
+  heating: '<path d="M12 22c5 0 8-3 8-8 0-3-2-6-4-7 0 3-1 4-2 4 1-4-1-7-5-9 1 5-5 7-5 12 0 5 3 8 8 8Z"/>',
+  fan: '<circle cx="12" cy="12" r="2"/><path d="M10 12C3 8 10 2 12 4c1 1-1 4 0 6m2 2c5-5 11 2 8 4-2 1-4-2-8-2m-3 0c2 6-5 9-7 5-1-2 3-2 6-6"/>',
+  expand: '<path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/>',
+  arrow: '<path d="M12 4v16m-6-6 6 6 6-6"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+  camera: '<path d="M4 8h3.2l1.8-2.6h6l1.8 2.6H20v11H4z"/><circle cx="12" cy="13" r="3.4"/>',
+  quote: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/>',
+  alert: '<path d="M12 3.5 2.5 20h19zM12 10v4.5M12 17.2v.3"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.2 1-1.2 1.8M12 16.8v.3"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  building: '<path d="M4 21V6l8-3 8 3v15M9 21v-5h6v5M8.5 9h.01M12 9h.01M15.5 9h.01M8.5 12.5h.01M12 12.5h.01M15.5 12.5h.01"/>',
+  doc: '<path d="M6 2.5h8.5L19 7v14.5H6zM14 2.5V7h5M9 12h7M9 16h7"/>',
+  download: '<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>',
+  pen: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3.5 6 1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>',
+  pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+};
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function icon(name) {
+  const node = document.createElement('span');
+  node.className = 'icon';
+  node.setAttribute('aria-hidden', 'true');
+  node.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
+  return node;
+}
+
+function element(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.filter((child) => child !== null && child !== undefined && child !== false));
+  return node;
+}
+
+function button(className, onClick, ...children) {
+  const node = element('button', className, ...children);
+  node.type = 'button';
+  node.addEventListener('click', onClick);
+  return node;
+}
+
+function image(source, loading = 'eager') {
+  const picture = element('img');
+  picture.src = source.src;
+  picture.alt = source.alt;
+  picture.loading = loading;
+  picture.decoding = 'async';
+  return picture;
+}
+
+const stage = document.querySelector('#house-stage');
+const areaList = document.querySelector('#area-list');
+const areaDetail = document.querySelector('#area-detail');
+const overview = document.querySelector('#overview');
+const checklist = document.querySelector('#checklist');
+const navigation = document.querySelector('.navigation');
+const topbar = document.querySelector('.topbar');
+const checklistContent = document.querySelector('#checklist-content');
+const filterButtons = [...document.querySelectorAll('.filter-button')];
+const dialog = document.querySelector('#evidence-dialog');
+const detailPanel = document.querySelector('#detail-panel');
+const announcer = document.querySelector('#announcer');
+
+/* ---------- which visit ---------- */
+
+// /visits/<id> shows that visit; the old address (/index.html) still shows Becker.
+const visitId = location.pathname.match(/^\/visits\/([a-z0-9-]+)/)?.[1] ?? 'becker';
+const visit = findVisit(visitId);
+const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+// The hotspots sit on the same 3D house for every visit; the photo and finding are the visit's.
+const visitAreas = beckerAreas.map((area, index) => {
+  if (!visit || !visit.areas && visit.id === 'becker') return area;
+  const own = visit.areas?.[area.icon];
+  return { ...area, photo: own?.photo ?? visit.photos?.[index] ?? null, finding: own?.finding ?? 'Photo received' };
+});
+
+const pins = [];
+const options = [];
+let house;
+let activeArea = visitAreas.findIndex((area) => area.icon === 'meter');
+let hoveredArea = null;
+let attentionOnly = false;
+let model;
+let transcript;
+let template;
+
+/* ---------- state ---------- */
+
+// The field states the page shows, keyed like recordedFields. The sample page starts with
+// the recorded visit; with ?live it starts empty and fills from the pipeline's updates.
+// Everything on the page (overview, detail panel, header, 3D hotspots) is drawn from it.
+const liveMode = new URLSearchParams(location.search).has('live');
+const fields = {};
+// Until the pipeline says it is done, a question without an answer is still being worked
+// on rather than missing.
+let finalized = true;
+// Checklist item id (8 characters) → number of photo slots, or 0. Filled once loaded.
+const itemSlots = new Map();
+// What the AI drafted for each field, and what the installer changed since.
+const aiDrafts = new Map();
+const changeLog = [];
+
+function loadSample() {
+  for (const key of Object.keys(fields)) delete fields[key];
+  for (const [key, value] of Object.entries(visit.fields ?? {})) {
+    fields[key] = value.slots ? { slots: [...value.slots] } : { ...value };
+  }
+  finalized = visit.pipeline === 'done';
+}
+
+// The heading, tab title and notes for this visit.
+function showVisit() {
+  document.title = `VisitLens · ${visit.name}`;
+  document.querySelector('#property-name').textContent = visit.name;
+  document.querySelector('.topbar-context-name').textContent = visit.name;
+  document.querySelector('.visit-address').textContent = visit.address;
+  const time = document.querySelector('.visit-meta time');
+  time.dateTime = visit.date;
+  time.textContent = dateFormat.format(new Date(`${visit.date}T12:00`));
+  document.querySelector('.visit-installer').textContent = visit.installer;
+  const note = document.querySelector('.visit-note');
+  const notes = [];
+  if (visit.recorded && !liveMode) notes.push('Recorded sample: these answers were written by hand from the transcript to show the interface. They are not copilot output.');
+  if (visit.source === 'reonic' && visit.pipeline !== 'done') notes.push('The copilot has not run on this visit yet. Reonic’s transcript is loaded, and answers appear once the pipeline runs.');
+  if (visit.source === 'upload' && !liveMode) notes.push('Processing. Open the live view to follow the copilot’s draft.');
+  note.textContent = notes.join(' ');
+  note.hidden = !notes.length;
+}
+
+// A transcript typed or pasted in "New visit": one line per paragraph.
+function typedTranscript(text = '') {
+  return { segments: text.split(/\n+/).map((line) => line.trim()).filter(Boolean).map((line) => ({ timeSeconds: 0, speaker: 'Transcript', text: line })) };
+}
+
+// Installer edits are kept for this tab, so the visits board shows the same counts.
+function keepFields() {
+  saveFields(visit.id, JSON.parse(JSON.stringify(fields)));
+}
+
+function timestamp(seconds) {
+  const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
+  const remainder = String(Math.floor(seconds % 60)).padStart(2, '0');
+  return `${minutes}:${remainder}`;
+}
+
+const clock = (date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+function speakerName(speaker) {
+  return (visit?.speakers ?? { 'Speaker 1': 'Installer', 'Speaker 2': 'Homeowner' })[speaker] ?? speaker;
+}
+
+function announce(text) {
+  announcer.textContent = '';
+  requestAnimationFrame(() => { announcer.textContent = text; });
+}
+
+function excerptFigure(index, className = 'excerpt') {
+  const { timeSeconds, speaker, text } = transcript.segments[index];
+  return element('figure', className,
+    element('blockquote', '', text),
+    element('figcaption', '', speakerName(speaker), element('span', 'timestamp', timestamp(timeSeconds))));
+}
+
+/* ---------- evidence and transcript dialog ---------- */
+
+function openEvidence(title, field) {
+  const content = document.querySelector('#evidence-content');
+  document.querySelector('#evidence-title').textContent = title;
+  content.replaceChildren();
+  if (field.image) content.append(element('figure', 'evidence-photo', image(field.image)));
+  if (field.excerpts?.length) {
+    content.append(element('h3', 'evidence-section-title', 'From the visit conversation'));
+    for (const index of field.excerpts) {
+      const figure = excerptFigure(index);
+      content.append(figure);
+      figure.append(button('transcript-jump', () => openTranscript(index), 'Open in transcript'));
+    }
+  }
+  dialog.showModal();
+  dialog.scrollTop = 0;
+}
+
+// The whole visit conversation, scrolled to one segment.
+function openTranscript(index) {
+  const content = document.querySelector('#evidence-content');
+  document.querySelector('#evidence-title').textContent = 'Visit conversation';
+  const list = element('ol', 'transcript', ...transcript.segments.map((segment, i) => {
+    const item = element('li', `transcript-line${i === index ? ' is-target' : ''}`,
+      element('span', 'transcript-meta', speakerName(segment.speaker), element('span', 'timestamp', timestamp(segment.timeSeconds))),
+      element('p', '', segment.text));
+    if (i === index) item.tabIndex = -1;
+    return item;
+  }));
+  content.replaceChildren(list);
+  if (!dialog.open) dialog.showModal();
+  const target = list.children[index];
+  target?.scrollIntoView({ block: 'center' });
+  target?.focus({ preventScroll: true });
+}
+
+/* ---------- areas: hotspots, list and panel ---------- */
+
+function areaEntry(area, slot) {
+  return model?.entries.filter((entry) => entry.id8 === area.evidenceField)[slot ?? 0];
+}
+
+// The checklist field an area's hotspot reports on, and the one holding its evidence.
+function areaTarget(area) {
+  return areaEntry(area, area.targetSlot ?? area.evidenceSlot)?.field ?? {};
+}
+
+function areaEvidence(area) {
+  return areaEntry(area, area.evidenceSlot)?.field ?? {};
+}
+
+// An area's photo is shown once an update has delivered it.
+function areaPhoto(area) {
+  const own = areaEvidence(area).image;
+  if (own) return own;
+  return area.photo && model?.entries.some(({ field }) => field.image?.src === area.photo.src) ? area.photo : null;
+}
+
+const areaPhotoArrived = (area) => Boolean(areaPhoto(area));
+
+function areaFinding(area) {
+  const evidence = areaEvidence(area);
+  return evidence.value || evidence.image ? area.finding : 'Waiting for data';
+}
+
+function areaComponent(area) {
+  return model.components.find((component) => component.entries.some((entry) => entry.id8 === area.evidenceField));
+}
+
+function statusLabel(field) {
+  const status = field.status ?? 'Filled';
+  return element('span', `status status-${status.toLowerCase().replace(/[^a-z]+/g, '-')}`, status);
+}
+
+function renderAreas() {
+  visitAreas.forEach((area, index) => {
+    const pin = element('button', 'pin', icon(area.icon), element('span', 'pin-label', area.name));
+    pin.type = 'button';
+    pin.hidden = true;
+    pin.setAttribute('aria-label', area.name);
+    pin.setAttribute('aria-controls', 'area-detail');
+    pin.addEventListener('click', () => selectArea(index));
+    pin.style.setProperty('--i', index);
+    stage.append(pin);
+    pins.push(pin);
+
+    const option = button('area-option', () => selectArea(index));
+    option.setAttribute('aria-controls', 'area-detail');
+    areaList.append(option);
+    options.push(option);
+
+    for (const control of [pin, option]) {
+      control.addEventListener('pointerenter', () => hoverArea(index));
+      control.addEventListener('pointerleave', () => hoverArea(null));
+      control.addEventListener('focus', () => hoverArea(index));
+      control.addEventListener('blur', () => hoverArea(null));
+    }
+  });
+  house = mountHouse({
+    stage,
+    areas: visitAreas,
+    pins,
+    onPick: (index) => selectArea(index),
+    onHover: (index) => hoverArea(index),
+  });
+}
+
+// Hotspot glow, area list and the open area panel follow the field states.
+function updateAreas() {
+  const attention = visitAreas.map((area) => needsAttention(areaTarget(area)));
+  visitAreas.forEach((area, index) => {
+    pins[index].toggleAttribute('data-attention', attention[index]);
+    const target = areaTarget(area);
+    options[index].replaceChildren(
+      areaPhotoArrived(area) ? image(areaPhoto(area)) : element('span', 'area-option-placeholder', icon(area.icon)),
+      element('span', 'area-option-text',
+        element('span', 'area-option-name', area.name),
+        attention[index] ? statusLabel(target) : element('span', 'area-option-finding', areaFinding(area))));
+  });
+  house?.setAttention(attention);
+  if (areaDetail.dataset.mode === 'area' && activeArea >= 0) renderPanel(activeArea);
+}
+
+function hoverArea(index) {
+  if (hoveredArea === index) return;
+  hoveredArea = index;
+  house?.setHovered(index);
+  pins.forEach((pin, i) => pin.classList.toggle('is-hovered', i === index));
+  options.forEach((option, i) => option.classList.toggle('is-hovered', i === index));
+}
+
+function renderPanel(index) {
+  const area = visitAreas[index];
+  const target = areaTarget(area);
+  const evidence = areaEvidence(area);
+  const arrived = areaPhotoArrived(area);
+
+  let photo;
+  if (arrived) {
+    photo = button('panel-photo', () => openEvidence(area.name, { image: areaPhoto(area) }), image(areaPhoto(area)), element('span', 'enlarge', icon('expand')));
+    photo.setAttribute('aria-label', `Enlarge ${area.name} photo`);
+  } else {
+    photo = element('div', 'panel-photo panel-photo-missing', icon('camera'), element('span', '', 'No photo yet'));
+  }
+
+  const attention = needsAttention(target)
+    ? element('div', 'panel-attention', statusLabel(target), target.note ? element('p', '', target.note) : null)
+    : null;
+  const quote = evidence.excerpts?.length ? excerptFigure(evidence.excerpts[0], 'panel-quote') : null;
+  const component = areaComponent(area);
+  const targetEntry = areaEntry(area, area.targetSlot ?? area.evidenceSlot);
+  const details = detailLink(component, 'button button-quiet', 'See all details', targetEntry?.key);
+
+  const body = element('div', 'panel-body',
+    element('h2', 'panel-title', area.name),
+    element('p', 'panel-finding', areaFinding(area)),
+    attention,
+    quote,
+    element('div', 'panel-actions',
+      details,
+      arrived || evidence.excerpts?.length
+        ? button('button button-quiet', () => openEvidence(area.name, { ...evidence, image: arrived ? areaPhoto(area) : undefined }), 'View evidence')
+        : null));
+  areaDetail.replaceChildren(photo, body);
+  areaDetail.dataset.area = area.icon;
+  areaDetail.dataset.mode = 'area';
+
+  pins.forEach((pin, i) => pin.setAttribute('aria-pressed', String(i === index)));
+  options.forEach((option, i) => option.setAttribute('aria-pressed', String(i === index)));
+}
+
+function selectArea(index) {
+  const changed = index !== activeArea;
+  activeArea = index;
+  house?.focus(index);
+  if (changed || !areaDetail.childElementCount) renderPanel(index);
+}
+
+/* ---------- shared pieces ---------- */
+
+function formatValue(value) {
+  return Array.isArray(value) ? value.join(', ') : value;
+}
+
+function statusPill(field) {
+  if (!needsAttention(field)) return null;
+  return element('span', `pill pill-${field.status.toLowerCase().replace(/[^a-z]+/g, '-')}`, field.status);
+}
+
+function preferredExcerpt(field) {
+  if (!field.excerpts?.length) return undefined;
+  return field.excerpts.find((index) => transcript.segments[index]?.speaker !== 'Speaker 1') ?? field.excerpts[0];
+}
+
+// Where an answer came from, such as "Photo · Homeowner 19:12" (also used by the PDF).
+function sourceText(field) {
+  const parts = [];
+  if (field.image) parts.push('Photo');
+  const index = preferredExcerpt(field);
+  if (index !== undefined) {
+    const segment = transcript.segments[index];
+    parts.push(`${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`);
+  }
+  if (field.by === 'installer') parts.push('Installer');
+  return parts.join(' · ');
+}
+
+// How sure the draft is. The pipeline may send a number; otherwise it is judged by the
+// evidence behind the answer: a photo and a quote, or two quotes, count as high.
+function confidence(field) {
+  if (field.by === 'installer') return null;
+  if (field.status && !['Conflicting', 'Needs review'].includes(field.status)) return null;
+  if (typeof field.confidence === 'number') return field.confidence >= 0.8 ? 'High' : field.confidence >= 0.5 ? 'Medium' : 'Low';
+  if (field.status === 'Conflicting') return 'Low';
+  if (field.status === 'Needs review') return 'Medium';
+  const sources = (field.image ? 1 : 0) + (field.excerpts?.length ?? 0);
+  return sources >= 2 ? 'High' : sources === 1 ? 'Medium' : 'Low';
+}
+
+function describe(field) {
+  const value = formatValue(field.value) || (field.image ? 'Photo' : '');
+  if (!field.status) return value || 'Answered';
+  return value ? `${field.status}: ${value}` : field.status;
+}
+
+function emptyText(entry) {
+  const { status } = entry.field;
+  if (status === 'Waiting') return 'Waiting for data';
+  if (status === 'Not applicable' || status === 'Not recorded') return status;
+  return entry.kind === 'photo' ? 'No photo' : 'No answer';
+}
+
+function verifiedAnswer(id8) {
+  const entry = model.entries.find((candidate) => candidate.id8 === id8 && !candidate.field.status && (candidate.field.value || candidate.field.image));
+  if (!entry) return undefined;
+  return formatValue(entry.field.value) || entry.field.image?.alt;
+}
+
+// The summary as pieces: plain text, or { id, text } for a phrase backed by a checklist item.
+function summaryFor(component) {
+  if (component.isSignatures) {
+    const count = component.signatures.length;
+    return [`${count} signature ${count === 1 ? 'field is' : 'fields are'} left blank. The consultant signs after reviewing the checklist.`];
+  }
+  const { entries } = component;
+  if (entries.length && entries.every(({ field }) => field.status === 'Waiting')) return ['Waiting for data from the visit.'];
+  const photos = entries.filter((entry) => entry.kind === 'photo' && entry.field.status !== 'Not applicable');
+  const pieces = componentSummary(component.slug, verifiedAnswer, {
+    photos: { total: photos.length, taken: photos.filter(({ field }) => field.image).length },
+  });
+  if (pieces.length) return pieces;
+  const applicable = entries.filter(({ field }) => field.status !== 'Not applicable');
+  return [`${applicable.filter(({ field }) => !field.status).length} of ${applicable.length} answers filled.`];
+}
+
+function summaryNode(component, className) {
+  const node = element('p', className);
+  for (const piece of summaryFor(component)) node.append(typeof piece === 'string' ? piece : evidencePhrase(piece));
+  return node;
+}
+
+// An answer phrase in a summary: underlined; hover shows its source, click opens it.
+function evidencePhrase({ id, text }) {
+  const entry = model.entries.find((candidate) => candidate.id8 === id && !candidate.field.status && (candidate.field.value || candidate.field.image));
+  const field = entry?.field;
+  if (!field?.image && !field?.excerpts?.length) return text;
+  const index = preferredExcerpt(field);
+  // A span, not a <button>: buttons cannot wrap across lines inside a sentence.
+  const phrase = element('span', 'evidence-phrase', text);
+  phrase.tabIndex = 0;
+  phrase.setAttribute('role', 'button');
+  const open = () => {
+    hideEvidencePop();
+    if (field.image) openEvidence(entry.short ?? entry.label, field);
+    else openTranscript(index);
+  };
+  phrase.addEventListener('click', open);
+  phrase.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    open();
+  });
+  phrase.setAttribute('aria-label', `${text}. Source: ${sourceText(field)}. Open it.`);
+  phrase.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') showEvidencePop(phrase, entry); });
+  phrase.addEventListener('pointerleave', hideEvidencePop);
+  phrase.addEventListener('focus', () => showEvidencePop(phrase, entry));
+  phrase.addEventListener('blur', hideEvidencePop);
+  return phrase;
+}
+
+let evidencePop;
+function showEvidencePop(anchor, entry) {
+  hideEvidencePop();
+  const { field } = entry;
+  const index = preferredExcerpt(field);
+  const segment = index !== undefined ? transcript.segments[index] : null;
+  evidencePop = element('div', 'evidence-pop',
+    field.image ? image(field.image) : null,
+    segment && !field.image ? element('p', 'evidence-pop-quote', `“${segment.text}”`) : null,
+    element('p', 'evidence-pop-source', icon(field.image ? 'camera' : 'quote'), sourceText(field)));
+  evidencePop.setAttribute('aria-hidden', 'true');
+  // Inside the detail panel the preview must sit in the same top layer.
+  (anchor.closest('dialog') ?? document.body).append(evidencePop);
+  const box = anchor.getBoundingClientRect();
+  const width = evidencePop.offsetWidth;
+  const height = evidencePop.offsetHeight;
+  const left = Math.min(Math.max(8, box.left), window.innerWidth - width - 8);
+  const below = box.bottom + 8 + height < window.innerHeight;
+  evidencePop.style.left = `${left}px`;
+  evidencePop.style.top = `${below ? box.bottom + 8 : box.top - height - 8}px`;
+}
+
+function hideEvidencePop() {
+  evidencePop?.remove();
+  evidencePop = undefined;
+}
+window.addEventListener('scroll', hideEvidencePop, { passive: true, capture: true });
+
+function componentStatus(component) {
+  if (component.isSignatures) return { text: 'Not signed yet', tone: 'quiet' };
+  const open = openIssues(component).length;
+  if (open) return { text: `${open} to resolve`, tone: 'open' };
+  const waiting = component.entries.filter(({ field }) => field.status === 'Waiting').length;
+  if (waiting === component.entries.length) return { text: 'Waiting for data', tone: 'quiet' };
+  if (waiting) return { text: 'In progress', tone: 'quiet' };
+  return { text: 'All settled', tone: 'settled' };
+}
+
+function statusBadge(component) {
+  const { text, tone } = componentStatus(component);
+  return element('span', `card-status card-status-${tone}`, tone === 'settled' ? icon('check') : null, text);
+}
+
+function detailHref(slug, field) {
+  const url = new URL(location.href);
+  url.searchParams.set('detail', slug);
+  if (field) url.searchParams.set('field', field);
+  else url.searchParams.delete('field');
+  url.hash = '';
+  return `${url.pathname}${url.search}`;
+}
+
+function detailLink(component, className, text, field) {
+  const link = element('a', className, text);
+  link.href = detailHref(component.slug, field);
+  link.dataset.detail = component.slug;
+  if (field) link.dataset.field = field;
+  return link;
+}
+
+/* ---------- actions on an open issue ---------- */
+
+const photoInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', hidden: true });
+let photoTarget;
+photoInput.addEventListener('change', () => {
+  const file = photoInput.files[0];
+  photoInput.value = '';
+  if (!file || !photoTarget || !file.type.startsWith('image/')) return;
+  const entry = photoTarget;
+  photoTarget = undefined;
+  commitEdit(entry, {
+    photo: { src: URL.createObjectURL(file), alt: `${entry.label}, photo added by the installer` },
+    value: 'Added by the installer',
+  });
+});
+
+function pickPhoto(entry) {
+  photoTarget = entry;
+  // Inside an open modal the rest of the page is inert, so the picker goes with it.
+  (detailPanel.open ? detailPanel : document.body).append(photoInput);
+  photoInput.click();
+}
+
+function editAnswer(entry, place) {
+  if (place === 'card') {
+    openDetail(entry.component, { field: entry.key, edit: true });
+    return;
+  }
+  detailState.editing = entry.key;
+  renderDetail({ keepScroll: true });
+  detailPanel.querySelector(`#detail-${CSS.escape(entry.key)} .field-editor :is(button, textarea)`)?.focus();
+}
+
+function actionButton(text, onClick, { iconName, label, kind = 'quiet' } = {}) {
+  const node = button(`action action-${kind}`, onClick, iconName ? icon(iconName) : null, element('span', '', text));
+  if (label) node.setAttribute('aria-label', label);
+  return node;
+}
+
+// The built-in action for an issue: pick a value, add a photo or answer.
+function issueActions(entry, place) {
+  const { field, item } = entry;
+  const name = entry.short ?? entry.label;
+  const labels = checklistLayout.actions?.[entry.key] ?? checklistLayout.actions?.[entry.id8] ?? {};
+  if (field.status === 'Conflicting' && field.options?.length) {
+    return field.options.map((option) => {
+      const text = labels.pick?.(formatValue(option.value)) ?? formatValue(option.value);
+      return actionButton(text, () => commitEdit(entry, { value: option.value, excerpts: option.excerpts }),
+        { kind: 'choice', label: `${name}: ${text}` });
+    });
+  }
+  if (entry.kind === 'photo') {
+    const text = labels.add ?? 'Add photo';
+    const list = [actionButton(text, () => pickPhoto(entry), { iconName: 'camera', kind: 'primary', label: `${name}: ${text}` })];
+    if (field.status === 'Needs review') {
+      list.push(actionButton('Not needed', () => commitEdit(entry, { status: 'Not applicable' }), { label: `${name}: not needed` }));
+    }
+    return list;
+  }
+  if (field.status === 'Needs review' && field.value) {
+    const confirm = labels.confirm ?? 'Confirm';
+    const change = labels.change ?? 'Change';
+    return [
+      actionButton(confirm, () => commitEdit(entry, { value: field.value, excerpts: field.excerpts, photo: field.image }), { kind: 'primary', iconName: 'check', label: `${name}: ${confirm}` }),
+      actionButton(change, () => editAnswer(entry, place), { label: `${name}: ${change}` }),
+    ];
+  }
+  if (item.type === 'Radio' && item.parts.length <= 3) {
+    return item.parts.map((part) => {
+      const text = labels.choices?.[part.text] ?? part.text;
+      return actionButton(text, () => commitEdit(entry, { value: part.text }), { kind: 'choice', label: `${name}: ${text}` });
+    });
+  }
+  const answer = labels.answer ?? 'Answer';
+  return [actionButton(answer, () => editAnswer(entry, place), { kind: 'primary', iconName: 'pencil', label: `${name}: ${answer}` })];
+}
+
+/* ---------- main page: one card per component ---------- */
+
+function keyPoint(entry) {
+  const { field } = entry;
+  const photoNeeded = entry.kind === 'photo';
+  const iconName = field.status === 'Conflicting' ? 'alert' : photoNeeded ? 'camera' : field.status === 'Needs review' ? 'help' : 'pencil';
+  return element('li', `key-point key-point-${field.status.toLowerCase().replace(/[^a-z]+/g, '-')}`,
+    icon(iconName),
+    element('div', 'key-point-text',
+      element('p', 'key-point-label', entry.short ?? entry.label),
+      element('p', 'key-point-note', field.note ?? (photoNeeded ? 'Photo needed.' : 'No answer recorded yet.'))),
+    element('div', 'key-point-actions', ...issueActions(entry, 'card')));
+}
+
+function componentCard(component) {
+  const open = component.isSignatures ? [] : openIssues(component);
+  const card = element('article', `component-card component-${component.slug} ${open.length ? 'has-issues' : 'is-settled'}`);
+  card.id = `card-${component.slug}`;
+  card.tabIndex = -1;
+  const title = element('h3', 'card-title', component.name);
+  title.id = `card-${component.slug}-title`;
+  card.setAttribute('aria-labelledby', title.id);
+  card.append(
+    element('header', 'card-header', element('span', 'section-icon', icon(component.icon)), title, statusBadge(component)),
+    summaryNode(component, 'card-summary'));
+  if (open.length) card.append(element('ul', 'key-points', ...open.slice(0, 2).map(keyPoint)));
+  const more = open.length > 2 ? element('span', 'card-more', `${open.length - 2} more in the details`) : null;
+  const link = detailLink(component, 'card-link', 'See all details →');
+  link.setAttribute('aria-label', `See all details: ${component.name}`);
+  card.append(element('footer', 'card-footer', more, link));
+  return card;
+}
+
+/* ---------- "What the customer wants": the hero above the components ---------- */
+
+// The transcript lines behind a fact: the excerpts that mention it, each followed by the
+// reply to it when the reply is an excerpt too ("That's important to me").
+function factQuotes(field, pattern) {
+  const excerpts = field.excerpts ?? [];
+  if (!pattern) return [...excerpts].sort((a, b) => (transcript.segments[a]?.speaker === 'Speaker 1') - (transcript.segments[b]?.speaker === 'Speaker 1')).slice(0, 2);
+  const picked = [];
+  for (const index of excerpts) {
+    if (!pattern.test(transcript.segments[index]?.text ?? '')) continue;
+    picked.push(index);
+    const reply = index + 1;
+    if (excerpts.includes(reply) && transcript.segments[reply].speaker !== transcript.segments[index].speaker) picked.push(reply);
+  }
+  return [...new Set(picked)].slice(0, 2);
+}
+
+function wishFacts(component) {
+  return checklistLayout.wishFacts.map((rule) => {
+    const entry = component.entries.find((candidate) => candidate.id8 === rule.item);
+    const field = entry?.field;
+    const settled = field && !field.status && field.value;
+    const fact = settled ? rule.pick(formatValue(field.value)) : null;
+    return { rule, entry, field, fact, quotes: fact ? factQuotes(field, rule.quotes) : [] };
+  });
+}
+
+function showFactPop(anchor, quotes) {
+  hideEvidencePop();
+  evidencePop = element('div', 'evidence-pop evidence-pop-quotes', ...quotes.map((index) => {
+    const segment = transcript.segments[index];
+    return element('div', 'evidence-pop-line',
+      element('p', 'evidence-pop-quote', `“${segment.text}”`),
+      element('p', 'evidence-pop-source', icon('quote'), `${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`));
+  }));
+  evidencePop.setAttribute('aria-hidden', 'true');
+  document.body.append(evidencePop);
+  const box = anchor.getBoundingClientRect();
+  const left = Math.min(Math.max(8, box.left), window.innerWidth - evidencePop.offsetWidth - 8);
+  const below = box.bottom + 8 + evidencePop.offsetHeight < window.innerHeight;
+  evidencePop.style.left = `${left}px`;
+  evidencePop.style.top = `${below ? box.bottom + 8 : box.top - evidencePop.offsetHeight - 8}px`;
+}
+
+function factTile({ rule, field, fact, quotes }) {
+  const label = element('span', 'fact-label', rule.label);
+  if (!fact) {
+    const waiting = !field || field.status === 'Waiting';
+    const text = waiting ? 'Waiting for data' : needsAttention(field) ? 'To resolve' : 'Not mentioned';
+    return element('div', `fact-tile is-empty${!waiting && needsAttention(field) ? ' is-open' : ''}`, label, element('span', 'fact-value', text));
+  }
+  const children = [label, element('span', 'fact-value', fact.value), fact.detail ? element('span', 'fact-detail', fact.detail) : null];
+  if (!quotes.length) return element('div', 'fact-tile', ...children);
+  const homeowner = quotes.find((index) => transcript.segments[index].speaker !== 'Speaker 1') ?? quotes[0];
+  const segment = transcript.segments[homeowner];
+  const tile = button('fact-tile has-evidence', () => {
+    hideEvidencePop();
+    openTranscript(homeowner);
+  }, ...children, element('span', 'fact-source', icon('quote'), `${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`));
+  tile.setAttribute('aria-label', `${rule.label}: ${fact.value}${fact.detail ? `, ${fact.detail}` : ''}. Source: ${speakerName(segment.speaker)} at ${timestamp(segment.timeSeconds)}, “${segment.text}”. Open in the transcript.`);
+  tile.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') showFactPop(tile, quotes); });
+  tile.addEventListener('pointerleave', hideEvidencePop);
+  tile.addEventListener('focus', () => showFactPop(tile, quotes));
+  tile.addEventListener('blur', hideEvidencePop);
+  return tile;
+}
+
+// An open issue on the hero: one slim row with its actions, not a full box.
+function issueRow(entry) {
+  const { field } = entry;
+  const iconName = field.status === 'Conflicting' ? 'alert' : entry.kind === 'photo' ? 'camera' : field.status === 'Needs review' ? 'help' : 'pencil';
+  return element('li', `issue-row issue-row-${field.status.toLowerCase().replace(/[^a-z]+/g, '-')}`,
+    icon(iconName),
+    element('p', 'issue-row-text',
+      element('strong', '', entry.short ?? entry.label),
+      element('span', 'issue-row-note', field.note || (entry.kind === 'photo' ? 'Photo needed.' : 'No answer recorded yet.'))),
+    element('div', 'issue-row-actions', ...issueActions(entry, 'card')));
+}
+
+function wishesHero(component) {
+  const open = openIssues(component);
+  const card = element('article', `component-card wishes-hero ${open.length ? 'has-issues' : 'is-settled'}`);
+  card.id = `card-${component.slug}`;
+  card.tabIndex = -1;
+  const title = element('h3', 'card-title', component.name);
+  title.id = `card-${component.slug}-title`;
+  card.setAttribute('aria-labelledby', title.id);
+  const link = detailLink(component, 'card-link', 'See all details →');
+  link.setAttribute('aria-label', `See all details: ${component.name}`);
+  const facts = element('div', 'fact-tiles', ...wishFacts(component).map(factTile));
+  facts.setAttribute('role', 'group');
+  facts.setAttribute('aria-label', 'Key facts');
+  card.append(
+    element('header', 'card-header', element('span', 'section-icon', icon(component.icon)), title, statusBadge(component), link),
+    element('div', 'hero-body', summaryNode(component, 'hero-summary'), facts));
+  if (open.length) {
+    card.append(element('ul', 'issue-rows', ...open.slice(0, 2).map(issueRow)));
+    if (open.length > 2) card.append(element('p', 'card-more', `${open.length - 2} more in the details`));
+  }
+  return card;
+}
+
+function renderOverview() {
+  const shown = (component) => !attentionOnly || (!component.isSignatures && openIssues(component).length);
+  const [wishes, ...rest] = model.components;
+  const cards = rest.filter(shown).map(componentCard);
+  const hero = shown(wishes) ? wishesHero(wishes) : null;
+  checklistContent.replaceChildren(...(hero || cards.length
+    ? [hero, cards.length ? element('div', 'component-grid', ...cards) : null].filter(Boolean)
+    : [element('p', 'section-empty', icon('check'), element('span', '', 'Nothing on this checklist needs attention.'))]));
+}
+
+/* ---------- detail panel: everything about one component ---------- */
+
+let detailState = null;
+let highlightTimer;
+
+function answerBlock(entry) {
+  const { field } = entry;
+  const value = formatValue(field.value);
+  const text = element('div', 'field-text');
+  if (value) text.append(element('p', 'field-value', value));
+  if (field.note) text.append(element('p', 'field-note', field.note));
+  if (!value && !field.note) text.append(element('p', 'field-empty', emptyText(entry)));
+  let media = null;
+  if (entry.kind === 'photo' && field.image) {
+    media = button('photo-thumb', () => openEvidence(entry.label, field), image(field.image, 'lazy'));
+    media.setAttribute('aria-label', `Enlarge photo: ${entry.label}`);
+  } else if (entry.kind === 'photo' && needsAttention(field)) {
+    media = element('span', 'photo-slot', icon('camera'));
+  }
+  return element('div', 'field-answer', media, text);
+}
+
+function evidenceLine(entry) {
+  const { field } = entry;
+  const parts = [];
+  const index = preferredExcerpt(field);
+  if (index !== undefined) {
+    const segment = transcript.segments[index];
+    const quote = button('quote-link', () => openTranscript(index),
+      icon('quote'),
+      element('span', 'quote-text', segment.text),
+      element('span', 'quote-meta', `${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`));
+    quote.setAttribute('aria-label', `Open the transcript at ${timestamp(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
+    parts.push(quote);
+    if (field.excerpts.length > 1) {
+      parts.push(button('more-quotes', () => openEvidence(entry.short ?? entry.label, field), `+${field.excerpts.length - 1} more`));
+    }
+  }
+  if (field.by === 'installer') parts.push(element('span', 'evidence-tag', icon('user'), 'Entered by the installer'));
+  const level = confidence(field);
+  if (level) parts.push(element('span', `confidence confidence-${level.toLowerCase()}`, `Confidence: ${level}`));
+  return parts.length ? element('div', 'field-evidence', ...parts) : null;
+}
+
+function editor(entry) {
+  const { item, field } = entry;
+  const cancel = actionButton('Cancel', () => {
+    detailState.editing = null;
+    renderDetail({ keepScroll: true });
+  });
+  if (item.type === 'Radio') {
+    const choices = item.parts.map((part) => {
+      const choice = actionButton(part.text, () => commitEdit(entry, { value: part.text }), { kind: 'choice' });
+      choice.setAttribute('aria-pressed', String(field.value === part.text && !field.status));
+      return choice;
+    });
+    const group = element('div', 'field-editor', element('div', 'choice-list', ...choices), cancel);
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', `Answer: ${entry.label}`);
+    return group;
+  }
+  if (item.type === 'Checkbox') {
+    const picked = new Set(Array.isArray(field.value) ? field.value : field.value ? [field.value] : []);
+    const choices = item.parts.map((part) => {
+      const choice = actionButton(part.text, () => {
+        if (picked.has(part.text)) picked.delete(part.text);
+        else picked.add(part.text);
+        choice.setAttribute('aria-pressed', String(picked.has(part.text)));
+      }, { kind: 'choice' });
+      choice.setAttribute('aria-pressed', String(picked.has(part.text)));
+      return choice;
+    });
+    const save = actionButton('Save', () => commitEdit(entry, { value: item.parts.map((part) => part.text).filter((text) => picked.has(text)) }), { kind: 'primary' });
+    const group = element('div', 'field-editor', element('div', 'choice-list', ...choices), element('div', 'editor-buttons', save, cancel));
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', `Answer: ${entry.label}`);
+    return group;
+  }
+  const input = element('textarea', 'editor-text');
+  input.rows = 3;
+  input.value = formatValue(field.value) ?? '';
+  input.setAttribute('aria-label', `Answer: ${entry.label}`);
+  const hint = element('p', 'editor-hint', '');
+  const save = actionButton('Save', () => {
+    const text = input.value.trim();
+    if (!text) {
+      hint.textContent = 'Type an answer first, or cancel.';
+      input.focus();
+      return;
+    }
+    commitEdit(entry, { value: text });
+  }, { kind: 'primary' });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) save.click();
+  });
+  return element('div', 'field-editor', input, hint, element('div', 'editor-buttons', save, cancel));
+}
+
+function rowActions(entry) {
+  const { field } = entry;
+  const name = entry.short ?? entry.label;
+  if (detailState?.editing === entry.key) return [];
+  if (needsAttention(field)) {
+    const list = issueActions(entry, 'panel');
+    if (field.status === 'Conflicting' && entry.kind !== 'photo') list.push(actionButton('Other value', () => editAnswer(entry, 'panel'), { label: `Enter another value for ${name}` }));
+    return list;
+  }
+  if (field.status === 'Waiting') return [];
+  // Not needed because of a parent answer: change the parent instead.
+  if (entry.dependsOn && field.status === 'Not applicable') return [];
+  if (entry.kind === 'photo') {
+    return [actionButton(field.image ? 'Replace photo' : 'Add photo', () => pickPhoto(entry), { iconName: 'camera', label: `${field.image ? 'Replace' : 'Add'} photo: ${name}` })];
+  }
+  return [actionButton('Edit', () => editAnswer(entry, 'panel'), { iconName: 'pencil', label: `Edit ${name}` })];
+}
+
+function detailRow(entry) {
+  const { field } = entry;
+  const actions = rowActions(entry);
+  const row = element('li', `detail-field${needsAttention(field) ? ' needs-attention' : ''}`,
+    element('div', 'detail-field-head', element('p', 'detail-field-label', entry.label), statusPill(field)),
+    answerBlock(entry),
+    entry.twins?.length ? element('p', 'detail-field-twin', 'Same answer in both registration forms.') : null,
+    evidenceLine(entry),
+    actions.length ? element('div', 'detail-field-actions', ...actions) : null,
+    detailState.editing === entry.key ? editor(entry) : null);
+  row.id = `detail-${entry.key}`;
+  row.tabIndex = -1;
+  return row;
+}
+
+function signatureRow(entry) {
+  const row = element('li', 'detail-field is-signature',
+    element('div', 'detail-field-head', element('p', 'detail-field-label', entry.label), element('span', 'signature-state', icon('pen'), 'Not signed')),
+    element('p', 'field-note', 'Signed by the consultant after review. VisitLens never fills in a signature.'));
+  row.id = `detail-${entry.key}`;
+  row.tabIndex = -1;
+  return row;
+}
+
+function groupedRows(entries, rowFor) {
+  const groups = new Map();
+  for (const entry of [...entries].sort((a, b) => a.order - b.order)) {
+    groups.set(entry.group, [...(groups.get(entry.group) ?? []), entry]);
+  }
+  return [...groups]
+    .sort(([a], [b]) => model.groupOrder.indexOf(a) - model.groupOrder.indexOf(b))
+    .map(([group, list]) => element('section', 'detail-group',
+      element('h4', 'detail-group-title', group),
+      element('ul', 'detail-fields', ...list.map(rowFor))));
+}
+
+function detailSection(title, ...children) {
+  return element('section', 'detail-section', element('h3', 'detail-section-title', title), ...children);
+}
+
+function gallery(component) {
+  const photos = component.entries.filter(({ field }) => field.image);
+  if (!photos.length) return null;
+  return detailSection(`Photos (${photos.length})`, element('ul', 'photo-gallery', ...photos.map((entry) => {
+    const open = button('gallery-photo', () => openEvidence(entry.label, entry.field), image(entry.field.image, 'lazy'));
+    open.setAttribute('aria-label', `Enlarge photo: ${entry.label}`);
+    return element('li', '', open, element('p', 'gallery-caption', entry.label));
+  })));
+}
+
+function quotes(component) {
+  const indexes = new Set();
+  for (const { field } of component.entries) {
+    for (const index of field.excerpts ?? []) indexes.add(index);
+    for (const option of field.options ?? []) for (const index of option.excerpts ?? []) indexes.add(index);
+  }
+  if (!indexes.size) return null;
+  const sorted = [...indexes].sort((a, b) => a - b);
+  return detailSection(`From the conversation (${sorted.length})`, element('ol', 'quote-list', ...sorted.map((index) => {
+    const segment = transcript.segments[index];
+    const open = button('quote-row', () => openTranscript(index),
+      element('span', 'quote-row-meta', element('span', 'timestamp', timestamp(segment.timeSeconds)), speakerName(segment.speaker)),
+      element('span', 'quote-row-text', segment.text));
+    open.setAttribute('aria-label', `Open the transcript at ${timestamp(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
+    return element('li', '', open);
+  })));
+}
+
+function changes(component) {
+  const keys = new Set([...component.entries, ...component.signatures].map((entry) => entry.key));
+  const edits = changeLog.filter((change) => keys.has(change.key)).reverse();
+  const editList = edits.length
+    ? element('ol', 'change-list', ...edits.map((change) => element('li', 'change',
+      element('p', 'change-title', change.label, element('span', 'change-time', `Installer · ${clock(change.time)}`)),
+      element('p', 'change-diff',
+        element('span', 'change-before', `AI draft: ${change.draft}`),
+        icon('chevron-right'),
+        element('span', 'change-after', change.after)))))
+    : element('p', 'field-note', 'No changes by the installer yet.');
+
+  const drafts = component.entries.filter((entry) => aiDrafts.has(entry.key));
+  let draftList = null;
+  if (drafts.length) {
+    const times = drafts.map((entry) => aiDrafts.get(entry.key).time);
+    const latest = new Date(Math.max(...times));
+    draftList = element('details', 'draft-list',
+      element('summary', '', `What the AI drafted (${drafts.length} fields, ${clock(latest)})`),
+      element('ul', '', ...drafts.map((entry) => element('li', '',
+        element('span', 'draft-label', entry.label), element('span', 'draft-value', aiDrafts.get(entry.key).text)))));
+  }
+  return detailSection('Changes', editList, draftList);
+}
+
+function renderDetail({ keepScroll = false } = {}) {
+  const component = model.components.find((candidate) => candidate.slug === detailState?.slug);
+  if (!component) {
+    hidePanel();
+    return;
+  }
+  const previous = detailPanel.querySelector('.detail-inner');
+  const top = previous?.scrollTop ?? 0;
+  const issues = model.actionable.length;
+
+  const title = element('h2', 'detail-title', component.name);
+  title.id = 'detail-title';
+  title.tabIndex = -1;
+  const header = element('header', 'detail-header',
+    element('span', 'section-icon', icon(component.icon)),
+    element('div', 'detail-heading', title, statusBadge(component)),
+    issues ? actionButton('Next issue', nextIssue, { iconName: 'chevron-right', label: `Next open issue (${issues} open)` }) : null,
+    button('close-button', closeDetail, icon('close')));
+  header.lastChild.setAttribute('aria-label', 'Close details');
+
+  const body = element('div', 'detail-body', summaryNode(component, 'detail-summary'));
+  if (component.isSignatures) {
+    body.append(detailSection('Signature fields', ...groupedRows(component.signatures, signatureRow)));
+  } else {
+    body.append(
+      detailSection('Checklist fields', ...groupedRows(component.entries, detailRow)),
+      gallery(component) ?? '',
+      quotes(component) ?? '');
+    if (component.signatures.length) body.append(detailSection('Signatures', element('ul', 'detail-fields', ...component.signatures.map(signatureRow))));
+    body.append(changes(component));
+  }
+  const inner = element('div', 'detail-inner', header, body);
+  detailPanel.replaceChildren(inner);
+  if (photoInput.parentNode === null) detailPanel.append(photoInput);
+  if (keepScroll) inner.scrollTop = top;
+}
+
+function highlightRow(key, { focus = false } = {}) {
+  const row = key && detailPanel.querySelector(`#detail-${CSS.escape(key)}`);
+  if (!row) return;
+  clearTimeout(highlightTimer);
+  detailPanel.querySelector('.highlighted')?.classList.remove('highlighted');
+  row.classList.add('highlighted');
+  highlightTimer = setTimeout(() => row.classList.remove('highlighted'), 2600);
+  row.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  if (focus) row.focus({ preventScroll: true });
+}
+
+// Open the panel for one component, optionally scrolled to one field (and editing it).
+function openDetail(slug, { field = null, edit = false, push = true } = {}) {
+  if (!model.components.some((component) => component.slug === slug)) return;
+  const wasOpen = detailPanel.open;
+  detailState = { slug, editing: edit ? field : null };
+  renderDetail();
+  if (!wasOpen) detailPanel.showModal();
+  if (push) {
+    const url = detailHref(slug, field);
+    // A first open adds a history entry, so Back closes the panel; moving within it does not.
+    if (wasOpen) history.replaceState(history.state, '', url);
+    else history.pushState({ detail: slug }, '', url);
+  }
+  if (field) {
+    highlightRow(field, { focus: !edit });
+    if (edit) detailPanel.querySelector(`#detail-${CSS.escape(field)} .field-editor :is(button, textarea)`)?.focus();
+  } else {
+    detailPanel.querySelector('.detail-inner').scrollTop = 0;
+    detailPanel.querySelector('#detail-title').focus();
+  }
+}
+
+function hidePanel() {
+  if (detailPanel.open) detailPanel.close();
+  detailState = null;
+}
+
+function closeDetail() {
+  if (!detailPanel.open) return;
+  if (history.state?.detail) {
+    history.back();
+    return;
+  }
+  const url = new URL(location.href);
+  url.searchParams.delete('detail');
+  url.searchParams.delete('field');
+  history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  hidePanel();
+}
+
+function syncDetailFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const slug = params.get('detail');
+  if (slug && model) openDetail(slug, { field: params.get('field'), push: false });
+  else hidePanel();
+}
+
+detailPanel.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  if (detailState?.editing) {
+    const key = detailState.editing;
+    detailState.editing = null;
+    renderDetail({ keepScroll: true });
+    detailPanel.querySelector(`#detail-${CSS.escape(key)}`)?.focus({ preventScroll: true });
+    return;
+  }
+  closeDetail();
+});
+// A click on the backdrop lands on the dialog itself; the sheet's content fills it.
+detailPanel.addEventListener('click', (event) => {
+  if (event.target === detailPanel) closeDetail();
+});
+window.addEventListener('popstate', syncDetailFromUrl);
+
+/* ---------- changes: installer edits and pipeline updates ---------- */
+
+// Apply one update (from the pipeline, the simulation or an installer edit) and redraw.
+function receive(update, { by = 'pipeline' } = {}) {
+  // Quotes can only point at lines this visit's transcript has.
+  for (const patch of update.fields ?? []) {
+    if (patch.excerpts) patch.excerpts = patch.excerpts.filter((index) => transcript.segments[index]);
+    for (const option of patch.options ?? []) if (option.excerpts) option.excerpts = option.excerpts.filter((index) => transcript.segments[index]);
+  }
+  const problems = checkUpdate(update, itemSlots);
+  if (problems.length) {
+    console.warn('VisitLens ignored an update:', problems, update);
+    return null;
+  }
+  if (update.type === 'reset') {
+    finalized = false;
+    aiDrafts.clear();
+    changeLog.length = 0;
+  }
+  const changed = applyUpdate(fields, update, itemSlots);
+  if (update.type === 'complete') finalized = true;
+  rebuild(changed);
+  if (by === 'installer') keepFields();
+  else if (liveMode && visit.source === 'upload') {
+    // A visit created on the board: keep the run's progress so its card follows along.
+    savePipeline(visit.id, JSON.parse(JSON.stringify(fields)), finalized ? 'done' : 'running', finalized ? new Date().toISOString() : null);
+  }
+  if (by !== 'installer') {
+    const now = new Date();
+    for (const entry of model.entries) {
+      if (entry.kind === 'signature') continue;
+      if (changed.has(entry.key) || (update.type === 'complete' && !aiDrafts.has(entry.key))) {
+        aiDrafts.set(entry.key, { time: now, text: describe(entry.field) });
+      }
+    }
+  }
+  return changed;
+}
+
+function commitEdit(entry, patch) {
+  const targets = [entry, ...(entry.twins ?? [])];
+  const name = entry.short ?? entry.label;
+  for (const target of targets) {
+    changeLog.push({
+      time: new Date(),
+      key: target.key,
+      label: name,
+      draft: aiDrafts.get(target.key)?.text ?? describe(target.field),
+      after: describe(fieldState(patch)),
+    });
+  }
+  if (detailState) detailState.editing = null;
+  const changed = receive({
+    type: 'update',
+    stage: 'Installer',
+    fields: targets.map((target) => ({ item: target.id8, ...(target.slot === undefined ? {} : { slot: target.slot }), ...patch, by: 'installer' })),
+  }, { by: 'installer' });
+  if (!changed) return;
+  announce(`${name} updated. ${model.actionable.length} issues left to resolve.`);
+  if (detailPanel.open) {
+    detailPanel.querySelector(`#detail-${CSS.escape(entry.key)}`)?.focus({ preventScroll: true });
+  } else {
+    document.querySelector(`#card-${CSS.escape(entry.component)}`)?.focus({ preventScroll: true });
+  }
+}
+
+// Redraw everything that depends on the field states.
+function rebuild(changed = new Set()) {
+  hideEvidencePop();
+  model = buildChecklist(template, fields, { finalized });
+  renderSummary();
+  renderOverview();
+  renderVisitStatus();
+  updateAreas();
+  if (detailState && detailPanel.open) renderDetail({ keepScroll: true });
+  if (!changed.size) return;
+  for (const component of model.components) {
+    if (!component.entries.some((entry) => changed.has(entry.key))) continue;
+    document.querySelector(`#card-${CSS.escape(component.slug)}`)?.classList.add('is-updated');
+  }
+  for (const key of changed) detailPanel.querySelector(`#detail-${CSS.escape(key)}`)?.classList.add('is-updated');
+}
+
+/* ---------- header: progress, issues, resolve next ---------- */
+
+const visitStatus = document.querySelector('.visit-status');
+const resolveNext = visitStatus.querySelector('.resolve-next');
+let issueCursor = -1;
+let currentIssue = null;
+
+const checklistStats = () => countChecklist(model);
+
+// The wording of the checklist's progress, shared by the header bar and the checklist section.
+const progressWords = (filled, total, open) => `${filled} of ${total} answered · ${open} to resolve`;
+
+function renderSummary() {
+  // Counted as shown on the page, so a question both forms ask counts once.
+  const { filled, total, issues } = checklistStats();
+  document.querySelector('#review-summary').replaceChildren(
+    element('p', 'progress-text',
+      element('strong', 'progress-answered-count', String(filled)), ` of ${total} answered · `,
+      element('strong', 'progress-attention-count', String(issues.length)), ' to resolve'));
+}
+
+/* ---------- header progress bar: one segment per component ---------- */
+
+const visitTrack = document.querySelector('.visit-track');
+const track = visitTrack.querySelector('.track');
+const trackTip = visitTrack.querySelector('.track-tip');
+const shownNumbers = new Map();
+
+// Counts a number up or down to its new value, so a resolved issue is seen to change it.
+function countTo(node, value) {
+  const from = shownNumbers.get(node);
+  shownNumbers.set(node, value);
+  if (from === undefined || from === value || reducedMotion.matches) {
+    node.textContent = value;
+    return;
+  }
+  const start = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - start) / 500);
+    node.textContent = Math.round(from + (value - from) * (1 - (1 - t) ** 3));
+    if (t < 1 && shownNumbers.get(node) === value) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// Short names under the segments; on narrow screens only the component's icon shows.
+const segmentNames = {
+  wishes: 'Wishes', roof: 'Roof', building: 'Building', meter: 'Meter', heating: 'Heating',
+  'heat-pump': 'Heat pump', registration: 'Grid', signatures: 'Signatures',
+};
+
+function segmentCounts(component) {
+  if (component.isSignatures) return { size: component.signatures.length, answered: 0, open: 0 };
+  const applicable = component.entries.filter(({ field }) => field.status !== 'Not applicable');
+  return {
+    size: applicable.length,
+    answered: applicable.filter(({ field }) => !field.status).length,
+    open: applicable.filter(({ field }) => needsAttention(field)).length,
+  };
+}
+
+function segmentTip(component, { size, answered, open }) {
+  if (component.isSignatures) return `${component.name} · ${size} to sign · signed by the consultant`;
+  return [`${component.name}`, `${answered} of ${size} answered`, open ? `${open} to resolve` : null].filter(Boolean).join(' · ');
+}
+
+function showTrackTip(segment) {
+  trackTip.textContent = segment.dataset.tip;
+  trackTip.hidden = false;
+  const box = segment.getBoundingClientRect();
+  const parent = visitTrack.getBoundingClientRect();
+  const width = trackTip.offsetWidth;
+  const center = box.left + box.width / 2 - parent.left;
+  trackTip.style.left = `${Math.min(Math.max(0, center - width / 2), parent.width - width)}px`;
+}
+
+function renderTrack() {
+  const { filled, total, issues } = checklistStats();
+  const ready = finalized && !issues.length;
+  visitTrack.classList.toggle('is-ready', ready);
+  visitTrack.classList.toggle('is-drafting', !finalized);
+  countTo(visitTrack.querySelector('.track-answered'), filled);
+  // The total can change when a follow-up question appears.
+  visitTrack.querySelector('.track-answered').nextSibling.textContent = ` of ${total} answered`;
+  countTo(visitTrack.querySelector('.track-open'), issues.length);
+  visitTrack.querySelector('.track-open-part').hidden = ready || (!finalized && !issues.length);
+  const goal = visitTrack.querySelector('.track-goal');
+  goal.textContent = ready ? '✓ Ready for planner' : finalized ? 'Ready for planner at 0 issues' : 'The copilot is still drafting';
+
+  const components = model.components.filter((component) => segmentCounts(component).size);
+  const existing = new Map([...track.children].map((segment) => [segment.dataset.slug, segment]));
+  const segments = components.map((component) => {
+    const counts = segmentCounts(component);
+    let segment = existing.get(component.slug);
+    if (!segment) {
+      segment = element('button', 'track-segment',
+        element('span', 'track-bar', element('span', 'track-answered-fill'), element('span', 'track-open-fill')),
+        element('span', 'track-name', icon(component.icon), element('span', 'track-name-text', segmentNames[component.slug] ?? component.name)));
+      segment.type = 'button';
+      segment.dataset.slug = component.slug;
+      segment.setAttribute('aria-describedby', 'track-tip');
+      segment.addEventListener('click', () => openDetail(component.slug));
+      segment.addEventListener('pointerenter', () => showTrackTip(segment));
+      segment.addEventListener('pointerleave', () => { trackTip.hidden = true; });
+      segment.addEventListener('focus', () => showTrackTip(segment));
+      segment.addEventListener('blur', () => { trackTip.hidden = true; });
+    }
+    const before = segment.dataset.state;
+    const state = `${counts.answered}/${counts.open}/${counts.size}`;
+    segment.dataset.state = state;
+    segment.dataset.tip = segmentTip(component, counts);
+    segment.setAttribute('aria-label', `${segment.dataset.tip}. Open details.`);
+    segment.classList.toggle('is-signatures', Boolean(component.isSignatures));
+    segment.style.flexGrow = counts.size;
+    segment.style.setProperty('--answered', counts.answered / counts.size);
+    segment.style.setProperty('--open', counts.open / counts.size);
+    if (before && before !== state && !reducedMotion.matches) {
+      segment.classList.remove('is-changed');
+      void segment.offsetWidth;
+      segment.classList.add('is-changed');
+    }
+    if (!trackTip.hidden && segment.matches(':hover, :focus-visible')) showTrackTip(segment);
+    return segment;
+  });
+  track.replaceChildren(...segments);
+  visitTrack.hidden = false;
+}
+
+function renderVisitStatus() {
+  const { issues } = checklistStats();
+  renderTrack();
+  resolveNext.disabled = !issues.length;
+  visitStatus.hidden = false;
+  const status = topbar.querySelector('.topbar-context-status');
+  status.textContent = `${issues.length} to resolve`;
+  status.hidden = !issues.length;
+}
+
+// Move the camera to the next open issue and open its component at that field.
+function nextIssue() {
+  const issues = model.actionable;
+  if (!issues.length) return;
+  const current = issues.findIndex((entry) => entry.key === currentIssue);
+  // When the current issue was just resolved, the next one has moved into its place.
+  issueCursor = current >= 0 ? (current + 1) % issues.length : Math.max(0, Math.min(issueCursor, issues.length - 1));
+  const entry = issues[issueCursor];
+  currentIssue = entry.key;
+  const areaIndex = entry.area ? visitAreas.findIndex((area) => area.icon === entry.area) : -1;
+  if (areaIndex >= 0) {
+    activeArea = areaIndex;
+    house?.focus(areaIndex);
+    renderPanel(areaIndex);
+  } else {
+    house?.overview();
+  }
+  openDetail(entry.component, { field: entry.key });
+}
+
+document.addEventListener('checklist:changed', () => {
+  if (model) rebuild();
+});
+
+resolveNext.addEventListener('click', nextIssue);
+
+function setFilter(filter) {
+  if (filter === attentionOnly) return;
+  attentionOnly = filter;
+  for (const control of filterButtons) {
+    control.setAttribute('aria-pressed', String((control.dataset.filter === 'attention') === filter));
+  }
+  renderOverview();
+}
+
+/* ---------- navigation ---------- */
+
+function updateNavigation() {
+  const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+  const inChecklist = checklist.getBoundingClientRect().top <= topbar.offsetHeight + 120 || (atBottom && window.scrollY > 0);
+  for (const link of navigation.children) {
+    if (link.hash === (inChecklist ? '#checklist' : '#overview')) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+function goToSection(hash, { smooth = true } = {}) {
+  const id = decodeURIComponent(hash.slice(1));
+  const target = (id && document.getElementById(id)) || overview;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ behavior: smooth && !reducedMotion.matches ? 'smooth' : 'auto', block: 'start' });
+  updateNavigation();
+}
+
+function navigate(hash) {
+  if (location.hash !== hash) history.pushState(history.state, '', hash);
+  goToSection(hash);
+}
+
+/* ---------- updates arriving: the simulation and the live pipeline (?live) ---------- */
+
+const replay = document.querySelector('#replay');
+const replaySource = replay.querySelector('.replay-source-text');
+const replayMessage = replay.querySelector('.replay-message');
+const replayPlay = replay.querySelector('.replay-play');
+const replayStep = replay.querySelector('.replay-step');
+const replayReset = replay.querySelector('.replay-reset');
+const replaySteps = replay.querySelector('.replay-steps');
+const STEP_DELAY = 2800;
+const sim = { steps: null, next: 0, timer: 0, playing: false };
+
+// Apply an update that arrived from outside, then show where it landed.
+function arrive(update) {
+  const changed = receive(update);
+  if (!changed) return null;
+  const areaIndex = update.area ? visitAreas.findIndex((area) => area.icon === update.area) : -1;
+  if (areaIndex >= 0) selectArea(areaIndex);
+  else if (update.type === 'reset') {
+    activeArea = -1;
+    house?.overview();
+    pins.forEach((pin) => pin.setAttribute('aria-pressed', 'false'));
+    options.forEach((option) => option.setAttribute('aria-pressed', 'false'));
+    areaDetail.replaceChildren();
+    areaDetail.dataset.mode = '';
+  }
+  const issues = model.actionable.length;
+  const result = update.type === 'complete'
+    ? `${issues} ${issues === 1 ? 'issue' : 'issues'} to resolve.`
+    : changed.size ? `${changed.size} ${changed.size === 1 ? 'field' : 'fields'} updated.` : '';
+  replayMessage.replaceChildren(
+    update.stage ? element('strong', '', update.stage) : null,
+    ` ${update.message ?? ''} ${result}`.replace(/\s+/g, ' ').trimEnd());
+  return changed;
+}
+
+function renderReplay() {
+  const total = sim.steps?.length ?? 0;
+  const state = replay.dataset.state;
+  if (state === 'idle') {
+    replaySource.textContent = 'Recorded sample';
+    replayMessage.textContent = 'Play a hand-recorded run to see how the page fills step by step. These answers are not copilot output.';
+  } else if (state !== 'live') {
+    replaySource.textContent = state === 'done' ? 'Simulation finished' : `Simulating · step ${sim.next} of ${total}`;
+  }
+  replayPlay.hidden = state === 'live';
+  replayPlay.replaceChildren(icon(state === 'playing' ? 'pause' : 'play'),
+    element('span', '', { idle: 'Simulate visit', playing: 'Pause', paused: 'Resume', done: 'Play again' }[state] ?? ''));
+  replayStep.hidden = !['playing', 'paused'].includes(state);
+  replayReset.hidden = ['idle', 'live'].includes(state);
+  replaySteps.hidden = !sim.steps || state === 'idle' || state === 'live';
+  if (sim.steps) {
+    replaySteps.replaceChildren(...sim.steps.map((step, index) => {
+      const item = element('li', index < sim.next - 1 ? 'is-done' : index === sim.next - 1 ? 'is-current' : '',
+        element('span', 'visually-hidden', `Step ${index + 1}: ${step.stage}`));
+      item.title = `${index + 1}. ${step.stage}`;
+      if (index === sim.next - 1) item.setAttribute('aria-current', 'step');
+      return item;
+    }));
+  }
+}
+
+async function loadSimulation() {
+  if (!sim.steps) ({ visitSimulation: sim.steps } = await import('./simulation.js'));
+}
+
+function stepSimulation() {
+  if (sim.next >= sim.steps.length) return;
+  arrive(sim.steps[sim.next]);
+  sim.next += 1;
+  if (sim.next >= sim.steps.length) {
+    stopTimer();
+    replay.dataset.state = 'done';
+  }
+  renderReplay();
+}
+
+function stopTimer() {
+  clearTimeout(sim.timer);
+  sim.timer = 0;
+  sim.playing = false;
+}
+
+function playLoop() {
+  stepSimulation();
+  if (replay.dataset.state === 'playing') sim.timer = setTimeout(playLoop, STEP_DELAY);
+}
+
+replayPlay.addEventListener('click', async () => {
+  await loadSimulation();
+  const state = replay.dataset.state;
+  if (state === 'playing') {
+    stopTimer();
+    replay.dataset.state = 'paused';
+    renderReplay();
+    return;
+  }
+  if (state === 'idle' || state === 'done') {
+    closeDetail();
+    sim.next = 0;
+  }
+  replay.dataset.state = 'playing';
+  sim.playing = true;
+  playLoop();
+});
+replayStep.addEventListener('click', () => {
+  stopTimer();
+  replay.dataset.state = 'paused';
+  stepSimulation();
+});
+replayReset.addEventListener('click', () => {
+  stopTimer();
+  sim.next = 0;
+  showSample();
+  replay.dataset.state = 'idle';
+  renderReplay();
+});
+
+// Back to the recorded visit, as the page shows it on load.
+function showSample() {
+  loadSample();
+  changeLog.length = 0;
+  rebuild();
+  aiDrafts.clear();
+  const loaded = new Date();
+  for (const entry of model.entries) {
+    if (entry.kind !== 'signature') aiDrafts.set(entry.key, { time: loaded, text: describe(entry.field) });
+  }
+  if (activeArea < 0) activeArea = visitAreas.findIndex((area) => area.icon === 'meter');
+  house?.focus(activeArea);
+  renderPanel(activeArea);
+}
+
+function connectLive() {
+  replay.dataset.state = 'live';
+  replaySource.textContent = 'Live · connecting to the pipeline';
+  replayMessage.textContent = 'Waiting for the first update.';
+  renderReplay();
+  let lastSeq = 0;
+  const source = new EventSource('/api/stream');
+  source.addEventListener('open', () => { replaySource.textContent = 'Live · connected to the pipeline'; });
+  source.addEventListener('error', () => { replaySource.textContent = 'Live · reconnecting'; });
+  source.addEventListener('message', (event) => {
+    let update;
+    try {
+      update = JSON.parse(event.data);
+    } catch {
+      console.warn('VisitLens received an update that is not JSON.');
+      return;
+    }
+    if (update.seq <= lastSeq) return;
+    lastSeq = update.seq;
+    arrive(update);
+  });
+}
+
+/* ---------- start ---------- */
+
+async function loadJSON(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`Could not load ${path}`);
+  return response.json();
+}
+
+for (const placeholder of document.querySelectorAll('[data-icon]')) {
+  placeholder.replaceWith(icon(placeholder.dataset.icon));
+}
+if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+  document.querySelector('#stage-help').textContent = 'Drag to rotate. Pinch or ⌘ + scroll to zoom.';
+}
+for (const control of filterButtons) {
+  control.addEventListener('click', () => setFilter(control.dataset.filter === 'attention'));
+}
+const pdfButton = document.querySelector('#pdf-button');
+const pdfLabel = pdfButton.lastChild;
+pdfButton.addEventListener('click', async () => {
+  if (!model || pdfButton.getAttribute('aria-busy') === 'true') return;
+  pdfButton.setAttribute('aria-busy', 'true');
+  pdfLabel.textContent = 'Creating PDF…';
+  try {
+    const { downloadSummary } = await import('./pdf-summary.js');
+    const meta = document.querySelector('.visit-meta');
+    await downloadSummary({
+      model,
+      sourceText,
+      visit: {
+        name: document.querySelector('#property-name').textContent.trim(),
+        address: meta.querySelector('.visit-address').textContent.trim(),
+        date: meta.querySelector('time').textContent.trim(),
+      },
+    });
+    pdfLabel.textContent = 'Download PDF summary';
+  } catch (error) {
+    console.error(error);
+    pdfLabel.textContent = 'PDF failed, try again';
+  } finally {
+    pdfButton.removeAttribute('aria-busy');
+  }
+});
+document.addEventListener('click', (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const detail = event.target.closest('a[data-detail]');
+  if (detail) {
+    event.preventDefault();
+    openDetail(detail.dataset.detail, { field: detail.dataset.field ?? null });
+    return;
+  }
+  const link = event.target.closest('a[href^="#"]');
+  if (!link || !document.getElementById(link.hash.slice(1))) return;
+  event.preventDefault();
+  navigate(link.hash);
+});
+window.addEventListener('hashchange', () => goToSection(location.hash || '#overview'));
+let scrollFrame = 0;
+window.addEventListener('scroll', () => {
+  if (scrollFrame) return;
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0;
+    updateNavigation();
+  });
+}, { passive: true });
+window.addEventListener('resize', updateNavigation);
+
+// Once the page heading scrolls under the bar, the bar shows the visit name instead.
+new IntersectionObserver(([entry]) => {
+  topbar.classList.toggle('is-condensed', !entry.isIntersecting && entry.boundingClientRect.top < 0);
+}, { rootMargin: `-${parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar'))}px 0px 0px 0px` })
+  .observe(document.querySelector('#property-name'));
+
+try {
+  if (!visit) throw Object.assign(new Error(`Unknown visit: ${visitId}`), { notFound: true });
+  showVisit();
+  [template, transcript] = await Promise.all([
+    loadJSON('/data/checklist.json'),
+    visit.transcript ? loadJSON(`/data/${visit.transcript}.json`) : Promise.resolve(typedTranscript(visit.transcriptText)),
+  ]);
+  for (const [key, slots] of slotsOf(template)) itemSlots.set(key, slots);
+  if (liveMode) finalized = false;
+  else loadSample();
+  renderAreas();
+  rebuild();
+  // The sample visit counts as the AI's draft, as loaded.
+  const loaded = new Date();
+  if (!liveMode) {
+    for (const entry of model.entries) {
+      if (entry.kind !== 'signature') aiDrafts.set(entry.key, { time: loaded, text: describe(entry.field) });
+    }
+  }
+  pdfButton.disabled = false;
+  house.setSelected(activeArea);
+  renderPanel(activeArea);
+  updateNavigation();
+  if (location.hash) goToSection(location.hash, { smooth: false });
+  syncDetailFromUrl();
+  // The recorded pipeline run exists for Becker only.
+  replay.hidden = !liveMode && !visit.simulation;
+  if (liveMode) connectLive();
+  else renderReplay();
+} catch (error) {
+  console.error(error);
+  checklistContent.replaceChildren(element('p', 'load-error', error.notFound
+    ? 'There is no visit at this address. Go back to all visits and open it from there.'
+    : 'The visit data could not be loaded. Refresh the page to try again.'));
+  if (error.notFound) document.querySelector('#property-name').textContent = 'Visit not found';
+} finally {
+  checklistContent.setAttribute('aria-busy', 'false');
+}

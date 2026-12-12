@@ -1,0 +1,119 @@
+{
+  "visitId": "c-002-becker-hp-pv",
+  "checklistType": "h360Offer",
+  "pipelineVersion": "fixture: hand-written to test run-adapter.js, not pipeline output",
+  "generatedAt": "2026-12-12T15:00:00Z",
+  "items": {
+    "6c27d96c-a094-4a04-a792-66b929c22029": {
+      "itemId": "6c27d96c-a094-4a04-a792-66b929c22029",
+      "type": "Radio",
+      "status": "filled",
+      "value": { "partIds": ["9004bed8-4ef4-4be8-923c-41f18601075c"], "labels": ["10-15 kWp"] },
+      "confidence": 0.85,
+      "evidence": [
+        { "type": "transcript", "segments": [222], "time": 1290.78, "quote": "that's ten point eight kilowatt peak" },
+        { "type": "transcript", "segments": [225], "time": 1304.34, "quote": "Ten, eleven is plenty for us." }
+      ],
+      "note": null,
+      "history": []
+    },
+    "d9a11fbf-48f0-41ce-a06a-4ff3ad12a64b": {
+      "itemId": "d9a11fbf-48f0-41ce-a06a-4ff3ad12a64b",
+      "type": "Radio",
+      "status": "conflict",
+      "value": { "partIds": ["60547455-9b00-432e-81f4-38548958e783"], "labels": ["Frankfurt pan tile"] },
+      "confidence": 0.7,
+      "evidence": [
+        { "type": "photo", "file": "Gemini_Generated_Image_ud0zlwud0zlwud0z.jpeg", "note": "Close-up of the tiles" },
+        { "type": "transcript", "segments": [212], "time": 1174.9, "quote": "These are concrete, Frankfurt pan tiles." }
+      ],
+      "alternatives": [
+        { "source": "talk", "value": ["Beaver tail"], "partIds": ["1b6d6905-c58b-4505-88e7-330c4eeaa753"],
+          "evidence": [{ "type": "transcript", "segments": [211], "time": 1169.95, "quote": "They're beaver tails, I think." }] }
+      ],
+      "note": "The homeowner said beaver tails; the consultant and the tile photo say Frankfurt pan tile.",
+      "history": []
+    },
+    "faf31360-166e-49e0-b2e1-0448c2138fc5": {
+      "itemId": "faf31360-166e-49e0-b2e1-0448c2138fc5",
+      "type": "Freetext",
+      "status": "filled",
+      "value": { "text": "28°" },
+      "confidence": 0.8,
+      "evidence": [{ "type": "transcript", "segments": [210], "time": 1164.67, "quote": "The drone says twenty-eight degrees." }],
+      "note": null,
+      "history": []
+    },
+    "9e18fc3f-02f8-4064-bc94-9179ee9393de": {
+      "itemId": "9e18fc3f-02f8-4064-bc94-9179ee9393de",
+      "type": "Radio",
+      "status": "filled",
+      "value": { "partIds": ["b174a574-ffc1-40ec-9b8d-82e9fa590dd1"], "labels": ["Yes"] },
+      "confidence": 0.9,
+      "evidence": [{ "type": "transcript", "segments": [156], "time": 792.91, "quote": "Honestly, this whole cabinet has to go." }],
+      "note": null,
+      "history": []
+    },
+    "b4da743f-5a00-4b3f-b8d5-2a2760ad8a3a": {
+      "itemId": "b4da743f-5a00-4b3f-b8d5-2a2760ad8a3a",
+      "type": "Checkbox",
+      "status": "needs_human",
+      "value": null,
+      "confidence": null,
+      "evidence": [{ "type": "transcript", "segments": [113], "time": 560.73, "quote": "And the hot water comes from this tank here?" }],
+      "note": "The tank is mentioned, but not whether there is also an instantaneous heater.",
+      "history": []
+    },
+    "b9ff8b42-c19f-4c29-977e-0a5eaaf41984": {
+      "itemId": "b9ff8b42-c19f-4c29-977e-0a5eaaf41984",
+      "type": "Radio",
+      "status": "missing",
+      "value": null,
+      "confidence": null,
+      "evidence": [],
+      "note": null,
+      "history": []
+    },
+    "1aa2942f-cf3c-4dbc-bd41-354d75390a11": {
+      "itemId": "1aa2942f-cf3c-4dbc-bd41-354d75390a11",
+      "type": "Image",
+      "status": "filled",
+      "value": { "slots": {
+        "842e9534-7f80-452a-b4af-4f8159b44e9a": ["Gemini_Generated_Image_g965f0g965f0g965.jpeg", "Gemini_Generated_Image_6rqpx36rqpx36rqp.jpeg"],
+        "c917b002-098d-4a22-bc66-b1846b33a641": []
+      } },
+      "confidence": 0.8,
+      "evidence": [
+        { "type": "photo", "file": "Gemini_Generated_Image_g965f0g965f0g965.jpeg", "note": "Roof surfaces to cover: main roof from the street" },
+        { "type": "photo", "file": "Gemini_Generated_Image_6rqpx36rqpx36rqp.jpeg", "note": "Roof surfaces to cover: front view" }
+      ],
+      "note": null,
+      "history": []
+    },
+    "e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd": {
+      "itemId": "e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd",
+      "type": "Signature",
+      "status": "needs_human",
+      "value": null,
+      "evidence": [],
+      "note": null,
+      "history": []
+    }
+  },
+  "flags": [
+    {
+      "id": "flag-1",
+      "level": "high",
+      "category": "overlooked",
+      "text": "Old meter cabinet with screw-in fuses: replacement likely needed.",
+      "itemIds": ["9e18fc3f-02f8-4064-bc94-9179ee9393de"],
+      "evidence": [{ "type": "transcript", "segments": [156], "time": 792.91, "quote": "old fuses" }],
+      "suggestedAction": "Plan a meter cabinet replacement in the offer."
+    }
+  ],
+  "followUps": [
+    { "itemIds": ["b9ff8b42-c19f-4c29-977e-0a5eaaf41984"], "audience": "homeowner", "question": "Have you received another offer for this system?" }
+  ],
+  "photos": [],
+  "stats": { "costUsd": 0, "durationS": 0, "llmCalls": 0 }
+}

@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Frontend: plain ES-module pages with a Node static server (VisitLens), not Vite + React (D1)
+
+- **Decided:** the frontend is VisitLens, built outside the repo and copied into `frontend/`: plain ES modules, no build step, no npm dependencies, a small `server.mjs` that serves the pages and reads organizer data from `data/raw/`.
+- **Why:** already working and tested (`npm test`, 9 checks; board and visit page checked in the browser); no build step to break; little time before the deadline.
+- **Rejected:** a React + TypeScript rewrite (same features, a day of work we do not have). Without TypeScript, contract safety comes from a contract adapter with tests (D2).
+- Owner: D1.
+
 ## 2026-12-12 — Item Answerer: answers from claims in code, Freetext by template, no model call (C4)
 
 - **Decided:** `copilot.answering.answer_items` (stage 7, inside `pipeline.answer_and_check`, so refine reruns it) turns `ItemTopicMap.draft` into ItemAnswers for Radio, Checkbox and Freetext items. It reads only the Fact Store: no Cross-Check report is an input. Conflicts get both sides from one shared helper, `fusion.items.sides_for(store, claim)`: the facts of a claim grouped by agreement and source, roles `suggested` / `alternative` / `tied`. A tie has value null and every side as an alternative; the top-level evidence lists both sides; the note is the claim's explanation. Freetext is the claim values written by code (digits and ids exact, enum keys as words, units); unsure parts are written "not confirmed", cited, and asked as a follow-up. `missing` is output only when every source that could answer the item was analysed in this run; otherwise the item is left out (a cache-only run without transcript facts). An answer that rests only on photos that did not see something (`absent_observed`, e.g. "no PV" from two roof photos) is `needs_human`, never a filled "No".

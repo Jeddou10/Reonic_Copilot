@@ -394,7 +394,9 @@
               "id": "contracts.ts",
               "title": "TypeScript types for the frontend from the contracts",
               "status": "todo",
-              "task": "D1"
+              "task": "D2",
+              "detail": "Frontend is plain JS; frontend/run-adapter.js (ui.types) maps the contract instead of TypeScript types.",
+              "updated": "2026-12-12"
             }
           ]
         },
@@ -3224,73 +3226,241 @@
             "D2",
             "D3"
           ],
-          "description": "Vite + React + TypeScript.",
+          "description": "VisitLens: plain ES-module pages (visits board, visit page) served by a small Node server; reads organizer data from data/raw/.",
           "paths": [
             "frontend"
           ],
           "points": [
             {
               "id": "ui.scaffold",
-              "title": "Frontend scaffolded (Vite + React + TypeScript)",
-              "status": "todo",
+              "title": "Frontend in the repo: plain ES modules + Node static server (VisitLens), no build step",
+              "status": "done",
               "task": "D1",
+              "detail": "Decided against Vite + React (DECISIONS 2026-12-12). Reads organizer data from data/raw/.",
+              "files": [
+                "frontend/server.mjs",
+                "frontend/package.json"
+              ],
+              "tests": [
+                "frontend/test-simulation.mjs",
+                "frontend/test-visits.mjs"
+              ],
               "detect": {
-                "file": "frontend/package.json"
-              }
+                "file": [
+                  "frontend/package.json",
+                  "frontend/server.mjs",
+                  "frontend/index.html",
+                  "frontend/board.html"
+                ]
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
+            },
+            {
+              "id": "ui.tests",
+              "title": "Frontend checks: recorded run replays cleanly; board counts match the visit page",
+              "status": "done",
+              "task": "D1",
+              "detail": "npm test: 4 + 5 + 7 checks (recorded run, board counts, run adapter).",
+              "tests": [
+                "frontend/test-simulation.mjs",
+                "frontend/test-visits.mjs",
+                "frontend/test-run-adapter.mjs"
+              ],
+              "detect": {
+                "grep": "checks passed",
+                "path": "frontend/test-*.mjs"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
+            },
+            {
+              "id": "ui.board",
+              "title": "Site visits board: 4 stage columns, KPI tiles, search, cards computed from checklist state",
+              "status": "done",
+              "task": "D1",
+              "files": [
+                "frontend/board.js",
+                "frontend/board-data.js",
+                "frontend/visits.js"
+              ],
+              "tests": [
+                "frontend/test-visits.mjs"
+              ],
+              "detect": {
+                "grep": "function renderKpis",
+                "path": "frontend/board.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             },
             {
               "id": "ui.types",
-              "title": "Types from checklist.types.ts and the contracts",
-              "status": "todo",
-              "task": "D1"
+              "title": "Contract adapter: FilledChecklist -> VisitLens field states",
+              "status": "partial",
+              "task": "D2",
+              "detail": "frontend/run-adapter.js maps a FilledChecklist to live updates: full item ids, contract statuses, values, transcript excerpts, photos, alternatives -> conflict options, flags and follow-ups into item notes; signatures never sent. load-run.mjs posts a run to the server. Tested on a schema-valid hand-written sample (no cached pipeline run on this machine). Open: edits back into contract shape (needs A5), a flags panel.",
+              "files": ["frontend/run-adapter.js", "frontend/load-run.mjs"],
+              "detect": {"grep": "export function updatesFromRun", "path": "frontend/run-adapter.js"},
+              "tests": ["frontend/test-run-adapter.mjs"],
+              "updated": "2026-12-12"
             },
             {
               "id": "ui.upload",
               "title": "Upload screen: photos, transcript or voice note",
-              "status": "todo",
-              "task": "D2"
+              "status": "partial",
+              "task": "D2",
+              "detail": "'New visit' dialog exists and adds a card; it does not send anything to the pipeline yet (needs A5).",
+              "files": [
+                "frontend/board.js"
+              ],
+              "detect": {
+                "grep": "TODO\\(pipeline\\)",
+                "path": "frontend/board.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             },
             {
               "id": "ui.checklist",
-              "title": "Checklist view with status chips",
-              "status": "todo",
-              "task": "D2"
+              "title": "Checklist view: component cards and detail panel with item states",
+              "status": "partial",
+              "task": "D2",
+              "detail": "Statuses use VisitLens names, not the contract's; the grouping is written for the example checklist and needs a fallback to the checklist's own blocks.",
+              "files": [
+                "frontend/app.js",
+                "frontend/checklist-layout.js",
+                "frontend/checklist-model.js"
+              ],
+              "detect": {
+                "grep": "function renderDetail",
+                "path": "frontend/app.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             },
             {
               "id": "ui.live",
-              "title": "Items fill in segment by segment while the pipeline runs",
-              "status": "todo",
-              "task": "D2"
+              "title": "Items fill in step by step while the pipeline runs (POST /api/updates + SSE)",
+              "status": "partial",
+              "task": "D2",
+              "detail": "Works with the recorded run (simulate.mjs) and with pipeline output: npm run load-run -- ../out/runs/<visit> posts filled_checklist.json as updates; open the printed /visits/<id>?live. The pipeline does not post by itself yet; replace with A5 endpoints.",
+              "files": [
+                "frontend/server.mjs",
+                "frontend/visit-updates.js",
+                "frontend/simulate.mjs",
+                "frontend/load-run.mjs",
+                "frontend/run-adapter.js"
+              ],
+              "tests": [
+                "frontend/test-simulation.mjs"
+              ],
+              "detect": {
+                "grep": "EventSource\\('/api/stream'\\)",
+                "path": "frontend/app.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             },
             {
               "id": "ui.photo",
-              "title": "Evidence pane: photo with highlighted region",
-              "status": "todo",
-              "task": "D2"
+              "title": "Evidence pane: photo per item",
+              "status": "partial",
+              "task": "D2",
+              "detail": "Shows the photo; no highlighted region.",
+              "files": [
+                "frontend/app.js"
+              ],
+              "detect": {
+                "grep": "field\\.image",
+                "path": "frontend/app.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             },
             {
               "id": "ui.quote",
-              "title": "Evidence pane: transcript quote with timestamp",
-              "status": "todo",
-              "task": "D2"
+              "title": "Evidence pane: transcript quote with speaker and timestamp",
+              "status": "done",
+              "task": "D2",
+              "files": [
+                "frontend/app.js"
+              ],
+              "detect": {
+                "grep": "function renderPanel",
+                "path": "frontend/app.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             },
             {
               "id": "ui.conflict",
-              "title": "Conflicts show both sides",
-              "status": "todo",
-              "task": "D2"
+              "title": "Conflicts show both sides with one-click pick",
+              "status": "done",
+              "task": "D2",
+              "files": [
+                "frontend/app.js"
+              ],
+              "detect": {
+                "grep": "field\\.status === 'Conflicting' && field\\.options",
+                "path": "frontend/app.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             },
             {
               "id": "ui.flags",
               "title": "Flags panel linked to evidence",
               "status": "todo",
-              "task": "D2"
+              "task": "D2",
+              "detail": "Issues per component are shown, but the pipeline's flags[] and followUps[] are not.",
+              "updated": "2026-12-12"
             },
             {
               "id": "ui.refine",
               "title": "Edit a field, drop in a photo, see history",
-              "status": "todo",
-              "task": "D3"
+              "status": "partial",
+              "task": "D3",
+              "detail": "Inline edits and adding photos work; state kept in sessionStorage per tab, no history list, nothing sent to the backend.",
+              "files": [
+                "frontend/app.js",
+                "frontend/visit-store.js"
+              ],
+              "detect": {
+                "grep": "function commitEdit",
+                "path": "frontend/app.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
+            },
+            {
+              "id": "ui.pdf",
+              "title": "PDF summary of a visit",
+              "status": "done",
+              "task": "D2",
+              "files": [
+                "frontend/pdf-summary.js",
+                "frontend/vendor/jspdf.umd.min.js"
+              ],
+              "detect": {
+                "file": "frontend/pdf-summary.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
+            },
+            {
+              "id": "ui.house",
+              "title": "3D house with hotspots per area",
+              "status": "done",
+              "task": "D2",
+              "files": [
+                "frontend/house-model.js"
+              ],
+              "detect": {
+                "file": "frontend/house-model.js"
+              },
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
             }
           ]
         }
