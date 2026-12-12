@@ -2,6 +2,28 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Langfuse: one trace per visit with a span per stage; text and voice calls traced too (A1)
+
+- **Decided:** `run_visit` wraps every visit in one `site-visit` trace (session = visit id, user from `LANGFUSE_USER_ID`, environment from `LANGFUSE_ENVIRONMENT`, default `development`). The input is a visit summary (counts and file names, no transcript text) and the output is the checklist outcome (statuses, flags, grounding, contract errors, cost). Each stage is a span, and every model call is a generation inside its stage: `vision_json` as before, now also `text_json` (instructions and window as system/user messages) and `transcribe_audio` (audio type and length only, never the recording or its file name). Thread pools in triage and the inspector use `copilot.llm.context_map`, so calls made in worker threads stay inside the trace.
+- **Why:** before this, only photo calls were traced and every call was its own trace, so a visit could not be read, compared or scored as one unit. Following the Langfuse skill (github.com/langfuse/skills) and the current best-practices page, the trace was checked end to end on c-001 (cache only, $0): 76 observations, 10 stage spans, 65 generations all nested in their stage. Two gaps found in that check were fixed (no environment; text input as a raw JSON blob).
+- **Rejected:** renaming observations verb-first (the existing names are stable and any future evaluator or dashboard will target them); tracing the eval runner (it stays off, so eval runs send nothing); OpenAI reasoning summaries as "thinking" (would change every cache key and cost money).
+- Owner: A1 (LLM wrapper and tracing).
+
+## 2026-12-12 — Meter ids confirmed after the reading, and spelled with a spelling alphabet (C2, C3)
+
+- **Decided:**
+  - A correction cue in a turn no longer refuses an id when the id is the only one in the turn and every later sentence with a cue is a plain confirmation of the reading. The confirmations are an allow-list: "Yes, matches." and "They're zeros, not letters." (s-002: "One E B Z, zero one zero zero, ... three six eight. Yes, matches. They're zeros, not letters."). Any other cue refuses the id, as before.
+  - A letter followed by "like", "as in", "wie" or "comme" and a spelling-alphabet word that starts with that letter is that letter: "One, L, O, like Otto, G, ..." is `1LOG...`. The spelling-alphabet words are NATO and German DIN 5009, kept in `fusion.normalize.SPELLING_WORDS` and shared by the transcript analyst (`spoken_ids`) and the Fact Store gate (`parse_spelled_id`).
+- **Why:** s-002's two meter ids were the last meter numbers the eval missed (items 02312763 and 4e92c68d). Cache-only eval on main d44bae7 ($0): status right 226 → 228 of 287, fully right 201 → 203, Freetext text match 20 → 22 of 52, 0 inventions, evidence 655/655.
+- **Review:** an independent review of the first version found two ways it could store a wrong id. Both are now tests:
+  - A deny-list of doubt words let corrections through: "Sorry, that's the gas meter.", "Sorry, the Y is a Z.", "Actually, ignore that." These are now refused by the allow-list.
+  - "E S, like seven two three ..." lost the 7, because any word starting with the letter counted. Only spelling-alphabet words count now.
+- **Rejected:**
+  - A deny-list of doubt words: it always misses phrasings.
+  - Any word after "like" as a spelling word: digit words are swallowed.
+  - Reading "oh" as zero in ids: it is also an interjection. The homeowner's "oh one oh oh" reading stays refused, and the consultant's confirmation is enough.
+- Owner: C2 grounding and C3 gate.
+
 ## 2026-12-12 — Transcript grounding keeps true facts: customer without key, spelled-out meter ids, far context named again (C2)
 
 - **Decided:** five changes to the checks after the model call in `copilot/transcript/analyst.py` (`_ground`, `_locally_supported`, `_commit`). The prompts are unchanged, so the transcript cache stays valid ($0).

@@ -180,6 +180,8 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
                 problems.append("no checklist uploaded and the example checklist is not installed on this server "
                                 "(scripts/setup_data.py): upload the checklist JSON")
         given = visit_id.strip() if visit_id and visit_id.strip() else f"visit-{stamp()}"
+        if slug_visit_id(given) == "visit" and given.lower() != "visit":  # "!!!", "???": no letters or digits
+            given = f"visit-{stamp()}"
         vid = slug_visit_id(given)
         if visits.exists(vid):
             raise HTTPException(409, f"visit {vid} already exists")
@@ -192,7 +194,8 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             raise refuse(problems, warnings)
         visit.warnings = warnings
         state = visits.add(visit, meta=meta_obj, source="upload")
-        if state is None:
+        if state is None:  # lost a race for the same id: drop this upload's files
+            shutil.rmtree(dest, ignore_errors=True)
             raise HTTPException(409, f"visit {vid} already exists")
         return visits.summary(state)
 
@@ -214,6 +217,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             raise refuse(problems, visit.warnings)
         state = visits.add(visit, meta={}, source=f"testcase:{case_id}")
         if state is None:
+            shutil.rmtree(dest, ignore_errors=True)
             raise HTTPException(409, f"visit {vid} already exists")
         return visits.summary(state)
 
@@ -251,11 +255,12 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     @app.get("/api/visits/{visit_id}/result")
     def result(visit_id: str) -> dict[str, Any]:
         state = known(visit_id)
-        summary = visits.summary(state)
+        with visits.lock:  # one snapshot: `filled` and `run` come from the same finished run
+            summary, res = visits.summary(state), state.result
         if summary["run"] is None:
             raise HTTPException(409, {"message": "no result yet: run the visit first", "status": state.status,
                                       "error": state.error})
-        return {"visitId": visit_id, "status": state.status, "filled": state.result.filled, "run": summary["run"],
+        return {"visitId": visit_id, "status": state.status, "filled": res.filled, "run": summary["run"],
                 "costSafety": summary["run"]["costSafety"]}
 
     # ---------------------------------------------------------------------------------------------- photos

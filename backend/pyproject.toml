@@ -8,7 +8,7 @@ dependencies = [
   "av>=16",  # read the duration of phone voice notes without a system FFmpeg install
   "pydantic>=2.8",
   "pydantic-settings>=2.4",
-  "fastapi>=0.115",
+  "fastapi>=0.167",  # FastAPI(max_body_size=...) for the total upload limit
   "uvicorn[standard]>=0.30",
   "python-multipart>=0.0.9",
   "pillow>=10.4",
