@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 from pydantic.alias_generators import to_camel
 
 from copilot.config import REPO_ROOT
@@ -14,6 +14,9 @@ from copilot.config import REPO_ROOT
 TOPICS_PATH = REPO_ROOT / "contracts" / "topics.json"
 PHOTO_CATEGORIES_PATH = REPO_ROOT / "contracts" / "photo_categories.json"
 OTHER_PREFIX = "other."
+AGGREGATES = {"min"}
+"""How several disagreeing values on one single-valued number topic combine; `min`: the lowest of the strongest
+facts wins (the lowest point of a delivery path), instead of a later statement replacing an earlier one."""
 
 
 class Topic(BaseModel):
@@ -26,6 +29,7 @@ class Topic(BaseModel):
     compare: str  # exact_id | enum | number | presence | text | none
     eligible_kinds: list[str]
     cardinality: str  # single | multi
+    aggregate: str | None = None  # None | min (see AGGREGATES)
     personal_data: bool = False
     unit: str | None = None
     values: list[str] | None = None
@@ -34,6 +38,16 @@ class Topic(BaseModel):
     special: list[str] | None = None
     flags: list[str] | None = None
     notes: str | None = None
+
+    @model_validator(mode="after")
+    def _check_aggregate(self) -> Topic:
+        if self.aggregate is None:
+            return self
+        if self.aggregate not in AGGREGATES:
+            raise ValueError(f"{self.key}: unknown aggregate '{self.aggregate}' (allowed: {', '.join(sorted(AGGREGATES))})")
+        if self.value_type != "number" or self.cardinality != "single":
+            raise ValueError(f"{self.key}: aggregate '{self.aggregate}' needs a single-valued number topic")
+        return self
 
     @property
     def multi(self) -> bool:

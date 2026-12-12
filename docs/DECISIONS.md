@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Several measurement points of one passage: the lowest wins (C3)
+
+- **Decided (supervisor's design, map point `fs.minpoint`):** in transcript 3 the consultant measures the delivery path of the indoor unit: "One eighty-five. To the underside of the beam." (seg 63), then "one ninety-eight high" for the door (seg 68), then "So the lowest point is the beam on the stairs." (seg 70). The correction chain took the later 198 as a correction of 185, so 198 won. `contracts/topics.json` now has `"aggregate": "min"` on `hp_indoor.passage_height_cm` and `hp_indoor.passage_width_cm` only (`topics.py` refuses other values and non-number or multi-valued topics at load).
+- **Rule** (`resolve.py`): on such a topic the correction chain does not drop a different value of the same speaker (it is another measurement point); an explicit `supersedes` still replaces. Clustering and precedence stay; among the clusters with the winner's precedence rank the lowest value wins (`rule: number:min:<key>`), the higher ones go to `opposing` with no conflict and no question, and they do not lower the confidence. Weaker clusters still lose by precedence, even when smaller. Extractors must mark a real correction on these topics with `supersedes` (skill `fact-store`).
+- **Rejected:** keep the latest value (wrong on transcript 3: the narrowest point decides whether the unit fits); always a conflict between different values (asks the consultant something they already answered: "the lowest point is the beam"); the minimum over all ranks (a customer's guess of 60 would beat a measured 71).
+- Owner: workstream C (C3).
+
 ## 2026-12-12 — First test visit: composed from transcript 3, PV block not scored (D4)
 
 - **`c-001-hoffmann-heatpump`** pairs transcript 3 (heat pump visit, Hoffmann) with 12 catalog photos chosen by their labels to fit that house (oil boiler, basement spot, solar thermal roof, wall penetrations, outdoor spot near the boundary, Ferraris meter, service connection box), plus deliberate traps: the photos show 2 collectors while the homeowner says 3, no readable nameplate (the strong check finds it on the boiler photos, too small to read: `needs_human` with a retake; the key first said `missing`), one unusable photo.

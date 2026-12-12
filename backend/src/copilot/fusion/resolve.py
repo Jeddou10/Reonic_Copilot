@@ -152,25 +152,37 @@ def resolve_topic(
 
     win = clusters[0]
     others = clusters[1:]
+    # `aggregate: min` (passage width and height): equally strong clusters are different measurement points of one
+    # path (the beam on the stairs, the door), so the lowest wins and the higher ones are no tie. Weaker clusters
+    # still lose by precedence, even when smaller (a customer's guess never beats a measurement).
+    points: list[_Cluster] = []
+    if topic.aggregate == "min":
+        top = [c for c in clusters if c.head.rank == win.head.rank]
+        if len(top) > 1 and all(isinstance(c.head.fact.value, int | float) for c in top):
+            points = sorted(top, key=lambda c: c.head.fact.value)  # stable: equal values keep precedence order
+            win = points[0]
+            others = [c for c in clusters if c is not win]
+    opposed = [c for c in others if all(c is not p for p in points)]  # the higher points are not opposition
     opposing = [fid for c in others for fid in c.fact_ids]
     winner = win.head.fact
     value, candidates = _cluster_value(topic, win)
     questions: list[OpenQuestion] = []
     # a planner's edit settles the question: the losers stay in `opposing`, but there is nothing left to dispute
-    cross_source = winner.source != "user" and any(m.fact.source != winner.source for c in others for m in c.members)
-    loser_keys = sorted({c.head.key for c in others})
-    rule = f"{topic.compare}:{win.head.key}" + (f">{'|'.join(loser_keys)}" if loser_keys else "")
+    cross_source = winner.source != "user" and any(m.fact.source != winner.source for c in opposed for m in c.members)
+    loser_keys = sorted({c.head.key for c in opposed})
+    rule = f"{topic.compare}:{'min:' if points else ''}{win.head.key}" + (f">{'|'.join(loser_keys)}" if loser_keys else "")
     if len(win.members) > 1 and not others:
         rule = f"{topic.compare}:agree({len(win.members)})"
 
     claim = Claim(
         **base, value=value, candidates=candidates or None, status="resolved", winner=winner.id,
         fact_ids=win.fact_ids, opposing=opposing, superseded=superseded, cross_source_disagreement=cross_source,
-        rule=rule, confidence=_confidence(win, bool(others), settings),
+        # the confidence is lowered only for real opposition: a higher measurement point does not doubt the lowest
+        rule=rule, confidence=_confidence(win, bool(opposed), settings),
     )
 
     # precedence cannot decide
-    if others and others[0].head.rank == win.head.rank:
+    if not points and others and others[0].head.rank == win.head.rank:
         values = [_fmt(c.head.fact.value) for c in clusters if c.head.rank == win.head.rank]
         claim.status, claim.value, claim.winner = "conflict", None, None
         claim.fact_ids = [fid for c in clusters for fid in c.fact_ids]
@@ -182,7 +194,13 @@ def resolve_topic(
         questions.append(_question(entity, topic, "conflict", target, claim.explanation, ctx, clusters))
         return claim, questions
 
-    if others:
+    if points:
+        claim.explanation = (
+            f"Lowest of {len(points)} measurement points: {_fmt(value)} (also {', '.join(_fmt(c.head.fact.value) for c in points[1:])})."
+        )
+        if opposed:
+            claim.explanation += f" Wins over {', '.join(_fmt(c.head.fact.value) + ' (' + c.head.key + ')' for c in opposed)}."
+    elif others:
         claim.explanation = (
             f"{_fmt(value)} from {win.head.key} wins over {', '.join(_fmt(c.head.fact.value) + ' (' + c.head.key + ')' for c in others)}."
         )
@@ -381,7 +399,11 @@ def _correction_chains(
     topic: Topic, facts: list[Fact], ctx: VisitContext, text_judge: TextJudge | None, catalog: TopicCatalog
 ) -> tuple[list[Fact], list[str]]:
     """Within one speaker, a later statement replaces an earlier one it disagrees with, but only if it is at least
-    as strong: "seven forty" measured, then "roughly ten, I guess", keeps the measurement (precedence decides)."""
+    as strong: "seven forty" measured, then "roughly ten, I guess", keeps the measurement (precedence decides).
+    Not on `aggregate: min` topics: there a different value is another measurement point, and only an explicit
+    `supersedes` replaces a value."""
+    if topic.aggregate == "min":
+        return facts, []
     talk = [f for f in facts if f.source == "talk" and speaker_labels(f, ctx)]
     by_speaker: dict[str, list[Fact]] = {}
     for f in talk:
