@@ -3,8 +3,9 @@ output under out/runs/<visit>/<timestamp>/.
 
 Implemented today: 1 ingest (checklist, transcript, photos, Fact Store with the item-topic map built for THIS
 checklist at runtime), 2 photo triage, 3 slot assignment, 4 photo facts (the inspector writes facts into the Fact
-Store; they reach fact_store.json and inspect.json, not yet the checklist items), and a partial 9 assembly (Image
-items, photos, photo flags and follow-ups). Stages 5-8 are not built yet; the run says so in `run.json` instead of
+Store; they reach fact_store.json and inspect.json, not yet the checklist items), 8 grounding (every answer and flag
+checked against this visit's sources, copilot.grounding) and a partial 9 assembly (Image items, photos, photo flags
+and follow-ups). Stages 5-7 are not built yet; the run says so in `run.json` instead of
 inventing answers, and the FilledChecklist only holds the items this run really answered.
 
 Use:
@@ -32,6 +33,8 @@ from typing import Any, Literal
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import FactStore, VisitContext
 from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
+from copilot.grounding import GroundingReport
+from copilot.grounding import verify as ground
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
@@ -47,7 +50,6 @@ Mode = Literal["offline", "model", "cascade"]
 NOT_IMPLEMENTED = [
     ("transcript_facts", "C1/C2: speaker roles and transcript facts"),
     ("item_answering", "C4: Radio, Checkbox and Freetext items from the Fact Store"),
-    ("grounding", "A4: final evidence and status checks"),
     ("flag_rules", "C5: domain flag rules (only photo flags from slot assignment are included)"),
 ]
 
@@ -189,14 +191,20 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
                              "note": "offline mode" if mode == "offline" else "inspect=False"})
 
-    for name, why in NOT_IMPLEMENTED:
+    for name, why in NOT_IMPLEMENTED[:-1]:  # transcript facts, item answering
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 
-    # 9 assembly (partial)
+    # 8 grounding: every answer and flag is checked against this visit's sources before anyone sees it
     answers = slotmod.image_answers(slot_results, items)
     flags, followups = slotmod.flags_and_followups(slot_results)
     flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
     flags += triage.photo_flags(analyses, flagged)
+    answers, flags, grounding = timer.stage("grounding", lambda: ground(answers, items, store.context, flags))
+    timer.stages[-1].update(grounding.summary())
+    for name, why in NOT_IMPLEMENTED[-1:]:  # flag rules
+        timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
+
+    # 9 assembly (partial)
     by_file = slotmod.slots_by_file(slot_results)
     calls = llm.costs.records()[log_before:] if llm is not None and hasattr(llm, "costs") else []
     filled = {
@@ -219,12 +227,13 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
                    "needsHuman": [a.file for a in analyses if a.triaged_by.needs_human],
                    "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]},
         "photoFacts": report.summary() if report else None,
+        "grounding": grounding.summary(),
         "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                 "newSpendUsd": filled["stats"]["costUsd"]},
         "contractErrors": contract_errors(filled),
     }
     if run_dir is not None:
-        _save(run_dir, filled, run, slot_results, store, report)
+        _save(run_dir, filled, run, slot_results, store, report, grounding)
     return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report)
 
 
@@ -251,13 +260,15 @@ def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:
 
 
 def _save(run_dir: Path, filled: dict, run: dict, results: list[slotmod.SlotResult], store: FactStore,
-          report: inspector.InspectReport | None = None) -> None:
+          report: inspector.InspectReport | None = None, grounding: GroundingReport | None = None) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     def write(name: str, data: Any) -> None:
         (run_dir / name).write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     write("slots.json", slot_dump(results))
     if report is not None:
         write("inspect.json", report.dump())
+    if grounding is not None:
+        write("grounding.json", grounding.dump())
     write("fact_store.json", store.snapshot())
     write("filled_checklist.json", filled)
     write("run.json", run)
