@@ -56,11 +56,30 @@ CORRECTED_AFTER = re.compile(r"(?:\b(?:correction|sorry|i mean|actually|make tha
                              re.IGNORECASE | re.DOTALL)
 HEDGE_WINDOW = 60
 CONTEXT_MAX_SEGMENTS = 3
-"""A context turn further than this many segments from the evidence is not about the same moment."""
+"""A context turn further than this many segments from the evidence is not about the same moment..."""
+CONTEXT_FAR_SEGMENTS = 8
+"""... unless the quote names the same thing as the context turn (a shared content word: "And the tank next to it"
+... "And the tank, three hundred litres"). Without one, a far context can skip a change of subject ("And the meter
+cabinet?" ... "And the service connection box?" ... "That has to be replaced")."""
+CONTENT_STOP = {"that", "this", "there", "then", "they", "them", "with", "from", "have", "here", "what", "when",
+                "where", "which", "just", "okay", "yeah", "well", "also", "still", "your", "would", "could", "should",
+                "about", "into", "only", "some", "like", "does", "doesn", "isn", "sure", "right", "good", "need"}
 MEASURE_CUE = re.compile(r"\b(?:measur\w*|laser|tape|ruler|gemessen|messe\w*|mess\w*|zollstock|maßband|massband|"
                          r"mesur\w*|mètre ruban|قياس|قست|قسنا|بالمتر)", re.IGNORECASE)
 METER_ID_CUE = re.compile(r"\b(?:meter\s+(?:cabinet\s+)?(?:number|id)|zählernummer|zählerschranknummer)\b",
                           re.IGNORECASE)
+METER_WORD = re.compile(r"\b(?:meters?|zähler\w*)\b", re.IGNORECASE)
+METER_ID_SHAPE = re.compile(r"\d[A-Z]{3}\d{8,10}")
+"""A meter id as printed on German meters (DIN 43863-5: '1ESY1161204937'), spelled out next to the word 'meter'."""
+KIND_CAUTION = {"hedged": 0, "estimated": 1, "stated": 2, "observed": 3, "measured": 4}
+"""Two readings of one span that differ only in these kinds keep the more cautious kind; other kinds stay apart."""
+SINGLE_ENTITIES = {"customer"}
+"""A customer fact without an object key is about `main` (the model leaves the key empty for wishes). Elsewhere an
+empty key means the model was not sure which object; a visit may have two meters, and one turn may announce two
+photos."""
+DIGIT_WORDS = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7",
+               "eight": "8", "nine": "9", "null": "0", "eins": "1", "zwei": "2", "drei": "3", "vier": "4",
+               "fünf": "5", "sechs": "6", "sieben": "7", "acht": "8", "neun": "9"}
 LIGHTING = re.compile(r"\b(?:beleuchtung\w*|leuchten?|lighting|lux|éclairage|إضاءة|الإضاءة|لوكس)\b", re.IGNORECASE)
 
 
@@ -153,13 +172,15 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
     context = locate(c.context, allowed) if c.context else None
     old = locate(c.replaces, allowed) if c.replaces else None
     topic = topics.get(c.topic)
+    if topic is not None and not c.object_key and c.scope == "visited_property" and topic["entity"] in SINGLE_ENTITIES:
+        c = c.model_copy(update={"object_key": "main"})  # the customer, the house: there is only one
     if topic is None:
         report.refused["unsupported_topic"] += 1
     elif c.scope != "visited_property" or not c.object_key or not OBJECT_KEY.fullmatch(c.object_key):
         report.refused["unverified_scope_or_object"] += 1
     elif not support or (c.context and not context):
         report.refused["invalid_quote_or_reference"] += 1
-    elif context and (abs(context[0].index - support[0].index) > CONTEXT_MAX_SEGMENTS
+    elif context and (_context_out_of_reach(context[0], support[0], c.evidence.quote)
                       or roles.get(context[0].speaker) not in {"consultant", "homeowner", "other_present"}):
         report.refused["context_out_of_reach"] += 1
     else:
@@ -182,8 +203,7 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
             report.refused["hedge_needs_review"] += 1
         elif topic["type"] == "number" and CORRECTED_AFTER.search(turn.text[offset + len(c.evidence.quote):]):
             report.refused["corrected_in_turn"] += 1
-        elif topic["type"] == "id" and not (METER_ID_CUE.search(turn.text)
-                                            or (context and METER_ID_CUE.search(context[0].text))):
+        elif topic["type"] == "id" and not _id_cued(turn, context, allowed, c.value):
             report.refused["identifier_needs_context"] += 1
         elif _needs_locale_review(topic["type"], turn.text, c.value):
             report.refused["quantity_needs_locale_review"] += 1
@@ -200,6 +220,49 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
             return Grounded(c, f"{topic['entity']}:{c.object_key}", turn, offset, old, model,
                             context[0] if context else None)
     return None
+
+
+def _context_out_of_reach(context: Turn, turn: Turn, quote: str) -> bool:
+    distance = abs(context.index - turn.index)
+    return distance > CONTEXT_FAR_SEGMENTS or (distance > CONTEXT_MAX_SEGMENTS
+                                               and not _content_words(quote) & _content_words(context.text))
+
+
+def _content_words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[^\W\d_]{4,}", text.lower()) if w not in CONTENT_STOP}
+
+
+def _id_cued(turn: Turn, context: tuple[Turn, int] | None, allowed: dict[str, Turn], value: object) -> bool:
+    """Someone said they are reading a meter number ("The meter number is ...") in the turn or its context turn. Or
+    the value has the shape of a meter id, is spelled out in the turn, and the word 'meter' is in the turn or one
+    shortly before ("Two active meters. ... This is the main one." / "One E S Y, one one six one, ..."). Never when
+    one of those turns is about another property ("my brother's", "the neighbour's meter")."""
+    near = [t for t in allowed.values() if turn.index - CONTEXT_FAR_SEGMENTS <= t.index < turn.index]
+    talk = [turn, *(context[:1] if context else [])]
+    if any(OTHER_PROPERTY.search(t.text) for t in [*talk, *near]):
+        return False
+    if any(METER_ID_CUE.search(t.text) for t in talk):
+        return True
+    spoken = re.sub(r"\s+", "", value).upper() if isinstance(value, str) else ""
+    return (bool(METER_ID_SHAPE.fullmatch(spoken)) and spoken in spoken_ids(turn.text)
+            and any(METER_WORD.search(t.text) for t in [*talk, *near]))
+
+
+def spoken_ids(text: str) -> list[str]:
+    """Identifiers spelled out character by character ("One E S Y, one one six one" -> "1ESY1161"): runs of digit
+    words, digits and single letters within one sentence, at least 6 characters with a digit."""
+    runs, run = [], ""
+    for tok in [*re.findall(r"[^\W_]+|[.;:!?]", text), "."]:
+        low = tok.lower()
+        if low in DIGIT_WORDS:
+            run += DIGIT_WORDS[low]
+        elif tok.isdigit() or (len(tok) == 1 and tok.isalpha()):
+            run += tok.upper()
+        else:
+            if len(run) >= 6 and any(ch.isdigit() for ch in run):
+                runs.append(run)
+            run = ""
+    return runs
 
 
 def _about_neighbours(topic) -> bool:
@@ -247,7 +310,11 @@ def _locally_supported(g: Grounded, store: FactStore) -> bool:
         if not isinstance(c.value, str) or not c.value.strip() or CORRECTION.search(g.turn.text):
             return False
         pattern = r"(?<!\w)" + re.escape(c.value.strip()) + r"(?!\w)"
-        return bool(re.search(pattern, c.evidence.quote)) and len(re.findall(pattern, g.turn.text)) == 1
+        if re.search(pattern, c.evidence.quote):
+            return len(re.findall(pattern, g.turn.text)) == 1
+        # spelled out: the quote reads back as exactly this id, and the turn says it once
+        spoken = re.sub(r"\s+", "", c.value).upper()
+        return spoken in spoken_ids(c.evidence.quote) and spoken_ids(g.turn.text).count(spoken) == 1
     if not isinstance(normalized, (int, float)):
         return normalized in (topic.special or [])
 
@@ -294,7 +361,8 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             continue
         topic = store.catalog.topics[c.topic]
         key = (fact.turn.index, fact.turn.start, fact.entity, c.topic, fact.offset if topic.multi else 0)
-        groups[key][(c.kind, type(c.value), c.value, c.unit)].append(fact)
+        kind = "ranked" if c.kind in KIND_CAUTION else c.kind  # see KIND_CAUTION
+        groups[key][(kind, type(c.value), c.value, c.unit)].append(fact)
 
     # One quoted span read as two different objects (main roof and garage roof) is not two facts.
     span_entities: dict[tuple, set[str]] = defaultdict(set)
@@ -325,7 +393,8 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             report.refused["disputed_correction"] += 1
             held.add((key[2], key[3]))
             continue
-        selected.append(next(iter(linked.values())) if linked else variants[0])
+        selected.append(next(iter(linked.values())) if linked
+                        else min(variants, key=lambda g: KIND_CAUTION.get(g.candidate.kind, 2)))
 
     mentions: dict[tuple[str, str, str], list[Grounded]] = defaultdict(list)
     for g in selected:
