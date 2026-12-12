@@ -84,9 +84,12 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     assert stages["grounding"] == "done" and "grounding.json" in names
     assert stages["flag_rules"] == "done"  # 9 flag rules ran on the (empty) Fact Store
     assert res.run["grounding"]["statusChanged"] == 0 and res.run["grounding"]["evidenceDropped"] == 0
-    # Offline: only Image items are answered, plus Signature items as needs_human (9 assembly); nothing else is invented.
-    types = {i["type"] for i in res.filled["items"].values()}
-    assert types == {"Image", "Signature"} and res.run["answeredItems"] == len(res.filled["items"])
+    # Offline: nothing was analysed, so every Radio, Checkbox and Freetext item is needs_human with no value (never
+    # missing, never filled, never left out); Image items come from the slots and Signature items from assembly.
+    assert res.run["answeredItems"] == len(res.filled["items"])
+    talk = [i for i in res.filled["items"].values() if i["type"] in ("Radio", "Checkbox", "Freetext")]
+    assert talk and all(i["status"] in ("needs_human", "not_applicable") and i["value"] is None for i in talk)
+    assert any("not analysed in this run" in (i["note"] or "") for i in talk)
     assert all(i["status"] == "needs_human" and i["value"] is None
                for i in res.filled["items"].values() if i["type"] == "Signature")
     assert stages["assembly"] == "done" and res.run["checklist"]["segments"] > 0

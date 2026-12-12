@@ -312,8 +312,28 @@ def test_item_status_missing_only_when_required_part_empty(missing):
     slots, _ = S.load_slots(ITEMS)
     roof_parts = [s for s in slots if "roof_overview" in s.categories]
     photos = [] if missing else [photo("roof.jpg", ["roof_overview"])]
-    answers = S.image_answers(S.assign(photos, roof_parts), ITEMS)
-    assert answers[0]["status"] == ("missing" if missing else "filled")
+    answers = {a["itemId"]: a for a in S.image_answers(S.assign(photos, roof_parts), ITEMS)}
+    assert answers[roof_parts[0].item_id]["status"] == ("missing" if missing else "filled")
+
+
+def test_every_image_item_is_answered_even_without_a_category_map_entry():
+    """Another checklist's own wording: a part with no map entry is never dropped and never filled. A whole item
+    without one is needs_human; a required unsorted part keeps a mapped item from `filled`."""
+    items = [{"id": "x", "type": "Image", "title": "Core hole", "path": "0.0.0",
+              "parts": [{"id": "x-p", "title": "Core hole seen from outside", "required": True}]},
+             {"id": "m", "type": "Image", "title": "Meter cabinet", "path": "0.0.1",
+              "parts": [{"id": "m-a", "title": "Meter cabinet door open", "required": True},
+                        {"id": "m-b", "title": "Some part the map does not know", "required": True}]}]
+    known = S.Slot(part_id="m-a", item_id="m", path="0.0.1", item_title="Meter cabinet", item_description="",
+                   part_title="Meter cabinet door open", part_description="", categories=("meter_cabinet",),
+                   required=True, max_attachments=10, verify=None, note=None)
+    results = S.assign([photo("cab.jpg", ["meter_cabinet"])], [known])
+    answers = {a["itemId"]: a for a in S.image_answers(results, items)}
+    assert set(answers) == {"x", "m"}
+    assert answers["x"]["status"] == "needs_human" and answers["x"]["value"] == {"slots": {"x-p": []}}
+    assert "Core hole seen from outside" in answers["x"]["note"] and answers["x"]["evidence"] == []
+    assert answers["m"]["status"] == "needs_human" and answers["m"]["value"]["slots"]["m-b"] == []
+    assert answers["m"]["value"]["slots"]["m-a"] == ["cab.jpg"]
 
 
 def test_a_personal_document_slot_without_a_photo_is_for_a_human_not_missing():
@@ -323,7 +343,8 @@ def test_a_personal_document_slot_without_a_photo_is_for_a_human_not_missing():
     poa = [s for s in slots if "power_of_attorney" in s.categories]
     results = S.assign([], poa)
     assert poa and all(r.status == "needs_human" and "Personal document" in r.notes[0] for r in results)
-    answers = S.image_answers(results, ITEMS)
+    poa_items = {s.item_id for s in poa}
+    answers = [a for a in S.image_answers(results, ITEMS) if a["itemId"] in poa_items]
     assert answers and all(a["status"] == "needs_human" for a in answers)
 
 
