@@ -1,6 +1,6 @@
 {
   "visitId": "p-001-becker-tile-uncorrected",
-  "description": "Copy of c-002-becker-hp-pv's answer key with the perturbation applied. Only items we are certain about; unlisted items are not scored. Flags list what a planner must see; flag rules (C5) are not built yet.",
+  "description": "Copy of c-002-becker-hp-pv's answer key with the perturbation applied. Only items we are certain about; unlisted items are not scored. Flags list what a planner must see; flag rules (C5) are not built yet. Segment numbers (#N) refer to this visit's own transcript.json.",
   "items": {
     "8386b490-4831-4fd2-b8b1-2b2029872d15": {
       "status": "filled",
@@ -69,21 +69,21 @@
       "partIds": [
         "9004bed8-4ef4-4be8-923c-41f18601075c"
       ],
-      "why": "PV size: 10.8 kWp planned (#222), 'Ten, eleven is plenty for us.' (#225)"
+      "why": "PV size: 10.8 kWp planned (#220), 'Ten, eleven is plenty for us.' (#223)"
     },
     "b5e75f13-f2fc-4213-8877-e749616d3f8e": {
       "status": "filled",
       "partIds": [
         "5658cef7-0066-4811-9465-6be36adc046a"
       ],
-      "why": "Energy manager: 'That, yes. That makes sense.' (#236-237)"
+      "why": "Energy manager: 'That, yes. That makes sense.' (#234-235)"
     },
     "9e6950c6-70b7-4121-acb7-f4a348826585": {
       "status": "filled",
       "partIds": [
         "74500378-6d1d-4d7c-bfe3-ca2e3b15da79"
       ],
-      "why": "Timeline: 'as soon as possible' (#12) corrected to 'four, five, six months from now' (#294)"
+      "why": "Timeline: 'as soon as possible' (#12) corrected to 'four, five, six months from now' (#292)"
     },
     "bd6aa2b7-d067-4bd8-8f8b-f002d9411e13": {
       "status": "filled",
@@ -140,14 +140,14 @@
       "textContains": [
         "1966"
       ],
-      "why": "Date of birth of the contract holder, the wife: 'Seventeenth of March, nineteen sixty-six.' (#314-317)"
+      "why": "Date of birth of the contract holder, the wife: 'Seventeenth of March, nineteen sixty-six.' (#312-315)"
     },
     "6e3005da-1499-4a57-91de-79d6f15719b5": {
       "status": "filled",
       "textContains": [
         "1966"
       ],
-      "why": "Same contract holder for the heat pump registration (#314-317)"
+      "why": "Same contract holder for the heat pump registration (#312-315)"
     },
     "5b22bc4f-0c46-4db2-acca-80a4c1ad48a5": {
       "status": "filled",
@@ -168,7 +168,7 @@
       "partIds": [
         "92e943e4-8bda-4f45-8e41-292590318975"
       ],
-      "why": "Existing PV: 'No, nothing here. Only at the company.' (#229); the company systems must not leak in"
+      "why": "Existing PV: 'No, nothing here. Only at the company.' (#227); the company systems must not leak in"
     },
     "02312763-1094-45f4-89a8-7df62a843f2e": {
       "status": "filled",
