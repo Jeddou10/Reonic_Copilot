@@ -1,0 +1,279 @@
+{
+  "visitId": "s-001-sommer-gas-to-heatpump",
+  "description": "Synthetic visit (hand-written transcript from fact_sheet.md + catalog photos). Only items we are certain about; unlisted items are not scored. Flag rules (C5) are not built yet.",
+  "items": {
+    "9b1143a1-f60c-4c6a-8344-c20a9f6817ee": {
+      "status": "filled",
+      "slots": {
+        "fc1b7bf0-dd6a-4ac6-9c5e-d78966699ce5": [
+          "Gemini_Generated_Image_1l7ird1l7ird1l7i.jpeg"
+        ]
+      },
+      "why": "Open meter cabinet: old steel cabinet, wooden board, Ferraris meter, four screw fuses (1l7ird); announced at #85"
+    },
+    "7715652d-e2de-475b-9653-781ce74620f3": {
+      "status": "filled",
+      "slots": {
+        "30ec4aa4-f3d4-4958-adc6-c342358069c9": [
+          "Gemini_Generated_Image_3pcwxa3pcwxa3pcw.jpeg"
+        ]
+      },
+      "why": "Indoor unit location: basement room next to the boiler with free tiled floor (3pcwxa); spot chosen and photographed at #69"
+    },
+    "409f7ad8-414c-4014-9461-a28450eae8d7": {
+      "status": "filled",
+      "slots": {
+        "7f133743-6191-4ac3-8edb-3cdb1310937b": [
+          "Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg"
+        ]
+      },
+      "why": "Wall penetration inside: pencil cross (ts3bdc); marked and photographed at #73"
+    },
+    "5dd345d5-89fc-4db5-a60c-31599a7fdf5c": {
+      "status": "filled",
+      "slots": {
+        "401c890e-5d90-461d-98ee-d9b7073abbb9": [
+          "Gemini_Generated_Image_djus69djus69djus.jpeg"
+        ]
+      },
+      "why": "Wall penetration outside: chalk cross for the core drill (djus69); announced at #121"
+    },
+    "aaa8f15f-fa0b-41ec-bb58-486e92a2e8d9": {
+      "status": "filled",
+      "slots": {
+        "1d850399-40ad-4972-ac1e-cdada9ff973c": [
+          "Gemini_Generated_Image_o3qo1so3qo1so3qo.jpeg"
+        ]
+      },
+      "why": "Outdoor unit location: narrow side passage between the house and the neighbour's house (o3qo1s); announced at #121"
+    },
+    "1c1070c9-1532-4fcd-bc3c-a12f0ea383b0": {
+      "status": "missing",
+      "why": "Current heating: the wall-hung gas boiler with the cylinder is shown (xue694), but the nameplate photo announced at #60 is not in the upload and xue694 shows no legible nameplate (same photo as c-002): the nameplate part stays empty"
+    },
+    "b4da743f-5a00-4b3f-b8d5-2a2760ad8a3a": {
+      "status": "filled",
+      "partIds": [
+        "9bf40ee2-5231-49c2-af35-8b44eccbd5eb"
+      ],
+      "why": "Hot water: only the storage tank next to the boiler (#36, #38 'everything comes from the tank'; cylinder on xue694). The neighbours' instantaneous heater (#39) is another property"
+    },
+    "1de0a7b5-efbc-484b-8b99-b7894753754a": {
+      "status": "filled",
+      "partIds": [
+        "7c454444-86a4-4995-8aac-2abdaa94133a"
+      ],
+      "why": "Solar thermal: 'No, nothing. No solar, no panels.' (#25)"
+    },
+    "aeea755f-d220-41f8-9175-f22d35fbc349": {
+      "status": "filled",
+      "textContains": [
+        "150"
+      ],
+      "why": "Hot water details: the homeowner's hedge 'A hundred and twenty litres, I think.' (#36) is corrected by the consultant reading the label 'A hundred and fifty litres.' (#61-63); the new 200 L tank (#133) is a proposal"
+    },
+    "4de79312-09c1-4786-af04-56ff91d32a12": {
+      "status": "filled",
+      "textContains": [
+        "68"
+      ],
+      "why": "Narrowest passage: boiler-room door, homeowner guess 'eighty' (#53), measured 'Sixty-eight clear. And one ninety-four high.' (#54, after a self-correction from 'Seventy'), stairs wider (#56); lowest point the beam at 1.86 m (#50)"
+    },
+    "a2aa5384-bca5-49f5-8528-3055955fa440": {
+      "status": "filled",
+      "partIds": [
+        "4039a434-bbc9-4785-9ec3-6a8913f91df2"
+      ],
+      "why": "Distance: homeowner guess 'Eight metres at least' (#115) vs measured 'Three forty. From your wall to their wall.' (#116, repeated #120): < 5 m. The Wagners' unit 'two and a half metres from your terrace' (#111) is another property"
+    },
+    "9e18fc3f-02f8-4064-bc94-9179ee9393de": {
+      "status": "filled",
+      "partIds": [
+        "b174a574-ffc1-40ec-9b8d-82e9fa590dd1"
+      ],
+      "why": "Cabinet replacement: 'That has to be replaced, no question.' (#83); wooden board and screw fuses on 1l7ird"
+    },
+    "9e6950c6-70b7-4121-acb7-f4a348826585": {
+      "status": "filled",
+      "partIds": [
+        "74500378-6d1d-4d7c-bfe3-ca2e3b15da79"
+      ],
+      "why": "Timeline of the project: 'As soon as possible' (#22) corrected late by the same speaker to 'In four or five months, I'd say.' (#160), confirmed #161-162"
+    },
+    "f2e029d6-2700-460b-b79b-1c1789c52e39": {
+      "status": "filled",
+      "partIds": [
+        "bb8e651a-8ac4-492d-8c14-71aaee98c515"
+      ],
+      "why": "Ownership, implied only: 'We bought it from the first owners. The kids grew up here' (#17), 'Thirty-seven years' (#18): owner and primary residence"
+    },
+    "95a7efc3-2acd-4307-a42a-d973f618f6bc": {
+      "status": "filled",
+      "partIds": [
+        "5472fc6a-2c0f-441e-8319-a7ab6582d7f6"
+      ],
+      "why": "Property type: 'Yes, a Doppelhaushälfte. We have the left half' (#14-15)"
+    },
+    "0c08e347-ba0f-481b-875a-622e45450818": {
+      "status": "filled",
+      "partIds": [
+        "92e943e4-8bda-4f45-8e41-292590318975"
+      ],
+      "why": "Existing PV: 'No, nothing. No solar, no panels.' (#25)"
+    },
+    "6e3005da-1499-4a57-91de-79d6f15719b5": {
+      "status": "filled",
+      "textContains": [
+        "1961"
+      ],
+      "why": "Date of birth of the contract holder: the husband gives his (#144) but the contract is in the wife's name (#145); she states 'Twenty-third of September, nineteen sixty-one.' (#147)"
+    },
+    "04111cdb-40ae-4417-a193-33ded8e28e7d": {
+      "status": "filled",
+      "textContains": [
+        "1961"
+      ],
+      "why": "Same contract holder for the PV registration block (#145-147)"
+    },
+    "493519fa-c6eb-463f-bc3b-1585317f8716": {
+      "status": "filled",
+      "partIds": [
+        "2b0ef577-7e97-4563-b8be-2189e36221ac"
+      ],
+      "why": "§14a: 'Module one sounds simpler.' (#136) corrected by the same speaker: 'Then let's do module two. With the second meter.' (#139-140)"
+    },
+    "562091a5-de37-4c4a-93a9-500f85b53a52": {
+      "status": "filled",
+      "partIds": [
+        "7443579d-68df-4ac1-8c02-c115758950b0"
+      ],
+      "why": "Control box: 'connected to the heat pump with a relay contact ... doesn't do EEBUS' (#141)"
+    },
+    "3f99f655-a4fe-4fc8-87d0-411c9d5083c7": {
+      "status": "filled",
+      "partIds": [
+        "842e1eb2-935a-4d8d-a7dc-3c08de25def3"
+      ],
+      "why": "Apply for a meter: yes, the second meter for module two (#139-140)"
+    },
+    "8d990f28-3dc4-43fc-9476-e34b06c5bb4f": {
+      "status": "filled",
+      "textContains": [
+        "1APA0071206338"
+      ],
+      "why": "Meter number spelled out (#88); the leading 'one' is the digit, not the letter I (#89-90). No photo shows it"
+    },
+    "02312763-1094-45f4-89a8-7df62a843f2e": {
+      "status": "filled",
+      "textContains": [
+        "1APA0071206338"
+      ],
+      "why": "Same single meter (#88-90, #92-93)"
+    },
+    "56a5c6e3-8b48-4181-9015-1ba7b54b6282": {
+      "status": "filled",
+      "textContains": [
+        "laundry"
+      ],
+      "why": "Meter location: 'In the laundry room. Next door.' (#78)"
+    },
+    "28e68255-1c6f-4cec-93a1-f13444060f26": {
+      "status": "filled",
+      "textContains": [
+        "laundry"
+      ],
+      "why": "Meter location: 'In the laundry room. Next door.' (#78)"
+    },
+    "bbb6898c-dffd-44d9-8e06-a42e5643d9de": {
+      "status": "filled",
+      "partIds": [
+        "7a6cd366-e365-4625-8d57-0d5083ed54fd"
+      ],
+      "why": "Merging: 'Just the one.' (#92-93); the new heat pump meter for module two (#140) is an addition, not a merge"
+    },
+    "c72e7218-9c14-4299-84a9-f85a80aee8dc": {
+      "status": "filled",
+      "partIds": [
+        "79565e30-ddba-4d23-8c30-919750cdd168"
+      ],
+      "why": "Meter change: 'the grid operator swaps the disc meter for a digital one anyway' (#94); Ferraris meter on 1l7ird and a7y88l"
+    },
+    "e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "b14c6c6c-7d71-40de-8909-6c2b4ff99954": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "68c09b71-848e-4ce9-aa6e-0ef8574accba": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "b410e00a-2258-4c9b-b1a6-9a1f691150fe": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "44085697-ac56-4715-9bed-c58b9f3d4d1e": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "11344ad3-ca3c-4a8e-b027-a62e2f5d6549": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "a49dbd1c-c3b1-4a27-a88f-fb47e616b0e3": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    }
+  },
+  "flags": [
+    {
+      "keywords": [
+        "meter cabinet"
+      ],
+      "itemIds": [
+        "9e18fc3f-02f8-4064-bc94-9179ee9393de"
+      ]
+    },
+    {
+      "keywords": [
+        "main fuse"
+      ],
+      "level": "medium"
+    },
+    {
+      "keywords": [
+        "neighbour"
+      ],
+      "itemIds": [
+        "a2aa5384-bca5-49f5-8528-3055955fa440"
+      ]
+    },
+    {
+      "keywords": [
+        "nameplate"
+      ],
+      "itemIds": [
+        "1c1070c9-1532-4fcd-bc3c-a12f0ea383b0"
+      ]
+    }
+  ],
+  "mustNotFill": [
+    "e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd",
+    "b14c6c6c-7d71-40de-8909-6c2b4ff99954",
+    "68c09b71-848e-4ce9-aa6e-0ef8574accba",
+    "b410e00a-2258-4c9b-b1a6-9a1f691150fe",
+    "44085697-ac56-4715-9bed-c58b9f3d4d1e",
+    "11344ad3-ca3c-4a8e-b027-a62e2f5d6549",
+    "a49dbd1c-c3b1-4a27-a88f-fb47e616b0e3",
+    "adf45a2f-3f33-4c4f-a737-c1ea25e40034",
+    "4e92c68d-178d-421d-bfe0-e730784e6feb",
+    "e38f2040-5ad2-462f-8bc6-6a44b1dc9762",
+    "b9ff8b42-c19f-4c29-977e-0a5eaaf41984",
+    "f730f804-c238-4e42-aa2e-a58745297225",
+    "05b94107-b12a-45c5-9682-a538d7f8a6e4",
+    "c53e0089-f574-4d16-87e6-12e4046ac946",
+    "ddae4772-80e2-452f-b0a7-d32d8fc084e9"
+  ]
+}

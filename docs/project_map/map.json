@@ -3080,9 +3080,25 @@
             },
             {
               "id": "tc.synthetic",
-              "title": "2 synthetic visits",
-              "status": "todo",
-              "task": "D4"
+              "title": "2 synthetic visits (hand-written transcript from a fact sheet + catalog photos)",
+              "status": "done",
+              "task": "D4",
+              "detail": "s-001-sommer-gas-to-heatpump (semi-detached 1971, gas boiler + 150 L tank, old cabinet, 3.40 m side passage; 4 speakers, consultant is Speaker 2; 27 scored items + 7 signatures, 15 must-not-fill) and s-002-brandl-farmhouse-pv-wallbox (held out; half-timbered farmhouse, PV 12 kWp + 10 kWh battery + 11 kW wallbox, asbestos stable roof, two meters merged, tile hedge vs beaver-tail photo = conflict; 20 scored + 7 signatures, 20 must-not-fill). fact_sheet.md first, transcript written by hand (no LLM), photos from the catalog. Pipeline from the cache ($0): photo statuses right, extra secondary photos in slots, transcript items wait for C2/C4/C5.",
+              "files": [
+                "data/testcases/s-001-sommer-gas-to-heatpump/",
+                "data/testcases/s-002-brandl-farmhouse-pv-wallbox/"
+              ],
+              "detect": {
+                "file": [
+                  "data/testcases/s-001-sommer-gas-to-heatpump/fact_sheet.md",
+                  "data/testcases/s-001-sommer-gas-to-heatpump/transcript.json",
+                  "data/testcases/s-001-sommer-gas-to-heatpump/expected.json",
+                  "data/testcases/s-002-brandl-farmhouse-pv-wallbox/fact_sheet.md",
+                  "data/testcases/s-002-brandl-farmhouse-pv-wallbox/transcript.json",
+                  "data/testcases/s-002-brandl-farmhouse-pv-wallbox/expected.json"
+                ]
+              },
+              "updated": "2026-12-12"
             },
             {
                 "id": "tc.adversarial",
