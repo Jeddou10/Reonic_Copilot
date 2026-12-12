@@ -1174,3 +1174,77 @@ def test_cost_safety_of_a_rebuild_does_not_blame_the_spend_switch():
     msg = cost_safety(run, rebuilt=True)["message"]
     assert "cache-only rebuild after a restart" in msg and "spending is off" not in msg
     assert "spending is off" in cost_safety(run)["message"]
+
+
+# ------------------------------------------------------------------------------------------------ delete
+
+def test_delete_removes_the_visit_its_folder_and_its_run_folder(tmp_path):
+    c = ran(tmp_path)
+    assert upload(c, "v10", photos=(3,)).status_code == 201  # "v1" is a prefix of it: must stay
+    out = tmp_path / "out"
+    run_dir = Path(json.loads((out / "visits" / "v1" / "visit.json").read_text(encoding="utf-8"))["latestRun"]["runDir"])
+    run_dir = run_dir if run_dir.is_absolute() else REPO_ROOT / run_dir
+    assert run_dir.is_dir() and run_dir.parent == out / "runs" / "v1"
+    r = c.delete("/api/visits/v1")
+    assert r.status_code == 204 and r.content == b""
+    assert [v["visitId"] for v in c.get("/api/visits").json()] == ["v10"]
+    assert c.get("/api/visits/v1").status_code == 404 and c.get("/api/visits/v1/result").status_code == 404
+    assert not (out / "visits" / "v1").exists() and not (out / "runs" / "v1").exists()
+    assert (out / "visits" / "v10" / "visit.json").is_file()
+    assert [v["visitId"] for v in make(tmp_path).get("/api/visits").json()] == ["v10"]  # also after a restart
+    assert upload(c, "v1").status_code == 201  # the id is free again
+    assert c.delete("/api/visits/v1").status_code == 204
+
+
+def test_delete_unknown_or_unsafe_ids_is_404_and_touches_nothing(tmp_path):
+    c = make(tmp_path)
+    upload(c, "v1")
+    for path in ["/api/visits/nope", "/api/visits/V1", "/api/visits/..", "/api/visits/..%5Cv1", "/api/visits/v1%2F..",
+                 "/api/visits/.%2E%2Fvisits%2Fv1"]:
+        assert c.delete(path).status_code in (404, 405), path
+    assert (tmp_path / "out" / "visits" / "v1" / "visit.json").is_file()
+    assert [v["visitId"] for v in c.get("/api/visits").json()] == ["v1"]
+
+
+def test_delete_is_409_while_a_run_is_queued_or_running_or_an_edit_holds_the_visit(tmp_path):
+    gate = threading.Event()
+    fake = FakeRun(block=gate)
+    c = make(tmp_path, run_fn=fake)
+    upload(c, "v1")
+    upload(c, "v2", photos=(3,))
+    assert c.post("/api/visits/v1/run").status_code == 202
+    assert fake.started.wait(5)
+    assert c.post("/api/visits/v2/run").status_code == 202  # queued behind v1
+    assert c.delete("/api/visits/v1").status_code == 409
+    assert c.delete("/api/visits/v2").status_code == 409
+    gate.set()
+    c.app.state.visits.wait("v2", timeout=10)
+    state = c.app.state.visits.peek("v1")
+    with state.lock:  # an edit (refine) in progress
+        assert c.delete("/api/visits/v1").status_code == 409
+    state.active_note = "abc"  # a voice note job in progress
+    assert c.delete("/api/visits/v1").status_code == 409
+    state.active_note = None
+    assert c.delete("/api/visits/v1").status_code == 204
+    assert c.delete("/api/visits/v2").status_code == 204
+    assert c.get("/api/visits").json() == []
+
+
+def test_delete_never_removes_a_run_folder_outside_the_visits_own_runs(tmp_path):
+    c = make(tmp_path, run_fn=FakeRun())
+    upload(c, "v1")
+    outside = tmp_path / "keep-me"
+    (outside / "x").mkdir(parents=True)
+    other = tmp_path / "out" / "runs" / "v2" / "20261212-000000-000000"
+    other.mkdir(parents=True)
+    for run_dir in (outside, other, tmp_path / "out" / "runs", tmp_path / "out" / "runs" / "v1" / ".." / "v2"):
+        path = tmp_path / "out" / "visits" / "v1" / "visit.json"
+        if not path.exists():
+            upload(c, "v1")
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["latestRun"] = {"runDir": str(run_dir), "mode": "offline"}
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        restarted = make(tmp_path, run_fn=FakeRun())  # reads the tampered manifest (status stored)
+        assert restarted.delete("/api/visits/v1").status_code == 204
+        c = restarted
+    assert (outside / "x").is_dir() and other.is_dir() and (tmp_path / "out" / "runs").is_dir()

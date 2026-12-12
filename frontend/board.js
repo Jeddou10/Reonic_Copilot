@@ -2,7 +2,9 @@
 // and key figures are worked out from each visit's checklist state (board-data.js), with the
 // same code as the visit pages, so the two always match.
 
-import { allVisits, setSent, addVisit, findVisit, savePipeline } from './visit-store.js';
+import {
+  allVisits, setSent, setReady, backToReview, addVisit, findVisit, savePipeline, removeVisit, restoreVisit, isSample,
+} from './visit-store.js';
 import { boardSummary } from './board-data.js';
 import { STAGES } from './checklist-model.js';
 import { visitAreas } from './visit-data.js';
@@ -48,11 +50,51 @@ const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one :
 const fold = (text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const matches = (visit) => !query || fold(`${visit.name} ${visit.address}`).includes(query);
 
-function showToast(text) {
-  toast.textContent = text;
+// `action`: a button in the toast ("Undo"), which stays a little longer.
+function showToast(text, action = null) {
+  toast.replaceChildren(element('span', '', text));
+  if (action) {
+    const button = element('button', 'toast-action', action.label);
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      toast.classList.remove('is-shown', 'has-action');
+      action.run();
+    });
+    toast.append(button);
+  }
+  toast.classList.toggle('has-action', Boolean(action));
   toast.classList.add('is-shown');
   clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => toast.classList.remove('is-shown'), 3600);
+  showToast.timer = setTimeout(() => toast.classList.remove('is-shown', 'has-action'), action ? 7000 : 3600);
+}
+
+/* ---------- icons (static SVG paths, built as elements) ---------- */
+
+const ICONS = {
+  more: ['M5.5 12h.01M12 12h.01M18.5 12h.01'],
+  open: ['M14 5h5v5', 'm19 5-8 8', 'M17 14v5H5V7h5'],
+  ready: ['M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0z', 'm8.5 12.2 2.4 2.4 4.6-4.9'],
+  send: ['M20.5 3.5 3.5 10.6l6.8 2.6 2.6 6.8z', 'm20.5 3.5-10.2 9.7'],
+  back: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 0 11H11'],
+  trash: ['M4 7h16', 'M10 11v6M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'],
+};
+const SVG = 'http://www.w3.org/2000/svg';
+function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', name === 'more' ? '3' : '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  for (const d of ICONS[name]) {
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  const span = element('span', 'icon', svg);
+  span.setAttribute('aria-hidden', 'true');
+  return span;
 }
 
 /* ---------- house snapshots ---------- */
@@ -92,7 +134,9 @@ function progress(card) {
     : element('span', 'card-issues is-clear', 'No issues');
   return element('div', 'card-progress',
     element('p', 'card-progress-line', element('span', 'card-answered', `${card.filled} of ${card.total} answered`), issues),
-    bar);
+    bar,
+    // Marked ready on the board with issues still open: the card says so.
+    card.markedReady ? element('span', 'card-marked', `marked ready · ${card.issues} open`) : null);
 }
 
 function visitCard(card) {
@@ -137,7 +181,7 @@ function visitCard(card) {
       progress(card),
       element('span', 'card-tags', ...visit.systems.map((system) => element('span', 'tag', system)))),
   );
-  const status = card.stage === 'processing' ? 'processing' : `${card.filled} of ${card.total} answered, ${plural(card.issues, 'open issue')}`;
+  const status = card.stage === 'processing' ? 'processing' : `${card.filled} of ${card.total} answered, ${plural(card.issues, 'open issue')}${card.markedReady ? ', marked ready for the planner anyway' : ''}`;
   link.setAttribute('aria-label', `${visit.name}, ${visit.address}. Visited ${formatDate(visit.date)} by ${visit.installer}. ${status}. ${visit.systems.join(', ')}.`);
 
   // Dragging only means something between "Ready for planner" and "Sent to planner".
@@ -148,38 +192,333 @@ function visitCard(card) {
     link.classList.add('is-dragging');
   });
   link.addEventListener('dragend', () => link.classList.remove('is-dragging'));
-  return link;
+
+  // The actions menu: a button next to the link (not inside it), over the photo.
+  const more = element('button', 'card-more', icon('more'));
+  more.type = 'button';
+  more.dataset.menuFor = visit.id;
+  more.setAttribute('aria-label', `Actions for ${visit.name}`);
+  more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-expanded', 'false');
+  more.setAttribute('aria-controls', 'card-menu');
+  more.addEventListener('click', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (menuFor === more) closeMenu();
+    else openMenu(more, card);
+  });
+  more.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    openMenu(more, card, event.key === 'ArrowUp' ? 'last' : 'first');
+  });
+  const shell = element('div', 'card-shell', link, more);
+  shell.dataset.stage = card.stage;
+  return shell;
 }
+
+/* ---------- card actions ---------- */
+
+const stageName = (id) => STAGES.find((stage) => stage.id === id)?.name ?? id;
+const confirmDialog = document.querySelector('.confirm-dialog');
+const confirmForm = confirmDialog.querySelector('form');
+const confirmButton = confirmDialog.querySelector('[data-confirm]');
+const confirmError = confirmDialog.querySelector('.confirm-error');
+const confirmNote = confirmDialog.querySelector('.confirm-note');
+let confirming = null;
+
+// A small "are you sure" dialog. With `run`, the dialog stays open while it works and shows its error;
+// resolves true when confirmed (and `run` succeeded), false when cancelled.
+function confirmAction({ title, text, note = '', confirm, busy = confirm, danger = false, run = null, returnTo = null }) {
+  confirmDialog.querySelector('#confirm-title').textContent = title;
+  confirmDialog.querySelector('#confirm-text').textContent = text;
+  confirmNote.textContent = note;
+  confirmNote.hidden = !note;
+  confirmError.hidden = true;
+  confirmButton.textContent = confirm;
+  confirmButton.disabled = false;
+  confirmButton.className = `button ${danger ? 'button-danger' : 'button-primary'}`;
+  return new Promise((resolve) => {
+    let working = false;
+    const finish = (ok) => {
+      confirming = null;
+      if (confirmDialog.open) confirmDialog.close();
+      if (!flushRender(returnTo?.dataset.menuFor ?? returnTo?.dataset.id) && returnTo?.isConnected) returnTo.focus();
+      resolve(ok);
+    };
+    confirming = {
+      cancel: () => { if (!working) finish(false); },
+      async confirm() {
+        if (working) return;
+        if (!run) return finish(true);
+        working = true;
+        confirmButton.disabled = true;
+        confirmButton.textContent = busy;
+        confirmError.hidden = true;
+        try {
+          await run();
+          working = false;
+          finish(true);
+        } catch (error) {
+          working = false;
+          confirmButton.disabled = false;
+          confirmButton.textContent = confirm;
+          confirmError.textContent = error.message;
+          confirmError.hidden = false;
+        }
+      },
+    };
+    confirmDialog.showModal();
+    confirmDialog.querySelector('[data-cancel]').focus();
+  });
+}
+confirmForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  confirming?.confirm();
+});
+confirmDialog.querySelector('[data-cancel]').addEventListener('click', () => confirming?.cancel());
+confirmDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  confirming?.cancel();
+});
+confirmDialog.addEventListener('click', (event) => {
+  if (event.target === confirmDialog) confirming?.cancel();
+});
+
+const cardFor = (id) => summary.cards.find((candidate) => candidate.visit.id === id);
+const linkFor = (id) => board.querySelector(`.visit-card[data-id="${CSS.escape(id)}"]`);
+
+async function markReady(card, returnTo = null) {
+  const { visit } = card;
+  if (card.stage === 'processing') {
+    showToast(`${visit.name} is still processing.`);
+    return;
+  }
+  if (card.stage !== 'review') return;
+  const ok = await confirmAction({
+    title: 'Mark ready for the planner?',
+    text: `${visit.name} still has ${plural(card.issues, 'open issue')}. Mark it ready for the planner anyway?`,
+    note: 'The card keeps showing how many are open. “Move back to review” takes it back.',
+    confirm: 'Mark ready',
+    returnTo,
+  });
+  if (!ok) return;
+  setReady(visit.id, new Date().toISOString());
+  render();
+  showToast(`${visit.name} marked ready for the planner, ${plural(card.issues, 'issue')} still open.`);
+  linkFor(visit.id)?.focus();
+}
+
+function sendToPlanner(card) {
+  setSent(card.visit.id, new Date().toISOString());
+  render();
+  showToast(`${card.visit.name} sent to the planner.`);
+}
+
+function backToReady(card) {
+  setSent(card.visit.id, null);
+  render();
+  showToast(`${card.visit.name} moved back to Ready for planner.`);
+}
+
+function backToReviewCard(card) {
+  backToReview(card.visit.id);
+  render();
+  const now = cardFor(card.visit.id);
+  showToast(`${card.visit.name} moved back to ${stageName(now?.stage ?? 'review')}.`);
+}
+
+// What deleting does depends on where the visit comes from: the copilot API (permanent), the
+// samples in visits.js (hidden in this tab, with Undo), or a simulated visit made in this tab.
+function deleteKind(visit) {
+  if (isSample(visit.id)) return 'sample';
+  return visit.apiId ? 'api' : 'local';
+}
+
+async function deleteVisit(card, returnTo = null) {
+  const { visit } = card;
+  const kind = deleteKind(visit);
+  const next = (() => {
+    const shells = [...board.querySelectorAll('.card-shell')];
+    const at = shells.findIndex((shell) => shell.querySelector('.visit-card')?.dataset.id === visit.id);
+    return (shells[at + 1] ?? shells[at - 1])?.querySelector('.visit-card')?.dataset.id ?? null;
+  })();
+  const ok = await confirmAction({
+    title: `Delete ${visit.name}?`,
+    text: {
+      api: `This deletes ${visit.name} from the copilot for good: its photos, transcript, voice notes, answers and edits. It cannot be undone.`,
+      sample: `${visit.name} is a sample visit. It is removed from the board in this tab only, and comes back when the tab is closed.`,
+      local: `${visit.name} was made in this tab only. It is removed with its photos and answers, and cannot be brought back.`,
+    }[kind],
+    confirm: kind === 'sample' ? 'Remove visit' : 'Delete visit',
+    busy: 'Deleting…',
+    danger: true,
+    returnTo,
+    run: kind === 'api' ? async () => {
+      try {
+        await client.deleteVisit(visit.apiId);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return; // already gone from the API
+        if (error instanceof ApiError && error.status === 409) throw new Error(`The copilot is still working on ${visit.name}. Delete it when the run is done.`);
+        if (error instanceof ApiError && [0, 502].includes(error.status)) throw new Error(`The copilot API could not be reached, so ${visit.name} was not deleted. Start the API and try again.`);
+        throw error;
+      }
+    } : null,
+  });
+  if (!ok) return;
+  removeVisit(visit.id);
+  render();
+  (next && linkFor(next) ? linkFor(next) : board).focus();
+  if (kind === 'sample') {
+    showToast(`${visit.name} removed`, {
+      label: 'Undo',
+      run() {
+        restoreVisit(visit.id);
+        render();
+        linkFor(visit.id)?.focus();
+        showToast(`${visit.name} is back.`);
+      },
+    });
+  } else showToast(`${visit.name} deleted.`);
+}
+
+/* ---------- the actions menu ---------- */
+
+const menu = element('div', 'card-menu');
+menu.id = 'card-menu';
+menu.setAttribute('role', 'menu');
+menu.hidden = true;
+const menuBackdrop = element('div', 'card-menu-backdrop');
+menuBackdrop.hidden = true;
+document.body.append(menuBackdrop, menu);
+const sheetQuery = window.matchMedia('(max-width: 560px)');
+let menuFor = null;
+
+function menuItem(name, label, run, { hint = '', disabled = false, danger = false } = {}) {
+  const item = element('button', `menu-item${danger ? ' is-danger' : ''}`, icon(name),
+    element('span', 'menu-item-text', element('span', 'menu-item-label', label), hint ? element('span', 'menu-item-hint', hint) : null));
+  item.type = 'button';
+  item.tabIndex = -1;
+  item.setAttribute('role', 'menuitem');
+  if (disabled) item.setAttribute('aria-disabled', 'true');
+  item.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (disabled) return;
+    const trigger = menuFor;
+    closeMenu({ focus: false });
+    run(trigger);
+  });
+  return item;
+}
+
+function menuItems(card) {
+  const { visit, stage } = card;
+  const link = linkFor(visit.id);
+  const items = [menuItem('open', 'Open visit', () => location.assign(link?.href ?? `/visits/${visit.id}`))];
+  if (stage === 'processing') {
+    items.push(menuItem('ready', 'Mark ready for planner', () => {}, { disabled: true, hint: 'Not yet: the copilot is still drafting the checklist.' }));
+  }
+  if (stage === 'review') {
+    items.push(menuItem('ready', 'Mark ready for planner', (trigger) => markReady(card, trigger), { hint: `${plural(card.issues, 'issue')} still open` }));
+  }
+  if (stage === 'ready') items.push(menuItem('send', 'Send to planner', () => sendToPlanner(card)));
+  if (stage === 'sent') items.push(menuItem('back', 'Move back to Ready for planner', () => backToReady(card)));
+  if (card.markedReady) items.push(menuItem('back', 'Move back to review', () => backToReviewCard(card), { hint: 'Takes back “marked ready”' }));
+  const separator = element('div', 'menu-separator');
+  separator.setAttribute('role', 'separator');
+  items.push(separator, menuItem('trash', 'Delete visit…', (trigger) => deleteVisit(card, trigger), { danger: true }));
+  return items;
+}
+
+const menuButtons = () => [...menu.querySelectorAll('[role="menuitem"]')];
+
+function placeMenu() {
+  if (!menuFor) return;
+  const sheet = sheetQuery.matches;
+  menu.classList.toggle('is-sheet', sheet);
+  menuBackdrop.hidden = !sheet;
+  if (sheet) {
+    menu.style.left = menu.style.top = '';
+    return;
+  }
+  const at = menuFor.getBoundingClientRect();
+  const { width, height } = menu.getBoundingClientRect();
+  const left = Math.min(Math.max(8, at.right - width), window.innerWidth - width - 8);
+  const below = at.bottom + 6;
+  const top = below + height <= window.innerHeight - 8 ? below : Math.max(8, at.top - height - 6);
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+}
+
+function openMenu(button, card, focusAt = 'first') {
+  closeMenu({ focus: false });
+  menuFor = button;
+  const title = element('p', 'card-menu-title', card.visit.name);
+  title.id = 'card-menu-title';
+  menu.setAttribute('aria-labelledby', title.id);
+  menu.replaceChildren(title, ...menuItems(card));
+  menu.hidden = false;
+  button.setAttribute('aria-expanded', 'true');
+  placeMenu();
+  const buttons = menuButtons();
+  (focusAt === 'last' ? buttons.at(-1) : buttons[0])?.focus();
+}
+
+function closeMenu({ focus = true } = {}) {
+  if (!menuFor) return;
+  const button = menuFor;
+  menuFor = null;
+  menu.hidden = true;
+  menuBackdrop.hidden = true;
+  button.setAttribute('aria-expanded', 'false');
+  if (!flushRender(focus ? button.dataset.menuFor : null) && focus && button.isConnected) button.focus();
+}
+
+menu.addEventListener('keydown', (event) => {
+  const buttons = menuButtons();
+  const at = buttons.indexOf(document.activeElement);
+  const move = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: buttons.length - 1 }[event.key];
+  if (move !== undefined) {
+    event.preventDefault();
+    buttons[(move + buttons.length) % buttons.length].focus();
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeMenu();
+  } else if (event.key === 'Tab') {
+    event.preventDefault();
+    closeMenu();
+  }
+});
+document.addEventListener('pointerdown', (event) => {
+  if (menuFor && !menu.contains(event.target) && !menuFor.contains(event.target)) closeMenu({ focus: false });
+});
+menuBackdrop.addEventListener('click', () => closeMenu());
+window.addEventListener('resize', () => closeMenu({ focus: false }));
+// The popover sits at a fixed place: scrolling the page or the board closes it (the sheet stays).
+window.addEventListener('scroll', (event) => {
+  if (menuFor && !sheetQuery.matches && !menu.contains(event.target)) closeMenu({ focus: false });
+}, { capture: true, passive: true });
 
 /* ---------- drag and drop ---------- */
 
+// Dropping a card does what the same item of its actions menu does.
 function moveCard(id, stage) {
-  const card = summary.cards.find((candidate) => candidate.visit.id === id);
+  const card = cardFor(id);
   if (!card || card.stage === stage) return;
   const name = card.visit.name;
-  if (stage === 'sent') {
-    if (card.stage !== 'ready') {
-      showToast(card.stage === 'processing'
-        ? `${name} is still processing.`
-        : `Resolve the ${plural(card.issues, 'open issue')} first, then send ${name} to the planner.`);
-      return;
-    }
-    setSent(id, new Date().toISOString());
-    showToast(`${name} sent to the planner.`);
+  if (card.stage === 'processing') {
+    showToast(`${name} is still processing.`);
+  } else if (stage === 'sent') {
+    if (card.stage === 'ready') sendToPlanner(card);
+    else showToast(`Mark ${name} ready for the planner first, then send it.`);
   } else if (stage === 'ready') {
-    if (card.stage !== 'sent') {
-      showToast(card.stage === 'processing'
-        ? `${name} is still processing.`
-        : `${name} has ${plural(card.issues, 'open issue')}. Resolve them on the visit page first.`);
-      return;
-    }
-    setSent(id, null);
-    showToast(`${name} moved back to Ready for planner.`);
+    if (card.stage === 'sent') backToReady(card);
+    else markReady(card, linkFor(id));
+  } else if (stage === 'review' && card.markedReady) {
+    backToReviewCard(card);
   } else {
     showToast('The stage follows the checklist: open issues put a visit under Needs review.');
-    return;
   }
-  render();
 }
 
 board.addEventListener('dragover', (event) => {
@@ -215,6 +554,8 @@ function renderKpis(kpis, visits) {
 }
 
 function render() {
+  rerender.pending = false;
+  closeMenu({ focus: false });
   const visits = allVisits();
   summary = boardSummary(template, visits);
   renderKpis(summary.kpis, visits);
@@ -486,7 +827,7 @@ async function syncApiVisits() {
     addVisit(apiVisitRecord(summary));
     changed = true;
   }
-  if (changed) render();
+  if (changed) rerender();
   changed = false;
   for (const summary of uploads) {
     const id = summary.visitId;
@@ -501,7 +842,25 @@ async function syncApiVisits() {
       console.warn(`VisitLens could not load the result of ${id}:`, error.message);
     }
   }
-  if (changed) render();
+  if (changed) rerender();
+}
+
+// A render that keeps an open actions menu or confirmation: a sync arriving then waits for it.
+function rerender() {
+  if (menuFor || confirmDialog.open) {
+    rerender.pending = true;
+    return;
+  }
+  render();
+}
+
+// The render that waited, once the menu or the confirmation is closed; focus goes to the same card's
+// button (or link) again. False when there was none.
+function flushRender(focusId) {
+  if (!rerender.pending) return false;
+  render();
+  if (focusId) (board.querySelector(`.card-more[data-menu-for="${CSS.escape(focusId)}"]`) ?? linkFor(focusId))?.focus();
+  return true;
 }
 
 /* ---------- start ---------- */

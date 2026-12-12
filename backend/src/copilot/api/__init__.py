@@ -16,6 +16,7 @@ Start it from backend/ as ONE process (no `--workers`: each worker would have it
 | GET  /api/visits/{id}/result | `{visitId, status, filled: FilledChecklist, run: RunSummary, costSafety, speakers: {label: role}}` | 404, 409 no result yet |
 | POST /api/visits/{id}/photos/check?mode=full | multipart `photos` (1..n): instant feedback while the installer is on site; stores nothing, starts no run, works before the first result. `mode=code`: code metrics and gates only ($0, fast); `full` (default): the triage stage's own analysis with the run's classifier and spend allowance (cached, so the later run is a cache hit); a photo the model cannot answer falls back to code. -> 200 `{photos: [{name, usable, issues, problems, tips, shows, description, subjectVisible, checkedBy: code/model, costSafety, notes}]}` | 404, 413, 422 not a photo |
 | GET  /api/visits/{id}/photos/{name} | the photo bytes, only for a photo name of this visit (uploaded or added) | 404 |
+| DELETE /api/visits/{id} | removes the visit for good: from memory, its folder `out/visits/<id>/` (inputs, added photos, voice notes, edits) and its recorded run folders `out/runs/<id>/<stamp>` (latest run and latest refine; older ones stay) -> 204 | 404 unknown or not a visit id, 409 a run, rebuild, edit or voice note is queued or running |
 | GET  /api/visits/{id}/checklist, /transcript | the checklist JSON the visit uses; its (normalised) transcript JSON | 404 |
 | PATCH /api/visits/{id}/items/{itemId} | JSON copilot.refine Edit `{author, value, status, note, maxUsd}` -> 200 `{visitId, status, filled, run, costSafety, item, refine}` | 404 visit or item, 409 no result or run in progress, 422 `{rejected: [{itemId, reason}]}`, 403/422 spend |
 | POST /api/visits/{id}/photos | multipart: `photos` (files), optional `itemId` + `partId` (append to that photo slot), `author` (default Installer), `maxUsd` -> 200 same as PATCH plus `files` (evidence names) | 404, 409 no result, run in progress or a byte-identical copy of a visit photo, 413, 422 not a photo or rejected, 403/422 spend |
@@ -221,7 +222,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     async def invalid_request(_request, exc: RequestValidationError) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
     app.add_middleware(CORSMiddleware, allow_origins=cors_origins or settings.api_cors_origins,
-                       allow_methods=["GET", "POST", "PATCH"], allow_headers=["Content-Type"],
+                       allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type"],
                        allow_credentials=False)
 
     def known(visit_id: str, *, rebuild: bool = True):
@@ -379,6 +380,21 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     @app.get("/api/visits/{visit_id}")
     def get_visit(visit_id: str) -> dict[str, Any]:
         return visits.summary(known(visit_id))
+
+    @app.delete("/api/visits/{visit_id}", status_code=204)
+    def delete_visit(visit_id: str) -> Response:
+        """Permanent. Only an id the API itself would make (slug_visit_id) names a folder; the folder must sit inside
+        out/visits/ and the run folders inside out/runs/<id>/ (Visits.delete checks the resolved paths)."""
+        if slug_visit_id(visit_id) != visit_id:
+            raise HTTPException(404, f"unknown visit {visit_id}")
+        try:
+            gone = visits.delete(visit_id)
+        except Busy:
+            raise HTTPException(409, f"a run, an edit or a voice note of visit {visit_id} is in progress; "
+                                     "delete it when that is done") from None
+        if not gone:
+            raise HTTPException(404, f"unknown visit {visit_id}")
+        return Response(status_code=204)
 
     # ---------------------------------------------------------------------------------------------- run
 

@@ -1,7 +1,7 @@
 // Checks api-client.js and the API parts of run-adapter.js without a network (a fake fetch):
 //   1. edits become the API's Edit body (full item id, option ids from the part texts, author Installer),
 //   2. every API error shape becomes one readable sentence; 409 queued/running keeps polling,
-//   3. photo URLs, fresh visit ids, and the requests the client sends (never maxUsd, the original File),
+//   3. photo URLs, fresh visit ids, and the requests the client sends (never maxUsd, the original File, DELETE),
 //   4. installer evidence, the flags view (item-less flags too), and a result swapped in without a reset,
 //   5. "New visit": the upload form carries the original files, ids and records match the API.
 //   6. "Add to this visit": POST /inputs (original files, author, never maxUsd), what a visit has, an empty
@@ -188,6 +188,24 @@ await check('client: PATCH with the full item id; photo upload carries the origi
   assert.equal(form.get('partId'), slot.parts[1].id);
   assert.equal(form.get('author'), 'Installer');
   assert.equal(form.get('maxUsd'), null);
+});
+
+await check('client: delete a visit (204 without a body), 409 while it runs, 404 when it is gone', async () => {
+  const api = fakeApi([
+    [204, undefined],
+    [409, { detail: 'a run, an edit or a voice note of visit brandl-abc is in progress; delete it when that is done' }],
+    [404, { detail: 'unknown visit gone-1' }],
+  ]);
+  api.fetchFn = ((inner) => async (url, init) => {
+    const response = await inner(url, init);
+    return response.status === 204 ? { ...response, json: async () => { throw new SyntaxError('no body'); } } : response;
+  })(api.fetchFn);
+  const client = createClient({ fetchFn: api.fetchFn });
+  assert.equal(await client.deleteVisit('brandl-abc'), null);
+  assert.deepEqual([api.calls[0].url, api.calls[0].method], ['/api/visits/brandl-abc', 'DELETE']);
+  await assert.rejects(client.deleteVisit('brandl-abc'), (error) => error.status === 409 && /in progress/.test(error.message));
+  await assert.rejects(client.deleteVisit('gone 1'), (error) => error.status === 404);
+  assert.equal(api.calls[2].url, '/api/visits/gone%201');
 });
 
 await check('installer edits arrive as entered by the installer', () => {

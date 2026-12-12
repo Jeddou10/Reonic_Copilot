@@ -72,6 +72,9 @@ Planner edits: `PATCH /api/visits/<id>/items/<itemId>` with `{"author": "Planner
 (or `{"text": ...}`, `{"slots": {"<partId>": ["photo.jpg"]}}`, `"status": "not_applicable"`); added photos:
 `POST /api/visits/<id>/photos` (multipart `photos`, optional `itemId` + `partId`). Both return the updated
 FilledChecklist; edits are kept in `out/visits/<id>/edits.jsonl` and replayed after every run and restart.
+`DELETE /api/visits/<id>` removes a visit for good (204): its folder `out/visits/<id>/` and its recorded run folders
+in `out/runs/<id>/` (the latest run and the latest refine; older run folders of that id stay on disk). 404 for an
+unknown id, 409 while a run, rebuild, edit or voice note of the visit is queued or running. The board's "⋯" menu uses it.
 
 ### Demo: the API and the VisitLens page together
 

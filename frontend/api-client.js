@@ -14,7 +14,7 @@ const enc = encodeURIComponent;
 // The address of a photo of an API visit, from the file name its evidence gives.
 export const photoSrcFor = (apiId) => (file) => `/api/visits/${enc(apiId)}/photos/${enc(basename(file))}`;
 
-// A new API visit id per run, so edits from a rehearsal are never replayed (the API has no delete).
+// A new API visit id per run, so edits from a rehearsal are never replayed.
 export const freshApiId = (pageId, now = Date.now()) => `${pageId}-${now.toString(36)}`;
 
 // A visit id the way the API makes it safe (copilot.ingest.slug_visit_id): ASCII a-z, 0-9 and "-".
@@ -322,6 +322,9 @@ export function createClient({ fetchFn = (...args) => fetch(...args), wait = sle
     run: (apiId) => call(`${visitPath(apiId)}/run`, json('POST', {})),
     summary: (apiId) => call(visitPath(apiId)),
     list: () => call('/api/visits'),
+    // Permanent: the visit, its files and its latest run folder (204). 404 = already gone, 409 = a run,
+    // an edit or a voice note is still going.
+    deleteVisit: (apiId) => call(visitPath(apiId), { method: 'DELETE' }),
     createVisit: (form) => call('/api/visits', { method: 'POST', body: form }),
     result: (apiId) => call(`${visitPath(apiId)}/result`),
     checklist: (apiId) => call(`${visitPath(apiId)}/checklist`),

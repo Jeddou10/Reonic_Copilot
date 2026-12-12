@@ -1,5 +1,5 @@
 import { visitAreas as beckerAreas } from './visit-data.js';
-import { addVisit, findVisit, saveApi, saveFields, savePipeline, saveUploads, saveWarnings } from './visit-store.js';
+import { addVisit, findVisit, isDeleted, saveApi, saveFields, savePipeline, saveUploads, saveWarnings } from './visit-store.js';
 import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf, describeField as describe } from './checklist-model.js';
 import { checklistLayout } from './checklist-layout.js';
 import { mountHouse } from './house-model.js';
@@ -3369,10 +3369,15 @@ try {
   } else renderReplay();
 } catch (error) {
   console.error(error);
-  checklistContent.replaceChildren(element('p', 'load-error', error.notFound
-    ? 'There is no visit at this address. Go back to all visits and open it from there.'
-    : 'The visit data could not be loaded. Refresh the page to try again.'));
-  if (error.notFound) document.querySelector('#property-name').textContent = 'Visit not found';
+  const deleted = error.notFound && isDeleted(visitId);
+  const back = element('a', '', 'Back to all visits');
+  back.href = '/';
+  checklistContent.replaceChildren(deleted
+    ? element('p', 'load-error', 'This visit was deleted. ', back)
+    : element('p', 'load-error', error.notFound
+      ? 'There is no visit at this address. Go back to all visits and open it from there.'
+      : 'The visit data could not be loaded. Refresh the page to try again.'));
+  if (error.notFound) document.querySelector('#property-name').textContent = deleted ? 'Visit deleted' : 'Visit not found';
 } finally {
   checklistContent.setAttribute('aria-busy', 'false');
 }
