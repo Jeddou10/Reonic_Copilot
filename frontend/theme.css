@@ -157,6 +157,10 @@
 [data-theme="christmas"] .topbar-inner .theme-toggle { color: #ffd76a; }
 [data-theme="christmas"] .topbar-inner .theme-toggle:hover { background: #ffffff24; color: #ffe39a; }
 [data-theme="christmas"] .board-top .theme-toggle { color: var(--santa); }
+[data-theme="christmas"] .topbar-inner .channel-button { color: #ffd76a; }
+[data-theme="christmas"] .topbar-inner .channel-button:hover,
+[data-theme="christmas"] .topbar-inner .channel-button[aria-expanded="true"] { background: #ffffff24; color: #ffe39a; }
+[data-theme="christmas"] .channel-badge { background: #ffd23f; color: #5a0610; box-shadow: 0 0 0 2px var(--santa); }
 /* a decorated tree in the sidebar */
 [data-theme="christmas"] .side-nav::after {
   content: ""; display: block; height: 150px; margin-top: 40px; pointer-events: none; filter: drop-shadow(0 6px 8px #5a061266);
