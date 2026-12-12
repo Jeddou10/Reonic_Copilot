@@ -179,8 +179,9 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     # 4 photo facts: the strong model reads only the topics of each photo's categories; digits get a second read
     paths = {p.name: p for p in visit.photos}
     if inspect and mode != "offline":
-        report = timer.stage("photo_facts", lambda: inspector.run(analyses, store, paths, llm, workers=workers,
-                                                                       panel_check=panel_check))
+        report = timer.stage("photo_facts", lambda: inspector.run(
+            analyses, store, paths, llm, workers=workers, panel_check=panel_check,
+            required_files=slotmod.required_files(slot_results)))
         timer.stages[-1].update(report.summary())
     else:
         report = None

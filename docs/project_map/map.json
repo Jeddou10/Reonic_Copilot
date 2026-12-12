@@ -1437,6 +1437,26 @@
                 "backend/tests/test_photo_inspect.py"
               ],
               "updated": "2026-12-12"
+            },
+            {
+              "id": "pf.escalation",
+              "title": "Stronger step: sol at xhigh effort for digit, unsure and degraded required photos",
+              "status": "done",
+              "detail": "rungs_for(): digit photos and degraded required photos go to xhigh first; other required photos go to xhigh when the low answer is unsure, the subject is blurry/dark/glary, or the call failed; merge_answers() keeps low facts on topics xhigh left open. Cache-only eval: 29 agree, 0 wrong, readings 3/3, $3.81 per 46 photos.",
+              "task": "B4",
+              "detect": {
+                "grep": "def rungs_for",
+                "path": "backend/src/copilot/photos/inspect.py"
+              },
+              "files": [
+                "backend/src/copilot/photos/inspect.py",
+                "backend/src/copilot/photos/slots.py",
+                "backend/src/copilot/pipeline.py"
+              ],
+              "tests": [
+                "backend/tests/test_photo_escalation.py"
+              ],
+              "updated": "2026-12-12"
             }
           ]
         },

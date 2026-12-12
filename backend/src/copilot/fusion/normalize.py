@@ -50,6 +50,9 @@ MONTHS = {
 # Units where a colloquial pair is read as a decimal ("seven forty" metres = 7.40). Everything else reads as
 # one number ("one ninety-two" centimetres = 192, "nineteen sixty-six" = 1966).
 DECIMAL_PAIR_UNITS = {"m", "kwp", "kw", "t"}
+# Units where "48,213" / "48.213" is read as the smaller number (48.213): 48,213 MWh would be 48 GWh, which no house
+# uses, while 48.213 MWh = 48,213 kWh is a normal reading. The other reading stays a candidate.
+SMALLER_READING_UNITS = {"mwh"}
 
 # unit conversions into a topic's unit: (given, topic) -> factor. Lower-case canonical unit names.
 UNIT_FACTORS = {
@@ -311,7 +314,9 @@ class NumberMention:
 
     def choose(self, unit: str | None = None, year: bool = False) -> tuple[float, list[float]]:
         """Pick the reading for this unit; the other readings become candidates."""
-        if "single" in self.readings:
+        if "alt" in self.readings and (unit or "").lower() in SMALLER_READING_UNITS:
+            value = min(self.readings["single"], self.readings["alt"])
+        elif "single" in self.readings:
             value = self.readings["single"]
         elif year and "concat" in self.readings:
             value = self.readings["concat"]

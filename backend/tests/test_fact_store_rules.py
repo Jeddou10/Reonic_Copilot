@@ -450,7 +450,9 @@ def test_answered_questions_follow_a_merge():
     qid = store.ask("meter:attic", "meter.number", "missing", "consultant", "Which meter number?", asked_by="cross_check").id
     store.questions[qid] = store.questions[qid].model_copy(update={"status": "answered"})
     store.add_entity("meter:main", aliases=["meter:attic"])
-    assert store.questions[qid].entity == "meter:main"
+    moved = [q for q in store.questions.values() if q.topic == "meter.number"]
+    assert qid not in store.questions and len(moved) == 1  # re-keyed to the merged entity's id (major 4)
+    assert moved[0].entity == "meter:main" and moved[0].status == "answered"
 
 
 def test_consultant_noting_a_different_wish_is_asked_about():
@@ -568,3 +570,46 @@ def test_one_metre_twenty_is_one_value_but_a_meter_reading_keeps_its_number():
     assert store.fact(ok(store, said("property.build_year", 2019, "stated", 4, lines[4][1]))).value == 2019
     assert store.fact(ok(store, said("heating.power_kw", 24, "measured", 5, lines[5][1]))).value == 24  # a label
     assert store.fact(ok(store, said("hp_indoor.ceiling_height_cm", 250, "measured", 6, lines[6][1]))).value == 250
+
+
+def test_a_question_asked_again_after_a_merge_is_the_same_question():
+    """Third fast check, major 4: after a merge a question kept the id built from the alias, so asking it on the merged
+    entity opened a duplicate. An inspector question escalated as unanswerable was asked again (another paid call),
+    and the consultant got two identical follow-ups."""
+    store = store_with([])
+    q = store.ask("meter:attic", "meter.number", "missing", "inspector", "Read the meter number.", asked_by="cross_check")
+    follow = store.mark_unanswerable(q.id, "cover closed")
+    store.add_entity("meter:main", aliases=["meter:attic"])
+    again = store.ask("meter:main", "meter.number", "missing", "inspector", "Read the meter number.",
+                      asked_by="cross_check")
+    assert again.status == "unanswerable" and again.entity == "meter:main"
+    consultant = [x for x in store.questions.values() if x.target == "consultant" and x.topic == "meter.number"]
+    assert len(consultant) == 1 and consultant[0].entity == "meter:main"
+    assert consultant[0].asked_by == f"escalated:{again.id}" and follow.id != consultant[0].id
+    store.mark_unanswerable(again.id, "cover closed")  # escalating again finds the moved follow-up
+    assert len([x for x in store.questions.values() if x.target == "consultant"]) == 1
+
+
+def test_two_copies_of_a_question_joined_by_a_merge_keep_the_one_further_along():
+    """Major 4: when both entities already had the question, the merge keeps one, at its furthest status and rounds."""
+    store = store_with([])
+    a = store.ask("meter:attic", "meter.number", "missing", "inspector", "Read it.", asked_by="cross_check")
+    b = store.ask("meter:main", "meter.number", "missing", "inspector", "Read it.", asked_by="cross_check")
+    store.mark_unanswerable(a.id, "cover closed")
+    store.questions[b.id].rounds = 1
+    store.add_entity("meter:main", aliases=["meter:attic"])
+    same = [x for x in store.questions.values() if x.target == "inspector"]
+    assert len(same) == 1 and same[0].id == b.id and same[0].status == "unanswerable" and same[0].rounds == 1
+
+
+def test_a_comma_number_in_mwh_reads_as_a_decimal():
+    """Third fast check, minor 5: "48,213 MWh" was read as 48,213 MWh = 48,213,000 kWh; 48.213 MWh (48,213 kWh) is the
+    reading a house can have. The other reading stays a candidate."""
+    store = store_with([("Speaker 2", "The display says 48,213 MWh."), ("Speaker 2", "Or 48.213 MWh, same thing.")],
+                       {"Speaker 2": "homeowner"})
+    for seg, value in enumerate(["48,213 MWh", "48.213 MWh"]):
+        fact = store.fact(ok(store, said("meter.reading_1_8_0", value, "stated", seg,
+                                         store.context.segment(seg).text)))
+        assert fact.value == 48213 and 48213000 in (fact.candidates or []), value
+    fact = store.fact(ok(store, said("meter.reading_1_8_0", "48,213 kWh", "stated", 0, "48,213")))
+    assert fact.value == 48213  # kWh unchanged: the thousands separator stays the first reading

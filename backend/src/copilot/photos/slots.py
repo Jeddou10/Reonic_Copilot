@@ -436,6 +436,11 @@ def slots_by_file(results: list[SlotResult]) -> dict[str, list[str]]:
     return out
 
 
+def required_files(results: list[SlotResult]) -> set[str]:
+    """Photos placed in a required slot: the inspector may ask the stronger rung for these."""
+    return {p.file for r in results if r.slot.required for p in r.placements}
+
+
 def run(analyses: list[PhotoAnalysis], checklist_items: list[dict], photo_dir: PhotoDir | None = None,
         check: Checker | None = None,
         out_of_scope: Callable[[str], str | None] | None = None,

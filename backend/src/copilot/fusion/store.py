@@ -43,6 +43,9 @@ from copilot.fusion.topics import OTHER_PREFIX, TopicCatalog, default_catalog
 from copilot.fusion.verify import fact_time, verify_fact
 
 Key = tuple[str, str]  # (entity id, topic key)
+# how far a question got: when a merge makes two questions one, the one further along is kept (an escalated or
+# answered question must not be asked again)
+_QUESTION_PROGRESS = {"open": 0, "unanswerable": 1, "answered": 2}
 
 
 class FactStore:
@@ -131,9 +134,26 @@ class FactStore:
         for qid in [qid for qid, q in self.questions.items()
                     if q.entity == alias and q.asked_by == "resolver" and q.status == "open"]:
             del self.questions[qid]  # recomputed for the merged entity at the next resolve
+        # answered, escalated or asked by another stage: keep it, under the merged entity and under the id that entity
+        # gives it, so asking the same question again finds it instead of opening (and paying for) a duplicate
+        renamed: dict[str, str] = {}
         for qid, q in list(self.questions.items()):
-            if q.entity == alias:  # answered, escalated or asked by another stage: keep it, under the merged entity
-                self.questions[qid] = q.model_copy(update={"entity": canonical})
+            if q.entity != alias:
+                continue
+            del self.questions[qid]
+            extra = str(q.allowed_values[0]) if q.reason == "announced_photo_missing" and q.allowed_values else ""
+            new_id = question_id(canonical, q.topic, q.reason, q.target, extra)
+            moved = q.model_copy(update={"id": new_id, "entity": canonical})
+            other = self.questions.get(new_id)
+            if other is not None:  # the merged entity already has it: keep the one further along, and every round
+                keep = other if _QUESTION_PROGRESS[other.status] >= _QUESTION_PROGRESS[moved.status] else moved
+                moved = keep.model_copy(update={"rounds": max(other.rounds, moved.rounds)})
+            self.questions[new_id] = moved
+            renamed[qid] = new_id
+        for qid, q in list(self.questions.items()):  # a follow-up names the question it escalates
+            src = (q.asked_by or "").removeprefix("escalated:")
+            if q.asked_by and q.asked_by.startswith("escalated:") and src in renamed:
+                self.questions[qid] = q.model_copy(update={"asked_by": f"escalated:{renamed[src]}"})
         self._dirty = {k for k in self._dirty if k[0] != alias}
         self._index_merged_ids()
 
