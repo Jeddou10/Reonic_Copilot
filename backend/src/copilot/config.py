@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD limit spend. A number > 0 is the cap (a request above it gets
     422). 0 = off: cached answers only, a request asking to spend gets 403."""
     copilot_voice_note_max_seconds: int = Field(default=120, ge=1, le=600)
+    copilot_voice_note_stt_model: str = ""
+    copilot_voice_note_stt_price_per_min: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     copilot_api_voice_note_max_usd: float | None = Field(default=None, ge=0, le=0.10, allow_inf_nan=False)
     """Optional cap for explicit voice-note requests only. Unset inherits the normal API allowance."""
     copilot_api_cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
