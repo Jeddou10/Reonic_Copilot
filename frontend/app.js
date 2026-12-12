@@ -106,7 +106,9 @@ const visitAreas = beckerAreas.map((area, index) => {
 const client = createClient();
 // up: /api/health answered on load. id: the API visit behind this page (a fresh one per run).
 // filled, costSafety: its latest result, the truth the page swaps in after every edit.
-const api = { up: false, id: visit?.apiId ?? null, filled: null, costSafety: null, busy: false };
+// ?live follows the pipeline's own updates, so it never edits a stored API visit from this tab.
+const api = { up: false, id: new URLSearchParams(location.search).has('live') ? null : visit?.apiId ?? null, filled: null, costSafety: null, busy: false };
+// Not kept on reload: the page re-reads the API result, which has no per-photo "not needed".
 // Page-only changes the API cannot take (one photo of several marked not needed), by row key.
 const localOnly = new Map();
 const apiPhotoSrc = () => photoSrcFor(api.id);

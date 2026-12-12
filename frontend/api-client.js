@@ -41,6 +41,7 @@ export function editBody(item, patch) {
       partIds.push(part.id);
     }
     if (item.type === 'Radio' && partIds.length !== 1) return { body: null, reason: 'Pick one option.' };
+    if (!partIds.length) return { body: null, reason: 'Pick at least one option.' };
     return { body: { author: AUTHOR, value: { partIds } } };
   }
   const text = Array.isArray(patch.value) ? patch.value.join(', ') : String(patch.value ?? '').trim();

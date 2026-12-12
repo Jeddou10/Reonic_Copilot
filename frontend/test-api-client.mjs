@@ -34,6 +34,7 @@ await check('edit bodies: option texts become option ids, free text stays text, 
   assert.deepEqual(editBody(box, { value: [box.parts[0].text, box.parts[1].text] }).body,
     { author: 'Installer', value: { partIds: [box.parts[0].id, box.parts[1].id] } });
   const text = byType('Freetext');
+  assert.deepEqual(editBody(box, { value: [] }), { body: null, reason: 'Pick at least one option.' });
   assert.deepEqual(editBody(text, { value: '80 cm wide, 190 cm high' }).body, { author: 'Installer', value: { text: '80 cm wide, 190 cm high' } });
   assert.deepEqual(editBody(radio, { status: 'Not applicable' }).body, { author: 'Installer', status: 'not_applicable' });
 });
