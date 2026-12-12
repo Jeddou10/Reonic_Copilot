@@ -10,12 +10,12 @@ import re
 from copilot.fusion.context import VOICE_PREFIX, Segment, VisitContext
 from copilot.fusion.models import Fact, SpeakerRole, Verification
 from copilot.fusion.normalize import (
-    conversion_factors,
     norm_id,
     norm_text,
     number_candidates,
     parse_date,
     parse_spelled_id,
+    quote_conversion_factors,
     quote_in,
 )
 from copilot.fusion.topics import Topic
@@ -119,8 +119,9 @@ def _roundtrip(fact: Fact, topic: Topic, quote: str) -> bool | None:
             return False
         v = float(fact.value)
         # rescale only by a real unit conversion into the topic's unit ("seventy centimetres" -> 0.7 m), never by an
-        # arbitrary power of ten (a pitch of 4 must not pass for "forty degrees")
-        factors = conversion_factors(topic.unit)
+        # arbitrary power of ten (a pitch of 4 must not pass for "forty degrees"), and only by the units the quote
+        # names: "Ten kilowatt hours." must not verify 10000 kWh through the Wh factor
+        factors = quote_conversion_factors(quote, topic.unit)
         if any(abs(c * f - v) <= 1e-6 * max(1.0, abs(v)) for c in cands for f in factors):
             return True
         # "ten, twelve metres?" recorded as 11
