@@ -4,7 +4,7 @@ Code only, no model call, $0. Each score is named after what it measures (Langfu
 
 - `evidence_dropped`, `answers_removed` (NUMERIC): the grounding verifier removed evidence that did not hold up, or a
   whole answer. Near-inventions caught at the last step; should stay 0, a rise means an earlier stage got worse.
-- `contract_errors` (NUMERIC): the output breaks the FilledChecklist contract. Must be 0.
+- `contract_errors` (NUMERIC): the output breaks the FilledChecklist or Fact Store snapshot contract. Must be 0.
 - `items_open_share` (NUMERIC 0-1): share of the items that apply (not `not_applicable`, signatures left out because
   they always wait for the customer) still `missing`, `needs_human` or `conflict`: the work left for the planner.
   Lower is not always better: an honest `needs_human` beats a wrong answer.

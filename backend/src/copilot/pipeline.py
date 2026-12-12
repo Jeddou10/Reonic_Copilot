@@ -55,6 +55,7 @@ from copilot.transcript import analyst, voice_notes
 PIPELINE_VERSION = "0.2.0"
 OUT_RUNS = REPO_ROOT / "out" / "runs"
 SCHEMA_PATH = REPO_ROOT / "contracts" / "filled_checklist.schema.json"
+FACT_STORE_SCHEMA_PATH = REPO_ROOT / "contracts" / "fact_store.schema.json"
 Mode = Literal["offline", "model", "cascade"]
 
 # ------------------------------------------------------------------------------------------------ result
@@ -390,7 +391,7 @@ def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bo
                       "hiddenItems": assembly.visibility.hidden, "undecidedItems": assembly.visibility.undecided},
         "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                 "newSpendUsd": filled["stats"]["costUsd"]},
-        "contractErrors": contract_errors(filled),
+        "contractErrors": contract_errors(filled) + fact_store_errors(store),
         **({"trace": trace_ref} if trace_ref else {}),
     }
     if run_dir is not None:
@@ -419,13 +420,26 @@ def photo_counts(analyses: list[PhotoAnalysis]) -> dict[str, Any]:
             "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]}
 
 
-def contract_errors(filled: dict) -> list[str]:
-    """Validation errors of the FilledChecklist against contracts/filled_checklist.schema.json (empty = valid)."""
+def _schema_errors(data: Any, schema_path: Path) -> list[str]:
     import jsonschema
 
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
     validator = jsonschema.Draft202012Validator(schema)
-    return [f"{'/'.join(map(str, e.absolute_path))}: {e.message}"[:300] for e in validator.iter_errors(filled)]
+    return [f"{'/'.join(map(str, e.absolute_path))}: {e.message}"[:300] for e in validator.iter_errors(data)]
+
+
+def contract_errors(filled: dict) -> list[str]:
+    """Validation errors of the FilledChecklist against contracts/filled_checklist.schema.json (empty = valid)."""
+    return _schema_errors(filled, SCHEMA_PATH)
+
+
+def fact_store_errors(store: FactStore) -> list[str]:
+    """Validation errors of the store snapshot (fact_store.json) against contracts/fact_store.schema.json, each
+    prefixed "fact_store: ", for run.json `contractErrors`. Never raises: a failing check is reported as an error."""
+    try:
+        return [f"fact_store: {e}"[:300] for e in _schema_errors(store.snapshot(), FACT_STORE_SCHEMA_PATH)]
+    except Exception as exc:  # noqa: BLE001 - the check must never crash a run
+        return [f"fact_store: snapshot could not be validated ({type(exc).__name__}: {exc})"[:300]]
 
 
 def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:
