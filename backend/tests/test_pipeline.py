@@ -84,9 +84,12 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     assert stages["grounding"] == "done" and "grounding.json" in names
     assert stages["flag_rules"] == "done"  # 9 flag rules ran on the (empty) Fact Store
     assert res.run["grounding"]["statusChanged"] == 0 and res.run["grounding"]["evidenceDropped"] == 0
-    # Offline: only Image items are answered, plus Signature items as needs_human (9 assembly); nothing else is invented.
-    types = {i["type"] for i in res.filled["items"].values()}
-    assert types == {"Image", "Signature"} and res.run["answeredItems"] == len(res.filled["items"])
+    # Offline: nothing was analysed, so every Radio, Checkbox and Freetext item is needs_human with no value (never
+    # missing, never filled, never left out); Image items come from the slots and Signature items from assembly.
+    assert res.run["answeredItems"] == len(res.filled["items"])
+    talk = [i for i in res.filled["items"].values() if i["type"] in ("Radio", "Checkbox", "Freetext")]
+    assert talk and all(i["status"] in ("needs_human", "not_applicable") and i["value"] is None for i in talk)
+    assert any("not analysed in this run" in (i["note"] or "") for i in talk)
     assert all(i["status"] == "needs_human" and i["value"] is None
                for i in res.filled["items"].values() if i["type"] == "Signature")
     assert stages["assembly"] == "done" and res.run["checklist"]["segments"] > 0
@@ -179,3 +182,16 @@ def test_non_finite_or_negative_max_usd_is_refused(tmp_path, bad):
             cli([str(tmp_path / "visit.json"), "--max-usd", str(bad)])
         assert exc.value.code == 2  # argparse error, before any visit is read
     assert make_llm("offline", 0.0) is None and make_llm("offline", None) is None  # valid values unchanged
+
+
+def test_planner_photos_fill_a_part_with_no_category_map_entry():
+    """Review of the every-item change: the planner's photo for an unmapped part was only in the evidence."""
+    from copilot.photos import slots as slotmod
+    from copilot.pipeline import apply_planner_photos
+    item = {"id": "img1", "type": "Image", "title": "Weird photos", "path": "0.0.0",
+            "parts": [{"id": "pA", "title": "Some unmapped wording", "required": True}]}
+    user = {"img1": {"itemId": "img1", "type": "Image", "status": "filled", "value": {"slots": {"pA": ["a.jpg"]}},
+                     "evidence": [{"type": "user", "author": "P"}], "history": []}}
+    (a,) = slotmod.image_answers(apply_planner_photos([], user, [item]), [item])
+    assert a["status"] == "filled" and a["value"] == {"slots": {"pA": ["a.jpg"]}}
+    assert apply_planner_photos([], {}, [item]) == []  # no planner photo: nothing is made up

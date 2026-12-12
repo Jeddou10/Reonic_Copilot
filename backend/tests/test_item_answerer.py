@@ -153,12 +153,27 @@ def test_nothing_known_is_missing_when_looked_for_and_left_out_when_not():
     a = answers(s)[listed["id"]]
     assert a["status"] == "missing" and a["value"] is None and a["confidence"] is None and a["evidence"] == []
     assert "Not found" in a["note"]
-    # talk was not analysed in this run: a talk-only item is not claimed missing
+    # talk was not analysed in this run: a talk-only item is not claimed missing, but it is listed (needs_human)
     result = answer_items(ITEMS, ITEM_MAP, s, {"photo"})
-    assert listed["id"] not in {x["itemId"] for x in result.answers}
+    out = {x["itemId"]: x for x in result.answers}
+    assert out[listed["id"]]["status"] == "needs_human" and out[listed["id"]]["value"] is None
+    assert "the conversation was not analysed" in out[listed["id"]]["note"]
     assert any(x["itemId"] == listed["id"] for x in result.report.left_out)
     # a photo-or-talk item with no photo fact is not missing yet either: the conversation was not read
-    assert item("Tile type")["id"] not in {x["itemId"] for x in result.answers}
+    assert out[item("Tile type")["id"]]["status"] == "needs_human"
+    # every fillable item is in the output, whatever happened to it
+    assert {x["itemId"] for x in result.answers} == {i["id"] for i in ITEMS if i["type"] in ("Radio", "Checkbox", "Freetext")}
+
+
+def test_an_item_no_topic_covers_is_needs_human_not_dropped():
+    """Another checklist's own wording: no hint matches, so no link. The item is needs_human with the reason."""
+    odd = {"id": "odd", "type": "Radio", "title": "A question no hint knows", "path": "0.0.0", "block": "", "segment": "",
+           "parts": [{"id": "odd-y", "text": "Yes"}, {"id": "odd-n", "text": "No"}]}
+    item_map, _ = build_item_topic_map([odd], hints=[])
+    result = answer_items([odd], item_map, store(), {"photo", "talk"})
+    (a,) = result.answers
+    assert a["status"] == "needs_human" and a["value"] is None and a["evidence"] == []
+    assert "cannot read this question" in a["note"] and result.report.statuses["needs_human"] == 1
 
 
 def test_a_multi_valued_topic_on_a_single_choice_item_goes_to_a_person():
