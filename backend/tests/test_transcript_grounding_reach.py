@@ -184,3 +184,98 @@ def test_a_digit_word_after_like_is_never_a_spelling_word(quote, wrong):
     store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {quote}.")], [
         candidate(2, quote, topic="meter.number", value=wrong)])
     assert not store.facts, report.refused
+
+
+# ------------------------------------------------------------------------------------------------ c-002: corrected timeline
+
+ANSWER = "That's too soon. Realistically, beginning of next year. So four, five, six months from now. Not before."
+QUOTE = "Realistically, beginning of next year. So four, five, six months from now."
+
+
+def _timeline(between):
+    segments = [INSTALLER, OWNER, ("I", "So. When do we install? That's the question."), *between, ("H", ANSWER)]
+    return _run(segments, [candidate(len(segments) - 1, QUOTE, topic="customer.timeline", value="4_6_months",
+                                     kind="wish", context=anchor(2, "When do we install?"))])
+
+
+@pytest.mark.parametrize("between", [
+    # c-002's real dialogue: no rule tells it from a change of subject, so it stays refused (DECISIONS)
+    [("H", "You won't get an answer from me today."), ("I", "Okay."), ("H", "When is your group installation?"),
+     ("I", "End of August, actually.")],
+    # review of PR #84: a homeowner's question, a question without "?", a consultant statement
+    [("H", "And how long until the subsidy is paid out?"), ("I", "Six to twelve months, sadly."), ("H", "Hm.")],
+    [("I", "And when does the electric car come"), ("H", "In spring."), ("I", "Okay.")],
+    [("I", "Let's look at the battery delivery first. That's about two, three months."), ("H", "Okay."),
+     ("I", "Right.")],
+])
+def test_a_customer_answer_far_from_its_question_is_refused(between):
+    store, report = _timeline(between)
+    assert not store.facts and report.refused["context_out_of_reach"] == 1
+
+
+def test_a_customer_answer_after_a_new_consultant_question_is_refused():
+    store, report = _timeline([("H", "You won't get an answer from me today."), ("I", "Okay."),
+                               ("I", "And what budget did you have in mind?"), ("H", "Let me talk to my wife."),
+                               ("I", "Sure.")])
+    assert not store.facts and report.refused["context_out_of_reach"] == 1
+
+
+# ------------------------------------------------------------------------------------------------ p-003, c-003, s-002: changes of mind
+
+ASKED = ("I", "When would you want it done?")
+ASAP = ("H", "Before the heating season. As soon as possible.")
+
+
+def test_a_change_of_mind_supersedes_the_earlier_wish():
+    """p-003: "Let's be realistic." links the later wish to the earlier one like a correction word, and the question
+    four turns back is in reach through the answer it revises (question -> answer -> revision, each within 3)."""
+    segments = [INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."), ("H", "Two building sites running."),
+                ("H", "Let's be realistic. Two, three months from now.")]
+    store, report = _run(segments, [
+        candidate(3, "As soon as possible.", topic="customer.timeline", value="asap", kind="wish",
+                  context=anchor(2, "When would you want it done?")),
+        candidate(6, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?"), replaces=anchor(3, "As soon as possible."))])
+    later = next(f for f in store.facts.values() if f.value == "2_3_months")
+    earlier = next(f for f in store.facts.values() if f.value == "asap")
+    assert later.supersedes == earlier.id, report.refused
+
+
+def test_a_change_of_mind_whose_earlier_wish_is_no_fact_stands_as_said():
+    """c-003, s-002: the model links the correction, but the earlier wish was not recorded in this window."""
+    segments = [INSTALLER, OWNER, ASKED, ASAP, ("H", "True. Then before the car comes. Two, three months from now.")]
+    store, report = _run(segments, [
+        candidate(4, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?"), replaces=anchor(3, "As soon as possible."))])
+    assert [(f.value, f.supersedes) for f in store.facts.values()] == [("2_3_months", None)], report.refused
+
+
+def test_an_object_correction_still_needs_a_correction_word_and_its_old_fact():
+    segments = [INSTALLER, OWNER, ("I", "The roof is 35 degrees."), ("I", "Let's be realistic, 30 degrees.")]
+    store, report = _run(segments, [
+        candidate(3, "30 degrees", value=30, replaces=anchor(2, "35 degrees"))])
+    assert not store.facts and report.refused["unverified_correction"] == 1
+
+
+
+def test_a_far_revision_whose_earlier_answer_is_no_fact_is_refused():
+    """The chain question -> answer -> revision needs the answer as a recorded fact on the same topic."""
+    segments = [INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."), ("H", "Two building sites running."),
+                ("H", "Let's be realistic. Two, three months from now.")]
+    store, report = _run(segments, [
+        candidate(6, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?"), replaces=anchor(3, "As soon as possible."))])
+    assert not store.facts and report.refused["unverified_correction"] == 1
+
+
+def test_a_revision_word_next_to_a_hedge_links_nothing():
+    """Review of PR #84: "Eigentlich egal, vielleicht auch später" is no change of mind."""
+    segments = [INSTALLER, OWNER, ASKED, ("H", "Two, three months from now."),
+                ("H", "Honestly, to be honest, maybe later.")]
+    store, report = _run(segments, [
+        candidate(3, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?")),
+        candidate(4, "maybe later", topic="customer.timeline", value="later", kind="wish",
+                  context=anchor(2, "When would you want it done?"),
+                  replaces=anchor(3, "Two, three months from now."))])
+    assert not any(f.supersedes for f in store.facts.values()), report.refused

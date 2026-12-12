@@ -3093,10 +3093,10 @@
             },
             {
               "id": "llm.tracing",
-              "title": "Langfuse trace of every model call (photo, output, tokens, cost), off without keys",
+              "title": "Langfuse: one trace per visit, a span per stage, every model call (photo, text, voice) a generation; off without keys",
               "status": "done",
               "task": "A1",
-              "detail": "Each vision_json call (cache hits too) is a Langfuse generation; tracer.run(name, session_id=visit) groups a visit into one trace. Never breaks a run: SDK errors are logged once and ignored.",
+              "detail": "run_visit opens one site-visit trace (session = visit id, environment from LANGFUSE_ENVIRONMENT, visit summary as input and checklist outcome as output); each stage is a span; vision_json, text_json (system/user messages) and transcribe_audio (no recording, no file name) are generations, cache hits too; thread pools keep the trace via context_map. Never breaks a run: SDK errors are logged once and ignored. Checked on c-001: 76 observations, 65 generations all nested in their stage.",
               "files": [
                 "backend/src/copilot/llm/tracing.py",
                 "backend/tests/test_tracing.py"
@@ -3226,23 +3226,61 @@
             {
               "id": "api.module",
               "title": "API implemented (not a stub)",
-              "status": "todo",
+              "status": "done",
               "task": "A5",
+              "detail": "copilot.api: create_app(run_fn, mode, out_root, ...) factory + module-level app for `uv run uvicorn copilot.api:app --port 8000` (one process, no --workers). GET /api/health; CORS from COPILOT_API_CORS_ORIGINS, no credentials; 413 above COPILOT_API_MAX_FILE_MB / COPILOT_API_MAX_UPLOAD_MB. Tests run offline or with a fake run function, never a model call.",
               "detect": {
                 "module": "backend/src/copilot/api"
-              }
+              },
+              "files": [
+                "backend/src/copilot/api/__init__.py",
+                "backend/src/copilot/api/state.py",
+                "backend/src/copilot/api/schemas.py",
+                "backend/src/copilot/config.py"
+              ],
+              "tests": [
+                "backend/tests/test_api.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "api.visit",
               "title": "Create a visit and upload photos, transcript, audio",
-              "status": "todo",
-              "task": "A5"
+              "status": "done",
+              "task": "A5",
+              "detail": "POST /api/visits (multipart: visitId, meta, photos, transcript or transcriptText JSON, checklist (default the example checklist, with a warning), voiceNotes) via copilot.ingest.from_uploads: 422 with every problem at once, 409 id taken. POST /api/visits/from-testcase/{caseId}. GET /api/visits, GET /api/visits/{id}. GET /api/visits/{id}/photos/{name} serves only the visit's own photo names. Manifest out/visits/<id>/visit.json; after a restart a visit is rebuilt by a cache-only rerun ($0).",
+              "detect": {
+                "grep": "@app\\.post\\(\"/api/visits\", status_code=201\\)",
+                "path": "backend/src/copilot/api/__init__.py"
+              },
+              "files": [
+                "backend/src/copilot/api/__init__.py",
+                "backend/src/copilot/api/state.py"
+              ],
+              "tests": [
+                "backend/tests/test_api.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "api.run",
               "title": "Run the pipeline and get the result",
-              "status": "todo",
-              "task": "A5"
+              "status": "done",
+              "task": "A5",
+              "detail": "POST /api/visits/{id}/run: 202 on one worker thread (runs never overlap), ?wait=true for tests and scripts, 409 when queued or running; status created/queued/running/done/failed, a failed run carries the error. Cost safety: maxUsd defaults to 0 (cache only); 403 while COPILOT_API_MAX_USD is 0, 422 above it. GET /api/visits/{id}/result: FilledChecklist + run summary + costSafety (spend, calls, cache hits, what was refused, complete). Live c-001: $0, 65/65 cache hits, 61/61 items identical to the CLI.",
+              "detect": {
+                "tests": "backend/tests/test_api.py",
+                "min": 15
+              },
+              "files": [
+                "backend/src/copilot/api/__init__.py",
+                "backend/src/copilot/api/state.py",
+                "backend/src/copilot/api/schemas.py"
+              ],
+              "tests": [
+                "backend/tests/test_api.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "api.patch",

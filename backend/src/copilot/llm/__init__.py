@@ -10,7 +10,7 @@ from copilot.llm.cascade import CascadeResult, Rung, Step, run_cascade
 from copilot.llm.client import LLM, LLMConfigError, LLMResult
 from copilot.llm.cost import BudgetExceeded, CostLog
 from copilot.llm.prompts import Prompt, load_prompt
-from copilot.llm.tracing import Tracer
+from copilot.llm.tracing import Tracer, context_map
 
 __all__ = ["LLM", "BudgetExceeded", "CascadeResult", "CostLog", "LLMConfigError", "LLMResult", "Prompt", "Rung", "Step",
-           "Tracer", "TranscriptionError", "load_prompt", "run_cascade"]
+           "Tracer", "TranscriptionError", "context_map", "load_prompt", "run_cascade"]

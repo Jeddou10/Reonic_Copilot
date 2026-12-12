@@ -1,0 +1,386 @@
+"""A5 API (copilot.api): create a visit from uploads or a test case, run it on one worker thread, poll its status, get
+the FilledChecklist with a cost-safety block, serve its photos, rebuild it after a restart. Offline: the app runs in
+mode "offline" or with an injected fake run function, so no test ever makes an LLM object or a network call."""
+from __future__ import annotations
+
+import io
+import json
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from copilot import api as api_mod
+from copilot import pipeline
+from copilot.api import create_app
+from copilot.config import REPO_ROOT
+from copilot.ingest import load as load_mod
+
+RAW_CHECKLIST = REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json"
+C001 = REPO_ROOT / "data" / "testcases" / "c-001-hoffmann-heatpump" / "visit.json"
+needs_raw = pytest.mark.skipif(not RAW_CHECKLIST.exists() or not (REPO_ROOT / "data" / "raw" / "images").is_dir(),
+                               reason="run scripts/setup_data.py first")
+
+SEGMENTS = {"segments": [{"timeSeconds": 0.0, "speaker": "Consultant", "text": "Hello."},
+                         {"timeSeconds": 4.5, "speaker": "Homeowner", "text": "The roof is tiled."}]}
+CHECKLIST = {"type": "h360Offer", "blocks": [{"name": "B", "segments": [{"name": "S", "items": [
+    {"id": "t1", "type": "Title", "title": "Roof"},
+    {"id": "r1", "type": "Radio", "title": "Roof type", "parts": [{"id": "p1", "text": "Tile"},
+                                                                {"id": "p2", "text": "Slate"}]},
+]}]}]}
+
+
+def jpeg(seed: int) -> bytes:
+    """A small, valid, unique JPEG (noise, so two seeds never give byte-identical photos)."""
+    rng = np.random.default_rng(seed)
+    buf = io.BytesIO()
+    Image.fromarray(rng.integers(60, 200, (120, 160, 3), dtype=np.uint8)).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def as_json(data) -> bytes:
+    return json.dumps(data).encode("utf-8")
+
+
+@pytest.fixture(autouse=True)
+def no_repo_out(tmp_path, monkeypatch):
+    """Loader copies made outside the API's own folders land in tmp_path, never in the repo's out/; no model."""
+    monkeypatch.setattr(load_mod, "OUT_VISITS", tmp_path / "ingest-visits")
+
+    def no_llm(*_a, **_k):
+        raise AssertionError("an API test tried to make an LLM client")
+
+    monkeypatch.setattr(pipeline, "make_llm", no_llm)
+
+
+@pytest.fixture
+def default_checklist(tmp_path) -> Path:
+    path = tmp_path / "default-checklist.json"
+    path.write_text(json.dumps(CHECKLIST), encoding="utf-8")
+    return path
+
+
+def make(tmp_path: Path, default_checklist: Path | None = None, **kw) -> TestClient:
+    kw.setdefault("mode", "offline")
+    kw.setdefault("spend_allowed_usd", 0.0)
+    return TestClient(create_app(out_root=tmp_path / "out", default_checklist=default_checklist, **kw))
+
+
+def upload(client: TestClient, visit_id: str = "v1", *, photos=(1, 2), checklist=CHECKLIST, transcript=SEGMENTS,
+           **extra):
+    files = [("photos", (f"IMG_{i}.jpg", jpeg(i), "image/jpeg")) for i in photos]
+    if checklist is not None:
+        files.append(("checklist", ("checklist.json", as_json(checklist), "application/json")))
+    if transcript is not None:
+        files.append(("transcript", ("transcript.json", as_json(transcript), "application/json")))
+    return client.post("/api/visits", data={"visitId": visit_id, **extra}, files=files)
+
+
+class FakeRun:
+    """Records every call; returns a minimal PipelineResult-like object; can block on an Event or raise."""
+
+    def __init__(self, *, block: threading.Event | None = None, error: Exception | None = None):
+        self.calls: list[dict] = []
+        self.block, self.error = block, error
+        self.started = threading.Event()
+
+    def __call__(self, visit, *, mode, max_usd, out_root):
+        self.calls.append({"visit": visit.visit_id, "mode": mode, "max_usd": max_usd, "out_root": out_root})
+        self.started.set()
+        if self.block is not None:
+            self.block.wait(10)
+        if self.error is not None:
+            raise self.error
+        run = {"maxUsd": max_usd, "mode": mode, "stages": [], "warnings": [], "voiceNotes": [],
+               "answeredItems": 0, "checklistItems": 1, "photos": {"total": 0, "modelFailed": []},
+               "llm": {"calls": 0, "cacheHits": 0, "newSpendUsd": 0.0}, "contractErrors": []}
+        return SimpleNamespace(filled={"visitId": visit.visit_id, "items": {}, "flags": [], "followUps": [],
+                                       "photos": [], "stats": {"durationS": 0.1}},
+                               run=run, run_dir=None, visit=visit)
+
+
+# ------------------------------------------------------------------------------------------------ health, create
+
+def test_module_app_and_health(tmp_path):
+    assert api_mod.app is not None
+    r = make(tmp_path).get("/api/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True and body["spendAllowedUsd"] == 0 and body["pipelineVersion"] == pipeline.PIPELINE_VERSION
+
+
+def test_create_visit_from_uploads(tmp_path):
+    c = make(tmp_path)
+    r = upload(c, "v1", meta=json.dumps({"homeowner": "Fictional Person"}))
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["visitId"] == "v1" and body["status"] == "created"
+    assert body["photos"] == ["IMG_1.jpg", "IMG_2.jpg"] and body["hasTranscript"] is True
+    assert body["meta"] == {"homeowner": "Fictional Person"} and body["run"] is None
+    manifest = json.loads((tmp_path / "out" / "visits" / "v1" / "visit.json").read_text(encoding="utf-8"))
+    assert [Path(p).name for p in manifest["photos"]] == ["IMG_1.jpg", "IMG_2.jpg"]
+    assert Path(manifest["checklist"]).is_file() and Path(manifest["transcript"]).is_file()
+    assert manifest["latestRun"] is None
+    listed = c.get("/api/visits").json()
+    assert [v["visitId"] for v in listed] == ["v1"]
+    assert c.get("/api/visits/v1").json()["status"] == "created"
+
+
+def test_bad_uploads_give_422_with_every_problem(tmp_path):
+    c = make(tmp_path)
+    heic = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 32
+    files = [("photos", ("notes.jpg", b"this is text, not a photo", "image/jpeg")),
+             ("photos", ("IMG_9.heic", heic, "image/heic")),
+             ("transcript", ("t.json", as_json({"text": "free text"}), "application/json")),
+             ("checklist", ("c.json", as_json(CHECKLIST), "application/json"))]
+    r = c.post("/api/visits", data={"visitId": "Bad Visit"}, files=files)
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    text = " | ".join(detail["problems"])
+    assert "notes.jpg" in text and "HEIC" in text and "t.json" in text, text
+    assert any("bad-visit" in w for w in detail["warnings"])
+    assert not (tmp_path / "out" / "visits" / "bad-visit" / "visit.json").exists()
+    assert c.get("/api/visits").json() == []
+
+
+def test_missing_checklist_uses_the_default_with_a_warning(tmp_path, default_checklist):
+    c = make(tmp_path, default_checklist)
+    r = upload(c, "v2", checklist=None)
+    assert r.status_code == 201, r.text
+    assert any("default-checklist.json" in w for w in r.json()["warnings"])
+
+
+def test_missing_checklist_without_a_default_is_422(tmp_path):
+    r = upload(make(tmp_path, tmp_path / "nope.json"), "v3", checklist=None)
+    assert r.status_code == 422 and "checklist" in " ".join(r.json()["detail"]["problems"])
+
+
+def test_transcript_text_must_be_json(tmp_path):
+    c = make(tmp_path)
+    bad = upload(c, "v4", transcript=None, transcriptText="Consultant: hello. Homeowner: the roof is tiled.")
+    assert bad.status_code == 422 and "transcript JSON" in " ".join(bad.json()["detail"]["problems"])
+    ok = upload(c, "v5", transcript=None, transcriptText=json.dumps(SEGMENTS))
+    assert ok.status_code == 201 and ok.json()["hasTranscript"] is True
+
+
+def test_meta_must_be_a_json_object(tmp_path):
+    r = upload(make(tmp_path), "v6", meta="[1, 2]")
+    assert r.status_code == 422
+
+
+def test_duplicate_visit_id_is_409(tmp_path):
+    c = make(tmp_path)
+    assert upload(c, "v1").status_code == 201
+    assert upload(c, "V1").status_code == 409  # the same slug
+
+
+def test_too_large_file_and_body_are_413(tmp_path):
+    small = make(tmp_path, max_file_mb=0.001)  # about 1 kB per file
+    r = upload(small, "big")
+    assert r.status_code == 413 and "IMG_1.jpg" in r.json()["detail"]
+    tiny = make(tmp_path, max_upload_mb=0.001)
+    assert upload(tiny, "big2").status_code == 413
+
+
+# ------------------------------------------------------------------------------------------------ run, result
+
+def test_run_wait_gives_a_contract_valid_result_with_cost_safety(tmp_path):
+    c = make(tmp_path)
+    upload(c, "v1")
+    r = c.post("/api/visits/v1/run?wait=true", json={})
+    assert r.status_code == 200, r.text
+    summary = r.json()
+    assert summary["status"] == "done" and summary["error"] is None
+    assert summary["run"]["contractErrors"] == [] and summary["run"]["costSafety"]["maxUsd"] == 0
+    res = c.get("/api/visits/v1/result")
+    assert res.status_code == 200
+    body = res.json()
+    assert pipeline.contract_errors(body["filled"]) == []
+    cs = body["costSafety"]
+    assert {"newSpendUsd", "calls", "cacheHits", "refused", "complete", "message", "budget"} <= set(cs)
+    assert cs["newSpendUsd"] == 0 and cs["complete"] is False and "offline" in cs["message"].lower()
+    manifest = json.loads((tmp_path / "out" / "visits" / "v1" / "visit.json").read_text(encoding="utf-8"))
+    assert manifest["latestRun"]["runDir"]
+
+
+def test_run_without_wait_is_202_then_done(tmp_path):
+    fake = FakeRun()
+    c = make(tmp_path, run_fn=fake)
+    upload(c, "v1")
+    r = c.post("/api/visits/v1/run")
+    assert r.status_code == 202 and r.json()["status"] in ("queued", "running", "done")
+    app_state = c.app.state.visits
+    app_state.wait("v1", timeout=10)
+    assert c.get("/api/visits/v1").json()["status"] == "done"
+    assert fake.calls[0]["max_usd"] == 0 and fake.calls[0]["mode"] == "offline"
+
+
+def test_second_run_while_running_is_409_and_runs_never_overlap(tmp_path):
+    gate = threading.Event()
+    fake = FakeRun(block=gate)
+    c = make(tmp_path, run_fn=fake)
+    upload(c, "v1")
+    upload(c, "v2", photos=(3,))
+    assert c.post("/api/visits/v1/run").status_code == 202
+    assert fake.started.wait(5)
+    assert c.get("/api/visits/v1").json()["status"] == "running"
+    assert c.post("/api/visits/v1/run").status_code == 409
+    assert c.post("/api/visits/v2/run").status_code == 202
+    assert c.get("/api/visits/v2").json()["status"] == "queued"  # one worker: v2 waits for v1
+    assert c.get("/api/visits/v1/result").status_code == 409
+    gate.set()
+    c.app.state.visits.wait("v2", timeout=10)
+    assert [call["visit"] for call in fake.calls] == ["v1", "v2"]
+    assert c.get("/api/visits/v1").json()["status"] == "done"
+
+
+def test_spend_switch(tmp_path):
+    fake = FakeRun()
+    off = make(tmp_path, run_fn=fake)
+    upload(off, "v1")
+    r = off.post("/api/visits/v1/run?wait=true", json={"maxUsd": 1})
+    assert r.status_code == 403 and "COPILOT_API_MAX_USD" in r.json()["detail"]
+    assert off.post("/api/visits/v1/run?wait=true", json={"maxUsd": -1}).status_code == 422
+    assert fake.calls == []
+
+    on = make(tmp_path, run_fn=fake, spend_allowed_usd=2.0)  # same out/: the visit is rebuilt from disk
+    assert on.post("/api/visits/v1/run?wait=true", json={"maxUsd": 3}).status_code == 422
+    r = on.post("/api/visits/v1/run?wait=true", json={"maxUsd": 1})
+    assert r.status_code == 200, r.text
+    assert fake.calls[-1]["max_usd"] == 1
+    assert on.get("/api/health").json()["spendAllowedUsd"] == 2.0
+
+
+def test_failed_run_is_failed_not_running(tmp_path):
+    c = make(tmp_path, run_fn=FakeRun(error=RuntimeError("boom")))
+    upload(c, "v1")
+    r = c.post("/api/visits/v1/run?wait=true")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "failed" and "RuntimeError: boom" in body["error"]
+    res = c.get("/api/visits/v1/result")
+    assert res.status_code == 409 and res.json()["detail"]["status"] == "failed"
+
+
+def test_unknown_visit_is_404_and_result_before_run_is_409(tmp_path):
+    c = make(tmp_path)
+    for method, path in [("get", "/api/visits/nope"), ("post", "/api/visits/nope/run"),
+                         ("get", "/api/visits/nope/result"), ("get", "/api/visits/nope/photos/IMG_1.jpg")]:
+        assert getattr(c, method)(path).status_code == 404, path
+    upload(c, "v1")
+    r = c.get("/api/visits/v1/result")
+    assert r.status_code == 409 and r.json()["detail"]["status"] == "created"
+
+
+# ------------------------------------------------------------------------------------------------ photos, restart
+
+def test_photo_bytes_only_for_visit_photos(tmp_path):
+    c = make(tmp_path)
+    upload(c, "v1")
+    r = c.get("/api/visits/v1/photos/IMG_1.jpg")
+    assert r.status_code == 200 and r.content == jpeg(1)
+    assert r.headers["content-type"] == "image/jpeg" and r.headers["x-content-type-options"] == "nosniff"
+    assert c.get("/api/visits/v1/photos/IMG_7.jpg").status_code == 404
+    assert c.get("/api/visits/v1/photos/..%5C..%5Cvisit.json").status_code == 404
+    assert c.get("/api/visits/v1/photos/..%2Fvisit.json").status_code == 404
+
+
+def test_restart_rebuilds_the_result_from_disk(tmp_path):
+    first = make(tmp_path)
+    upload(first, "v1")
+    upload(first, "v2", photos=(3,))
+    before = first.post("/api/visits/v1/run?wait=true").json()
+    assert before["status"] == "done"
+    items = first.get("/api/visits/v1/result").json()["filled"]["items"]
+
+    second = make(tmp_path)  # a new process on the same out/
+    listed = {v["visitId"]: v["status"] for v in second.get("/api/visits").json()}
+    assert listed == {"v1": "stored", "v2": "stored"}
+    assert second.get("/api/visits/v1").json()["status"] in ("queued", "running", "done")  # touching it rebuilds
+    second.app.state.visits.wait("v1", timeout=20)
+    after = second.get("/api/visits/v1").json()
+    assert after["status"] == "done" and after["run"]["rebuilt"] is True
+    assert after["run"]["runDir"] == before["run"]["runDir"]  # a rebuild saves no new run folder
+    assert second.get("/api/visits/v1/result").json()["filled"]["items"] == items
+    assert second.get("/api/visits/v2").json()["status"] == "created"  # never run: nothing to rebuild
+    assert second.get("/api/visits/v1/photos/IMG_1.jpg").status_code == 200
+    assert upload(second, "v1").status_code == 409
+
+
+def test_restart_with_missing_files_is_failed_with_the_reason(tmp_path):
+    first = make(tmp_path)
+    upload(first, "v1")
+    for p in json.loads((tmp_path / "out" / "visits" / "v1" / "visit.json").read_text(encoding="utf-8"))["photos"]:
+        Path(p).unlink()
+    second = make(tmp_path)
+    body = second.get("/api/visits/v1").json()
+    assert body["status"] == "failed" and "IMG_1.jpg" in body["error"]
+
+
+# ------------------------------------------------------------------------------------------------ test cases
+
+def test_from_testcase_unknown_is_404(tmp_path):
+    c = make(tmp_path)
+    assert c.post("/api/visits/from-testcase/nope").status_code == 404
+    assert c.post("/api/visits/from-testcase/_template").status_code == 404
+    assert c.post("/api/visits/from-testcase/..%5C..%5Cdata").status_code == 404
+
+
+@needs_raw
+def test_from_testcase_runs_offline(tmp_path):
+    c = make(tmp_path)
+    r = c.post("/api/visits/from-testcase/c-001-hoffmann-heatpump?visitId=hoffmann")
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["visitId"] == "hoffmann" and len(body["photos"]) == 12 and body["source"] == "testcase:c-001-hoffmann-heatpump"
+    done = c.post("/api/visits/hoffmann/run?wait=true").json()
+    assert done["status"] == "done" and done["run"]["contractErrors"] == []
+    assert c.post("/api/visits/from-testcase/c-001-hoffmann-heatpump?visitId=hoffmann").status_code == 409
+
+
+@needs_raw
+def test_real_upload_of_c001_matches_the_offline_pipeline(tmp_path):
+    from copilot.pipeline import VisitInput, run_visit
+
+    manifest = json.loads(C001.read_text(encoding="utf-8"))
+    files = [("photos", (Path(p).name, (REPO_ROOT / p).read_bytes(), "image/jpeg")) for p in manifest["photos"]]
+    files.append(("transcript", ("transcript-3.json", (REPO_ROOT / manifest["transcript"]).read_bytes(),
+                                 "application/json")))
+    c = make(tmp_path, RAW_CHECKLIST)
+    r = c.post("/api/visits", data={"visitId": "c-001-hoffmann-heatpump"}, files=files)
+    assert r.status_code == 201, r.text
+    assert c.post("/api/visits/c-001-hoffmann-heatpump/run?wait=true").json()["status"] == "done"
+    got = c.get("/api/visits/c-001-hoffmann-heatpump/result").json()["filled"]["items"]
+    want = run_visit(VisitInput.from_visit_json(C001), mode="offline", out_root=None).filled["items"]
+    assert {k: (v["status"], v.get("value")) for k, v in got.items()} == \
+           {k: (v["status"], v.get("value")) for k, v in want.items()}
+
+
+# ------------------------------------------------------------------ review of PR 1 (minor findings)
+
+
+def test_ids_without_letters_or_digits_get_unique_ids(tmp_path):
+    client = make(tmp_path)
+    a, b = upload(client, "!!!"), upload(client, "???", photos=(3,))
+    assert a.status_code == b.status_code == 201
+    assert a.json()["visitId"] != b.json()["visitId"] and a.json()["visitId"].startswith("visit-")
+
+
+def test_rebuild_uses_the_mode_of_the_original_run(tmp_path):
+    seen: list[str] = []
+
+    def fake_run(visit, *, mode, max_usd, out_root):
+        seen.append(mode)
+        return pipeline.run_visit(visit, mode="offline", max_usd=max_usd, out_root=out_root)
+
+    first = make(tmp_path, mode="cascade", run_fn=fake_run)
+    upload(first, "v1")
+    assert first.post("/api/visits/v1/run?wait=true", json={"maxUsd": 0, "mode": "model"}).json()["status"] == "done"
+    second = make(tmp_path, mode="cascade", run_fn=fake_run)
+    second.get("/api/visits/v1")
+    second.app.state.visits.wait("v1", timeout=20)
+    assert seen == ["model", "model"]
