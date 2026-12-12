@@ -225,3 +225,17 @@ def test_the_planners_photos_win_over_the_suggestion():
     answer = next(a for a in checked.answers if a["itemId"] == r.slot.item_id)
     assert answer["status"] == "filled" and answer["value"]["slots"][r.slot.part_id] == ["roof1.jpg"]
     assert "Suggested" not in (answer["note"] or "")
+
+
+def test_a_clear_no_in_a_voice_note_is_enough_no_photo_needed():
+    """User request 12 Dec: when a question already has a clear "no" (here from the consultant's voice note), the
+    photo slot for that system is not waited for: it is suggested not applicable, with the note as evidence."""
+    s = store()
+    memo = "There is no solar thermal system on this house."
+    s.context.add_voice_note("memo.m4a", {"segments": [{"timeSeconds": 1.0, "text": memo}]})
+    res = s.record_fact({"topic": TOPIC, "value": False, "kind": "stated", "extractedBy": {"stage": "transcript_analyst"},
+                         "evidence": [{"type": "voice_note", "file": "memo.m4a", "segments": [0], "quote": memo}]})
+    assert res.ok, res.reasons
+    r = recheck(s)
+    assert r.status == "not_applicable", r.notes
+    assert [(e["type"], e["file"]) for e in r.evidence] == [("voice_note", "memo.m4a")]

@@ -21,7 +21,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from copilot.config import REPO_ROOT, settings
+from copilot.config import REPO_ROOT, lowered, settings
 from copilot.llm.cost import max_usd_arg
 from copilot.photos import slots as slotmod
 from copilot.photos.models import PhotoAnalysis
@@ -78,7 +78,7 @@ def main() -> int:
         from copilot.photos.panels import panel_checker
         log = CostLog(settings.copilot_cache_dir / "cost_log.jsonl")
         spent = log.total_usd()
-        cfg = settings.model_copy(update={"copilot_machine_budget_usd": min(settings.copilot_machine_budget_usd,
+        cfg = settings.model_copy(update={"copilot_machine_budget_usd": lowered(settings.copilot_machine_budget_usd,
                                                                            spent + args.max_usd)})
         llm = LLM(cfg)
         check = slotmod.strong_checker(llm) if args.check else None
