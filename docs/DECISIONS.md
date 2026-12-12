@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Photo slots for any checklist: a part is found by its title when its id is unknown (B3)
+
+- **Decided:** `load_slots` looks a checklist Image part up by its id in `data/catalog/slot_category_map.json` and, when the id is unknown (any checklist other than the example), by its part title: the same words (case, punctuation and a plural -s ignored), or a map title of 25+ characters that the part title extends. Anything else is reported as "no category map entry", never guessed. A match that is not word-for-word is reported in the warnings. A title whose map entries disagree on categories, `verify` or note matches nothing.
+- **Why:** the testing session found that the map is keyed by the example checklist's part ids, so a new checklist got no photo slots at all: every part was "no category map entry". The challenge asks for any checklist.
+- **Rejected:** the item map's similarity ratio (0.88): a review found that sibling parts differ by one word or digit, so "Location of the heat pump outdoor unit" took the indoor categories and "Meter 1.8.0" the 2.8.0 `verify` (wrong reading confirmed by the strong check); regenerating the map per checklist (`scripts/build_slot_category_map.py` needs a person to run it and fails on unknown titles); keying the map by title only (ids stay exact for the example checklist).
+- Owner: B3 (supervisor session, from the tester's report).
+
 ## 2026-12-12 — Second meter or tank: its own entity; ids are never corrected automatically (C3)
 
 - **Problem (gap analysis on real data):** the consultant reads the main meter's number and then the attic meter's (transcript 1, #151 and #155; transcript 2, #118 and #121, the mother's meter). Recorded on the default `meter:main`, the same-speaker correction chain took the later number as a correction: "Meter number" was filled with the attic meter (c-002 and c-003 expect the main meter `1ESY...`). The same happens to the tank volume in transcript 2, #154 ("Three hundred litres... the boiler has another two hundred" -> 200; c-003 expects 300).
