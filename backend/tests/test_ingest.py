@@ -298,3 +298,56 @@ def test_create_store_required_topics():
     assert ing.store.required_topics  # the example checklist has required items with topics
     assert all(ing.store.context.has_photo(p.name) for p in vin.photos) and len(vin.photos) == 48
     assert len(ing.store.context.segments) == 324
+
+
+# ------------------------------------------------------------------ review of PR 1 (six minor findings)
+
+
+def test_bom_removal_is_a_warning(tmp_path):
+    t = write(tmp_path / "t.json", {"segments": SEGMENTS}, bom=True)
+    assert any("byte order mark" in w for w in load(tmp_path, t).warnings)
+
+
+def test_deeply_nested_json_is_a_problem_not_a_crash(tmp_path):
+    t = write(tmp_path / "t.json", "[" * 100000 + "]" * 100000)
+    assert any("nested too deeply" in p for p in load(tmp_path, t).problems())
+
+
+@pytest.mark.parametrize("time", [-3, "-3"])
+def test_negative_times_are_refused_both_ways(tmp_path, time):
+    t = write(tmp_path / "t.json", {"segments": [{"timeSeconds": time, "speaker": "A", "text": "Hi."}]})
+    vin = load(tmp_path, t)
+    assert vin.problems() or any("time" in w for w in vin.warnings)
+    assert ingest.transcript.parse_time(time) is None
+
+
+def test_non_text_visit_id_gives_a_warning(tmp_path):
+    t = write(tmp_path / "case" / "t.json", {"segments": SEGMENTS})
+    c = write(tmp_path / "case" / "c.json", small_checklist())
+    v = write(tmp_path / "case" / "visit.json", {"visitId": 12, "checklist": str(c), "transcript": str(t), "photos": []})
+    vin = load_visit_json(v)
+    assert vin.visit_id == "case" and any("visitId 12" in w for w in vin.warnings)
+
+
+@pytest.mark.parametrize("bad", [{"name": 5}, {"conditionalAction": "x"}])
+def test_checklist_fields_later_stages_read_are_checked(bad):
+    data = small_checklist()
+    data["blocks"][0].update(bad)
+    assert check_checklist(data, "c.json")
+
+
+def test_cli_keeps_voice_notes_listed_in_visit_json(tmp_path, monkeypatch):
+    audio = tmp_path / "memo.m4a"
+    audio.write_bytes(b"\0")
+    c = write(tmp_path / "c.json", small_checklist())
+    v = write(tmp_path / "visit.json", {"visitId": "v1", "checklist": str(c), "photos": [], "voiceNotes": [str(audio)]})
+    seen = {}
+
+    def fake_run(visit, **kw):
+        seen["notes"] = list(visit.raw_voice_notes)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(pipeline, "run_visit", fake_run)
+    with pytest.raises(SystemExit):
+        pipeline.main([str(v), "--mode", "offline"])
+    assert [p.name for p in seen["notes"]] == ["memo.m4a"]

@@ -17,6 +17,15 @@ def _is_id(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _node_problems(node: dict, name: str, where: str) -> list[str]:
+    """Fields later stages read as text or as an object (`mapping.scope_topic`, the condition engine)."""
+    out = [f"{name}: {where} has a {key} that is not text" for key in ("name", "title")
+           if node.get(key) is not None and not isinstance(node[key], str)]
+    if node.get("conditionalAction") is not None and not isinstance(node["conditionalAction"], dict):
+        out.append(f"{name}: {where} has a conditionalAction that is not an object")
+    return out
+
+
 def check_checklist(data: Any, name: str = "checklist") -> list[str]:
     """Problems that would crash or silently empty the pipeline (empty = usable)."""
     if not isinstance(data, dict) or not isinstance(data.get("blocks"), list):
@@ -30,16 +39,19 @@ def check_checklist(data: Any, name: str = "checklist") -> list[str]:
         if not isinstance(block, dict) or not isinstance(block.get("segments", []), list):
             problems.append(f"{name}: {where} is not a block with a segments list")
             continue
+        problems += _node_problems(block, name, where)
         for si, seg in enumerate(block.get("segments", [])):
             where = f"block {bi} > segment {si}"
             if not isinstance(seg, dict) or not isinstance(seg.get("items", []), list):
                 problems.append(f"{name}: {where} is not a segment with an items list")
                 continue
+            problems += _node_problems(seg, name, where)
             for ii, item in enumerate(seg.get("items", [])):
                 where = f"block {bi} > segment {si} > item {ii}"
                 if not isinstance(item, dict):
                     problems.append(f"{name}: {where} is not an object")
                     continue
+                problems += _node_problems(item, name, where)
                 if not _is_id(item.get("id")):
                     problems.append(f"{name}: {where} has no id")
                 else:

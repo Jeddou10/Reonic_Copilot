@@ -427,8 +427,8 @@ def main(argv: list[str] | None = None) -> int:
         visit = VisitInput.from_paths(args.visit_id, checklist, args.photos or [], args.transcript)
     else:
         ap.error("give a visit.json, --photos, --transcript, or --voice-note")
-    visit.raw_voice_notes = args.voice_note
-    visit.voice_languages = tuple(args.language)
+    visit.raw_voice_notes = [*visit.raw_voice_notes, *args.voice_note]  # a visit.json may list recordings too
+    visit.voice_languages = tuple(args.language) or visit.voice_languages
     res = run_visit(visit, mode=args.mode, double_check=not args.no_double_check, inspect=not args.no_inspect,
                     max_usd=args.max_usd)
     r = res.run

@@ -41,6 +41,8 @@ def read_json(path: Path) -> tuple[Any, bool, list[str]]:
         return json.loads(text), bom, []
     except json.JSONDecodeError as exc:
         return None, bom, [f"{name} is not valid JSON (line {exc.lineno}, column {exc.colno})"]
+    except RecursionError:
+        return None, bom, [f"{name} is nested too deeply to be a visit file"]
 
 
 def parse_time(value: Any) -> float | None:
@@ -48,7 +50,7 @@ def parse_time(value: Any) -> float | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int | float):
-        return float(value) if math.isfinite(value) else None
+        return float(value) if math.isfinite(value) and value >= 0 else None
     if not isinstance(value, str):
         return None
     parts = value.strip().split(":")
@@ -80,6 +82,8 @@ def load_transcript(path: Path) -> TranscriptLoad:
             problems = []  # VisitInput.problems() reports a missing transcript itself, with the full path
         return TranscriptLoad(None, problems=problems)
     out = TranscriptLoad(None, changed=bom)
+    if bom:
+        out.warnings.append(f"{name}: UTF-8 byte order mark removed")
     if isinstance(data, list):
         data = {"segments": data}
         out.changed = True

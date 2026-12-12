@@ -29,6 +29,8 @@ def slug_visit_id(visit_id: str) -> str:
 
 def _visit_id(raw: Any, fallback: str, warnings: list[str]) -> str:
     given = raw if isinstance(raw, str) and raw else fallback
+    if raw is not None and given is fallback:
+        warnings.append(f"visitId {raw!r} is not a usable text; the folder name {fallback!r} is used")
     slug = slug_visit_id(given)
     if slug != given:
         warnings.append(f"visit id {given!r} is used as {slug!r} (letters, digits and '-' only)")
