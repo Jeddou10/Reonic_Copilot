@@ -6,7 +6,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 
 | Id | Task | Status |
 |---|---|---|
-| A1 | `llm/` wrapper: structured outputs with Pydantic, disk cache keyed by request hash, retries, token and cost log, budget guard, image downscaling helper | partial: minimal slice `LLM.vision_json` (structured output, cache, cost log, budget guard, downscale, retries, reasoning effort, `strong=True` tier), branch `feat/A1-llm-min`; text and speech-to-text calls todo |
+| A1 | `llm/` wrapper: structured outputs with Pydantic, disk cache keyed by request hash, retries, token and cost log, budget guard, image downscaling helper | partial: `LLM.vision_json` (two vision tiers) and `LLM.transcribe_audio` (C6, cached with duration-based cost log and budget guard); text calls todo |
 | A2 | `checklist/`: load checklist JSON into typed models, item index by id, visibility from `conditionalAction`, required-task logic, empty `FilledChecklist` skeleton | todo |
 | A3 | `pipeline.py`: run stages in order, save every intermediate output under `out/runs/` | partial: stages 1-3 (ingest, triage, slots) + partial assembly, saved per run; CLI `python -m copilot.pipeline` (branch `feat/A3-pipeline-photos`). Stages 4-8 plug in as they are built |
 | A4 | `grounding/`: verbatim quote check (normalized whitespace and case), file existence, option id validity, status rules, signature and personal-data rules | todo |
@@ -34,7 +34,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | C3b | Item-topic map for the example checklist (`scripts/build_item_topic_map.py`, `data/catalog/item_topic_map.json`) and `draft_for_item` for C4 | done |
 | C4 | Item answering: choice items from `draft_for_item` in code; one LLM call per segment only for Freetext wording and items without topics, structured outputs from item types; explicit unknown. **Must also re-check required photo slots against the resolved facts:** slots (stage 3) run before photo facts (stage 4) and transcript facts (C2), so a required slot for a system the house does not have is still reported missing (c-002: "Required photo missing: solar thermal" although `solar_thermal.present` resolves false and the homeowner says "No, nothing here"). When the system's presence topic resolves false, the slot becomes `not_applicable` with that fact as evidence and the flag is dropped (tester's report, 2026-12-12; eval/README known weak spots) | todo |
 | C5 | Flag rules and follow-up questions (see `docs/DOMAIN.md` flag table) | todo |
-| C6 | Voice note: speech-to-text into the transcript format (stretch) | todo |
+| C6 | Voice note: speech-to-text into the transcript format (stretch) | partial: CLI writes a Reonic sidecar, verified alongside meeting transcripts in offline tests; live recognition-quality check and C2 integration pending |
 
 ## D. Product
 

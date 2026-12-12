@@ -87,6 +87,12 @@ The machine-readable version is `contracts/filled_checklist.schema.json`. Backen
 | `email` | `file`, `quote` |
 | `user` | `author`, `at`, `note` — a manual correction, highest priority |
 
+The C6 voice-note tool writes a sidecar in the existing meeting transcript format: `meetingName` and an ordered
+`segments` array with `timeSeconds`, `speaker` and `text`. A short installer memo is one `Consultant` segment at
+`timeSeconds: 0`, which means playback from the start of the file, not the precise time of a quoted phrase. Register
+the audio and sidecar with `voiceNotes: [{audio, transcript}]` alongside the meeting transcript. Do not renumber
+either source or translate the evidence quote.
+
 ## Intermediate shapes
 
 - Pipeline run record (`out/runs/<visit>/<time>/run.json`, `copilot.pipeline`): `visitId`, `pipelineVersion`, `mode` (`offline` | `model` | `cascade`), `stages[]` (`stage`, `status` `done` | `not_implemented`, `durationS`), `warnings[]`, `answeredItems`, `checklistItems`, `photos {total, good, degraded, unusable, escalated, needsHuman[], modelFailed[]}`, `photoFacts` (null when stage 4 is skipped, else `{inspected, skipped, facts, refused, secondReads, failed[], escalated[] (files that went from low to xhigh), xhigh (photos that used xhigh), unanswerable, usd}`), `llm {calls, cacheHits, newSpendUsd}`, `contractErrors[]` (FilledChecklist vs the schema; empty = valid). Stage status may also be `skipped`. Next to it: `triage.json`, `slots.json`, `fact_store.json`, `filled_checklist.json`, and `inspect.json` (stage 4: `photos[] {file, topics[], recorded[] fact ids, refused[], notDeterminable[] {topic, reason}, secondReads[] {topic, firstRead, secondRead, region, factId?}, error, panelCheck (verdict text or null), steps[] {rung `sol-low` | `sol-xhigh`, model, effort, longSide, cacheHit, usd, originalUsd, error, escalatedBecause} (one per model call of the escalation), usd, cacheHit}`, `skipped[] {file, why}`, `inferred[]` fact ids, `unanswerable[] {question, topic, note}`, `summary`).

@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Voice notes produce the existing transcript JSON (C6)
+
+- **Decided:** use the current [GPT-Transcribe file API](https://developers.openai.com/api/docs/guides/speech-to-text) for completed single-consultant notes. Keep the recognizer's text unchanged, including language switches, corrections, and hedges; give context about installer terminology without supplying expected answers. Optional language hints are supported, but automatic recognition is the default.
+- **Handoff:** save one segment at the start of the note (no fabricated quote timings), use the existing `voiceNotes` input alongside the meeting transcript, and leave C2 extraction and numeric normalization separate. A verbatim match against the transcript is not proof the recognizer heard the audio correctly.
+- **Rejected:** machine translation or model cleanup before evidence checking; fake timestamps; diarization or a local model dependency for the first single-speaker demo. Verify actual quality with fictional phone memos including code-switching before demoing; mocked tests prove the interface, not recognition accuracy.
+- Owner: workstream C (C6).
+
 ## 2026-12-12 — Eval runner: how answers are counted (A6)
 
 - **Not answered is its own column, never right and never wrong.** An item listed in `expected.json` that the pipeline does not output at all is "not answered" (today: every Radio, Checkbox, Freetext and Signature item, because C2/C4 are not built). Status accuracy is shown twice: of answered items and of all scored items, where a missing answer counts as not right. Rejected: counting a missing answer as wrong (hides that the photo stages are good and the transcript stages are missing), or as right for `needs_human` keys like signatures (a missing output is not a decision).

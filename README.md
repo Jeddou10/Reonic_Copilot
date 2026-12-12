@@ -15,6 +15,29 @@ cd .. && uv run python scripts/check_setup.py
 
 `scripts/setup_data.py` looks for the organizer folder next to this repo; pass `--src <folder with data_reonic_.zip>` otherwise.
 
+## Transcribe a voice note
+
+Put a short, single-installer recording with fictional content in `out/voice-notes/`. Set `OPENAI_API_KEY`,
+`COPILOT_STT_MODEL` and `COPILOT_STT_PRICE_PER_MIN` using `.env.example`. From `backend/`:
+
+```bash
+uv run python -m copilot.transcript.voice_notes ../out/voice-notes/visit.m4a --out ../out/voice-notes/visit.json
+```
+
+Language detection is automatic. If you know the expected languages, you can add hints such as `--language de --language en`.
+`--cache-only` runs without a new API call. Recordings and results belong in `out/`, not in Git.
+
+Add the following to the visit manifest alongside its existing `transcript` entry. Use unique audio filenames within
+a visit. The two paths are repo-relative:
+
+```json
+"voiceNotes": [{"audio": "out/voice-notes/visit.m4a", "transcript": "out/voice-notes/visit.json"}]
+```
+
+The output is the original-language recognizer text in Reonic's transcript format. The whole note is one consultant
+segment starting at `0`; this is the start of the recording, not an exact timestamp for a quote. This tool generates
+the transcript only; it does not extract facts or edit the checklist.
+
 ## Where to read
 
 | You want | Read |

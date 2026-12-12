@@ -1,14 +1,17 @@
 """The only code that talks to OpenAI. Skill: llm-calls.
 
-`LLM.vision_json` sends one downscaled image and a prompt, and returns a Pydantic object (structured output).
-Every call goes: cache -> budget guard -> OpenAI (with retries) -> cost log -> cache, and each call (cache hits
-included) is also sent to Langfuse when tracing is configured (copilot.llm.tracing).
+`LLM.vision_json` reads an image; `LLM.transcribe_audio` converts a recording to original-language text.
+Every call goes: cache -> budget guard -> OpenAI (with retries) -> cost log -> cache. Vision calls also trace
+to Langfuse when configured (copilot.llm.tracing); audio and its transcript are not traced.
 """
 from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from typing import Any, Generic, Literal, TypeVar
 
@@ -16,13 +19,15 @@ from pydantic import BaseModel
 
 from copilot.config import Settings
 from copilot.config import settings as default_settings
+from copilot.llm.audio import AudioText, TranscriptionError, audio_duration_s, read_audio
 from copilot.llm.cache import DiskCache, request_key
-from copilot.llm.cost import CostLog, estimate_usd
+from copilot.llm.cost import BudgetExceeded, CostLog, estimate_usd
 from copilot.llm.images import DEFAULT_JPEG_QUALITY, DEFAULT_LONG_SIDE, data_url, downscale_jpeg, file_sha256
 from copilot.llm.prompts import Prompt
 from copilot.llm.tracing import Tracer
 
 T = TypeVar("T", bound=BaseModel)
+ResponseT = TypeVar("ResponseT")
 
 RETRIES = 3
 REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh")
@@ -122,7 +127,7 @@ class LLM:
                        else {"prompt": prompt.text, "image": image_path.name})
         with self.tracer.generation(**trace, input=trace_input) as gen:  # an exception marks it ERROR
             t0 = time.perf_counter()
-            resp = self._call_with_retries(kwargs)
+            resp = self._call_with_retries(lambda: self.client.responses.parse(**kwargs))
             latency = round(time.perf_counter() - t0, 2)
 
             parsed = getattr(resp, "output_parsed", None)
@@ -141,6 +146,63 @@ class LLM:
                              "inputTokens": tin, "outputTokens": tout, "reasoningTokens": treason,
                              "usd": round(usd, 6), "latencyS": latency})
         return LLMResult(parsed, False, usd, model, tin, tout, treason, usd, latency)
+
+    def transcribe_audio(
+        self, *, audio_path: Path, prompt: Prompt, languages: tuple[str, ...] = (), cache_only: bool = False,
+    ) -> LLMResult[AudioText]:
+        """Read one completed note with the GPT-Transcribe file protocol. No translation or text rewriting."""
+        from openai import APIConnectionError, InternalServerError, OpenAIError
+
+        model = self.cfg.copilot_stt_model
+        if not model:
+            raise LLMConfigError("COPILOT_STT_MODEL is empty in .env")
+        suffix, data = read_audio(Path(audio_path))
+        key = request_key(kind="audio_text_v1", model=model, sha256=sha256(data).hexdigest(), suffix=suffix,
+                          prompt_name=prompt.name, prompt_version=prompt.version, prompt_text=prompt.text,
+                          languages=languages)
+        log = {"stage": "voice_note", "model": model, "prompt": f"{prompt.name}@{prompt.version}"}
+
+        if (hit := self.cache.get(key)) is not None:
+            self.costs.append({**log, "cacheHit": True, "usd": 0.0, "latencyS": 0,
+                               "audioSeconds": hit["audioSeconds"]})
+            return LLMResult(AudioText.model_validate(hit["parsed"]), True, 0.0, model, original_usd=hit["usd"])
+
+        if cache_only:
+            raise BudgetExceeded("No cached transcript matches this audio and these settings; --cache-only is set.")
+        price = self.cfg.copilot_stt_price_per_min
+        if not isfinite(price) or price <= 0:
+            raise LLMConfigError("Set COPILOT_STT_PRICE_PER_MIN in .env so the budget guard works")
+        seconds = audio_duration_s(data)
+        usd = seconds / 60 * price
+        self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd), estimated_usd=usd)
+
+        # Bytes make the payload reusable on retry. The original filename stays local.
+        kwargs: dict[str, Any] = {"file": (f"note{suffix}", data), "model": model, "response_format": "json",
+                                  "prompt": prompt.text}
+        if languages:
+            kwargs["languages"] = list(languages)
+        start = time.perf_counter()
+        try:
+            resp = self._call_with_retries(
+                lambda: self.client.audio.transcriptions.create(**kwargs), retry_ambiguous=False,
+            )
+        except OpenAIError as exc:
+            # A timed-out request may have reached the model; do not automatically send the audio again.
+            if isinstance(exc, (APIConnectionError, InternalServerError)):
+                self.costs.append({**log, "cacheHit": False, "usd": usd, "audioSeconds": seconds,
+                                   "latencyS": round(time.perf_counter() - start, 2), "ok": False,
+                                   "chargeUncertain": True})
+            raise TranscriptionError(f"Speech-to-text request failed ({type(exc).__name__}).") from exc
+        latency = round(time.perf_counter() - start, 2)
+        text = getattr(resp, "text", None)
+        ok = isinstance(text, str) and bool(text.strip())
+        self.costs.append({**log, "cacheHit": False, "usd": usd, "latencyS": latency, "audioSeconds": seconds,
+                           "ok": ok})
+        if not isinstance(text, str) or not text.strip():
+            raise TranscriptionError("No transcript was returned. Listen to the note or record it again.")
+        parsed = AudioText(text=text)
+        self.cache.put(key, {"parsed": parsed.model_dump(), "audioSeconds": seconds, "usd": usd})
+        return LLMResult(parsed, False, usd, model, original_usd=usd, latency_s=latency)
 
     # ------------------------------------------------------------------ internals
 
@@ -167,14 +229,15 @@ class LLM:
             self._client = OpenAI(api_key=self.cfg.openai_api_key, max_retries=0)
         return self._client
 
-    def _call_with_retries(self, kwargs: dict[str, Any]) -> Any:
+    def _call_with_retries(self, call: Callable[[], ResponseT], *, retry_ambiguous: bool = True) -> ResponseT:
         import openai
 
-        transient = (openai.APIConnectionError, openai.APITimeoutError, openai.RateLimitError,
-                     openai.InternalServerError)
+        transient: tuple[type[Exception], ...] = (openai.RateLimitError,)
+        if retry_ambiguous:
+            transient += (openai.APIConnectionError, openai.APITimeoutError, openai.InternalServerError)
         for attempt in range(RETRIES):
             try:
-                return self.client.responses.parse(**kwargs)
+                return call()
             except transient:
                 if attempt == RETRIES - 1:
                     raise
