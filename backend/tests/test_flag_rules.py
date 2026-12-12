@@ -23,8 +23,9 @@ LINES = [(0.0, "Speaker 2", "The heat pump, yes, we want that."),
          (18.0, "Speaker 2", "We have a tank somewhere I think."),
          (21.0, "Speaker 2", "And we want a wallbox for the car."),
          (24.0, "Speaker 2", "Solar panels, no, not for us."),
-         (27.0, "Speaker 2", "Three metres to the neighbour, I guess."),
-         (30.0, "Speaker 1", "Six twenty to the neighbour, I measured it.")]
+         (27.0, "Speaker 2", "Three. Flat collectors."),
+         (30.0, "Speaker 2", "Three metres to the neighbour, I guess."),
+         (33.0, "Speaker 1", "Six twenty to the neighbour, I measured it.")]
 
 
 def store() -> FactStore:
@@ -105,8 +106,8 @@ def test_neighbour_distance_uses_the_winning_measurement_not_a_losing_guess():
     """p-002: the homeowner guesses 3 m, the consultant measures 6.20 m. The claim is 6.2 (measured beats a guess),
     so the flag must say 6.2, not the smallest value anyone gave."""
     s = store()
-    talk(s, "hp_outdoor.distance_to_neighbour_m", 3, 8, "Three metres to the neighbour, I guess.", kind="estimated")
-    talk(s, "hp_outdoor.distance_to_neighbour_m", 6.2, 9, "Six twenty to the neighbour, I measured it.",
+    talk(s, "hp_outdoor.distance_to_neighbour_m", 3, 9, "Three metres to the neighbour, I guess.", kind="estimated")
+    talk(s, "hp_outdoor.distance_to_neighbour_m", 6.2, 10, "Six twenty to the neighbour, I measured it.",
          kind="measured")
     claim = s.claim("hp_outdoor_site:main", "hp_outdoor.distance_to_neighbour_m")
     assert claim.status == "resolved" and claim.value == 6.2 and not claim.cross_source_disagreement
@@ -117,7 +118,7 @@ def test_neighbour_distance_uses_the_winning_measurement_not_a_losing_guess():
 def test_disputed_distance_keeps_the_safe_smallest_value():
     s = store()
     photo(s, "hp_outdoor.distance_to_neighbour_m", 3, "garden.jpg")
-    talk(s, "hp_outdoor.distance_to_neighbour_m", 6.2, 9, "Six twenty to the neighbour, I measured it.",
+    talk(s, "hp_outdoor.distance_to_neighbour_m", 6.2, 10, "Six twenty to the neighbour, I measured it.",
          kind="measured")
     claim = s.claim("hp_outdoor_site:main", "hp_outdoor.distance_to_neighbour_m")
     assert R._disputed(claim)  # an observed photo distance against a measurement: photo vs talk
@@ -266,3 +267,38 @@ def test_follow_ups_from_store_questions_use_planner_wording():
     _, followups = R.run(s, ITEM_MAP)
     assert any(q["question"] == "The sources disagree on the tile type: which is right?" for q in followups)
     assert not any("below 0.5" in q["question"] or "Equally strong" in q["question"] for q in followups)
+
+
+# ------------------------------------------------------------------------------------------- disputes on unlinked topics
+
+
+def test_photo_vs_talk_dispute_on_a_topic_no_item_asks_is_flagged_on_the_same_kind_of_item():
+    """c-001: two collectors on both roof photos, the homeowner says "Three." No item asks the collector count, but
+    the "Solar thermal" item asks about solar_thermal, so the dispute goes there with both sides as evidence."""
+    s = store()
+    photo(s, "solar_thermal.collector_count", 2, "roof1.jpg")
+    photo(s, "solar_thermal.collector_count", 2, "roof2.jpg")
+    talk(s, "solar_thermal.collector_count", 3, 8, "Three.")
+    assert "solar_thermal.collector_count" not in {t for link in ITEM_MAP.links.values() for t in link.topics}
+    f = flags_of(s)["rule-conflict-solar_thermal.collector_count"]
+    solar_items = {i for i, link in ITEM_MAP.links.items() if "solar_thermal.present" in link.topics}
+    assert "collector count" in f["text"] and "2" in f["text"] and "3" in f["text"]
+    assert solar_items and solar_items <= set(f["itemIds"])
+    types = {e["type"] for e in f["evidence"]}
+    assert types == {"photo", "transcript"}  # both sides, so the grounding verifier keeps the flag
+    jsonschema.validate({"flags": [f]}, {"type": "object", "properties": {"flags": {"type": "array",
+                         "items": SCHEMA["$defs"]["Flag"]}}, "$defs": SCHEMA["$defs"]})
+
+
+def test_photo_vs_photo_tie_on_an_unlinked_topic_stays_quiet():
+    s = store()
+    photo(s, "solar_thermal.collector_count", 2, "roof1.jpg")
+    photo(s, "solar_thermal.collector_count", 3, "roof2.jpg")
+    assert "rule-conflict-solar_thermal.collector_count" not in flags_of(s)
+
+
+def test_dispute_on_a_kind_of_thing_no_item_asks_about_stays_quiet():
+    s = store()
+    photo(s, "wallbox_existing.present", True, "garden.jpg")
+    talk(s, "wallbox_existing.present", False, 6, "And we want a wallbox for the car.")
+    assert "rule-conflict-wallbox_existing.present" not in flags_of(s)
