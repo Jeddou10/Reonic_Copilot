@@ -61,14 +61,15 @@ UNIT_FACTORS = {
 }
 
 # Unit words as they are said or written after a number -> canonical unit. Longest phrases first.
-# A bare letter (m, w, l) counts only right after a digit ("7.4 m"), never inside words like "I'm".
+# A unit word counts only right after a number, a digit ("7.4 m", "48,213 kWh") or a number word ("seventy
+# centimetres", "one and a half metres"), so nouns like "the meter cupboard" or "I'm" are never read as units.
+_AFTER_NUMBER = r"(?:(?<=\d)|\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True)) + r"))\s?-?\s?"
 _UNIT_WORDS: list[tuple[re.Pattern, str]] = [
-    (re.compile(p), u) for p, u in [
-        (r"\b(?:kilowatt[ -]?hours?|kwh)\b", "kwh"), (r"\b(?:kilowatt[ -]?peak|kwp)\b", "kwp"),
-        (r"\b(?:watt[ -]?peak|wp)\b", "wp"), (r"\b(?:kilowatts?|kw)\b", "kw"), (r"\bwatts?\b|(?<=\d)\s?w\b", "w"),
-        (r"\b(?:centimet(?:re|er)s?|cm)\b", "cm"), (r"\b(?:millimet(?:re|er)s?|mm)\b", "mm"),
-        (r"\bmet(?:re|er)s?\b|(?<=\d)\s?m\b", "m"), (r"\blit(?:re|er)s?\b|(?<=\d)\s?l\b", "l"),
-        (r"\b(?:degrees?|deg)\b", "deg"),
+    (re.compile(_AFTER_NUMBER + r"(?:" + p + r")\b"), u) for p, u in [
+        (r"kilowatt[ -]?hours?|kwh", "kwh"), (r"kilowatt[ -]?peak|kwp", "kwp"), (r"watt[ -]?peak|wp", "wp"),
+        (r"kilowatts?|kw", "kw"), (r"watts?|w", "w"), (r"centimet(?:re|er)s?|cm", "cm"),
+        (r"millimet(?:re|er)s?|mm", "mm"), (r"met(?:re|er)s?|m", "m"), (r"lit(?:re|er)s?|l", "l"),
+        (r"degrees?|deg", "deg"),
     ]
 ]
 

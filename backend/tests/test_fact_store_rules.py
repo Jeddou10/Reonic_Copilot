@@ -230,6 +230,21 @@ def test_bare_letter_is_not_a_unit_inside_words():
     assert unit_in_text("two metres and seventy centimetres") is None  # several units: do not guess
 
 
+def test_the_noun_meter_is_not_a_unit():
+    """Blocker 2 of the fast check on PR #24: "meter" as a noun was read as metres (60 -> 6000 cm)."""
+    from copilot.fusion.normalize import unit_in_text
+
+    assert unit_in_text("the meter is in the cellar") is None
+    assert unit_in_text("one metre ninety") == "m" and unit_in_text("one and a half metres") == "m"
+    store = store_with([("Speaker 1", "The meter cupboard door is sixty wide."), ("Speaker 1", "Meter reading 48213.")],
+                       {"Speaker 1": "consultant"})
+    fid = ok(store, said("hp_indoor.passage_width_cm", "meter cupboard door sixty", "measured", 0,
+                         "The meter cupboard door is sixty wide."))
+    assert store.fact(fid).value == 60
+    fid = ok(store, said("meter.reading_1_8_0", "meter reading 48213", "stated", 1, "Meter reading 48213."))
+    assert store.fact(fid).value == 48213
+
+
 # ------------------------------------------------------------------------------------------- number round-trip
 
 
