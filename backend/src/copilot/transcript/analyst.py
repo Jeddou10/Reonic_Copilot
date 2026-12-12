@@ -71,7 +71,9 @@ PHOTO_COMPLETED = re.compile(
     r"(?:(?:a|some|the)\s+)?(?:photos?|pictures?|close-ups?)\b|\b(?:i|we)\s+photographed\b",
     re.IGNORECASE,
 )
-PHOTO_GENERIC = re.compile(r"\s*(?:(?:of\s+(?:it|this|that|the spot)|davon)(?:\s+too)?)?[.!]?\s*", re.IGNORECASE)
+PHOTO_GENERIC = re.compile(r"\s*(?:(?:of\s+(?:it|this|that|these|those|them|the spot)|davon)(?:\s+too)?)?[.!]?\s*",
+                           re.IGNORECASE)
+PHOTO_GENERIC_LEAD_IN = {"alright", "anyway", "fine", "good", "great", "okay", "perfect", "thanks", "well"}
 # A correction cue after the quoted number, followed by another number: the quoted number was corrected away.
 CORRECTED_AFTER = re.compile(r"(?:\b(?:correction|sorry|i mean|actually|make that|wait|ich meine|eigentlich|"
                              r"je veux dire|plutôt)\b|\bno[,!.]|" + LOCAL_CORRECTION + r").*?\d",
@@ -232,8 +234,8 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
     topic = topics.get(c.topic)
     if topic and c.object_key and c.object_key.startswith(f"{topic['entity']}:"):
         c = c.model_copy(update={"object_key": c.object_key.split(":", 1)[1]})
-    if c.topic == "evidence.photo_announced" and not c.object_key:
-        c = c.model_copy(update={"object_key": "main"})  # an announcement is about this visit, not its object
+    if c.topic == "evidence.photo_announced" and (not c.object_key or OBJECT_KEY.fullmatch(c.object_key)):
+        c = c.model_copy(update={"object_key": "main"})  # the category identifies the photo; there is only one visit
     if topic is not None and not c.object_key and c.scope == "visited_property" and topic["entity"] in KEYLESS_MAIN_ENTITIES:
         c = c.model_copy(update={"object_key": "main"})  # the customer, the grid connection: there is only one
     if topic is None:
@@ -728,7 +730,10 @@ def _photo_intent(text: str, offset: int, quote: str, *, has_context: bool) -> b
     """
     generic_open = PHOTO_GENERIC_OPEN.search(quote)
     if not has_context and generic_open and PHOTO_GENERIC.fullmatch(quote[generic_open.end():]):
-        return False
+        # A deictic phrase can refer to the subject already named earlier in the same quote.
+        lead_in = quote[:generic_open.start()]
+        if not (_content_words(lead_in) - PHOTO_GENERIC_LEAD_IN):
+            return False
     start = max(text.rfind(mark, 0, offset) for mark in ".!?") + 1
     stop = offset + len(quote)
     if quote[-1] not in ".!?":

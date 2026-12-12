@@ -47,6 +47,25 @@ def test_announcements_with_varied_wording_raise_missing_photo_questions(quote):
     assert any(q.reason == "announced_photo_missing" for q in store.open_questions("consultant"))
 
 
+@pytest.mark.parametrize(("quote", "category", "key"), [
+    ("And the house connection box, the grey one below. I'll take a picture of that too.",
+     "service_connection_box", None),
+    ("The roof tiles here. I'll take a picture of those.", "roof_tile_closeup", "visit:roof"),
+    ("Let me take a photo with a bit of the surroundings.", "hp_outdoor_location", "visit:side_passage"),
+    ("I'll photograph the chalk cross for the core hole from outside.", "wall_penetration_outside", "side_passage"),
+])
+def test_announcement_uses_same_quote_context_and_the_single_visit_entity(quote, category, key):
+    ctx = VisitContext.from_transcript_json(transcript(*INTRO, ("I", quote)), photos=[])
+    ctx.set_photo_categories({})
+    store = FactStore(ctx)
+    llm = FakeText(ROLES, [candidate(2, quote, ANNOUNCEMENT, category, kind="announced", object_key=key)])
+    analyst.run(store, llm)
+    store.resolve()
+    assert [(f.entity, f.value) for f in store.facts.values()] == [("visit:main", category)]
+    assert [(q.entity, q.allowed_values) for q in store.open_questions("consultant")
+            if q.reason == "announced_photo_missing"] == [("visit:main", [category])]
+
+
 @pytest.mark.parametrize(("speaker", "sentence", "quote"), [
     ("H", "I'll take a picture of the cabinet.", "I'll take a picture of the cabinet."),
     ("I", "I took a picture of the cabinet.", "I took a picture of the cabinet."),
@@ -55,6 +74,7 @@ def test_announcements_with_varied_wording_raise_missing_photo_questions(quote):
     ("I", "Could you take a picture of the cabinet?", "take a picture of the cabinet"),
     ("I", "I said last time I'll take a picture?", "I'll take a picture"),
     ("I", "I'll take a picture of that.", "I'll take a picture of that."),
+    ("I", "Perfect, I'll take a picture of that.", "Perfect, I'll take a picture of that."),
     ("I", "I'll photograph the cabinet if it opens.", "I'll photograph the cabinet"),
     ("I", "Je vais prendre une photo du compteur si la porte s'ouvre.", "Je vais prendre une photo du compteur"),
 ])
