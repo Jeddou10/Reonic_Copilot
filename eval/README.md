@@ -21,6 +21,12 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
+**After extract prompt v3 and a transcript cache refill (2026-12-12, main b9d0cf1, cache only, $0; the refill cost $6.69):**
+inventions 0 of 165 answered at-risk items; evidence 669/669; scored items answered 287/307; status right **234/287**
+(82%); fully right 208/287; choice right 65/94; Freetext text match 22/52; conflict recall 2/2; flag recall 25/40. All
+five spoken timelines are right (c-002, p-001, s-002: 4-6 months; c-003, p-003: 2-3 months). One regression: c-003's
+narrow-passage flag (width not extracted, only the 185 cm height). Report: `eval/results/<time>-eval-refill-v3/report.md` (local).
+
 **After the c-003 timeline fix (2026-12-12, `fix/C2-timeline-rest` on main 2677d63, cache only, $0):** inventions 0;
 evidence 657/657; status right **230/287** of answered (was 229), 230/307 of all scored (75%); fully right 206/287; choice
 right 63/94; Freetext text match 22/52; flag recall 26/40. The corrected timeline is right in c-003, p-003 and s-002;
