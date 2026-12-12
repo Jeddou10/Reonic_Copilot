@@ -706,6 +706,18 @@ def test_the_lowest_measurement_point_of_a_passage_wins():
     assert not [q for q in store.open_questions() if q.topic == "hp_indoor.passage_height_cm"]
 
 
+def test_points_from_different_people_still_take_the_lowest_but_reach_the_planner():
+    """Review of #41: the homeowner's 198 and the consultant's 185 may be the same beam measured twice. The lowest
+    wins (the safe side), but the disagreement must reach the planner (crossSourceDisagreement), not vanish."""
+    store = store_with([("Speaker 2", "I measured it, one ninety-eight."), ("Speaker 1", "One eighty-five to the beam.")],
+                       {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    ok(store, said("hp_indoor.passage_height_cm", 198, "measured", 0, "I measured it, one ninety-eight."))
+    beam = ok(store, said("hp_indoor.passage_height_cm", 185, "measured", 1, "One eighty-five to the beam."))
+    claim = store.claim("hp_indoor_site:main", "hp_indoor.passage_height_cm")
+    assert claim.status == "resolved" and claim.value == 185 and claim.winner == beam
+    assert claim.cross_source_disagreement
+
+
 def test_the_narrowest_measured_width_beats_a_customers_hedge():
     store = t3_store()
     ok(store, said("hp_indoor.passage_width_cm", 80, "hedged", 66, "The door's about eighty, I'd say. At least."))

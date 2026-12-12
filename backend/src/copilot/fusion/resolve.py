@@ -169,6 +169,10 @@ def resolve_topic(
     questions: list[OpenQuestion] = []
     # a planner's edit settles the question: the losers stay in `opposing`, but there is nothing left to dispute
     cross_source = winner.source != "user" and any(m.fact.source != winner.source for c in opposed for m in c.members)
+    # points measured by different people or sources may be the same point measured twice: the lowest still wins
+    # (the safe side), but the planner sees the other reading, as for any disagreement between sources
+    if points and winner.source != "user" and len({_observer(m.fact, ctx) for c in points for m in c.members}) > 1:
+        cross_source = True
     loser_keys = sorted({c.head.key for c in opposed})
     rule = f"{topic.compare}:{'min:' if points else ''}{win.head.key}" + (f">{'|'.join(loser_keys)}" if loser_keys else "")
     if len(win.members) > 1 and not others:
@@ -374,6 +378,11 @@ def _resolve_multi(
         multi = _Cluster([_Ranked(f, 0.0, f.source, None) for f in eligible if f.kind != "absent_observed"])
         questions.append(_question(entity, topic, "conflict", "consultant", claim.explanation or "", ctx, [multi]))
     return claim, questions
+
+
+def _observer(f: Fact, ctx: VisitContext) -> str:
+    """Who produced a reading: the speaker for talk, else the source (photo, ocr, document)."""
+    return f"talk:{'|'.join(sorted(speaker_labels(f, ctx)))}" if f.source == "talk" else f.source
 
 
 def _time_or_inf(f: Fact, ctx: VisitContext) -> float:
