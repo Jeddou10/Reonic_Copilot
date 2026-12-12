@@ -2,13 +2,15 @@
 //   1. edits become the API's Edit body (full item id, option ids from the part texts, author Installer),
 //   2. every API error shape becomes one readable sentence; 409 queued/running keeps polling,
 //   3. photo URLs, fresh visit ids, and the requests the client sends (never maxUsd, the original File),
-//   4. installer evidence, the flags view (item-less flags too), and a result swapped in without a reset.
+//   4. installer evidence, the flags view (item-less flags too), and a result swapped in without a reset,
+//   5. "New visit": the upload form carries the original files, ids and records match the API.
 // Run: node test-api-client.mjs
 
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
-  AUTHOR, ApiError, createClient, editBody, freshApiId, keepPolling, photoSrcFor, problemText, refineSummaryText, slotFilesBody, slotTarget,
+  AUTHOR, ApiError, apiVisitRecord, checkJsonFile, createClient, editBody, freshApiId, keepPolling, newVisitProblems, photoSrcFor,
+  problemList, problemText, refineSummaryText, slotFilesBody, slotTarget, slugId, visitForm,
 } from './api-client.js';
 import { changedKeys, fieldsFromRun, flagsView, updatesFromRun } from './run-adapter.js';
 import { itemSlots } from './checklist-model.js';
@@ -240,6 +242,78 @@ await check('a refine result swaps in without a reset: only the edited keys chan
   const roof = structuredClone(next);
   roof['1aa2942f'].slots[1] = { value: 'Photo', image: { src: '/api/visits/v/photos/new.jpeg', alt: 'x' } };
   assert.deepEqual([...changedKeys(next, roof)], ['1aa2942f-1']);
+});
+
+await check('new visit ids: the API slug rule, fresh per upload', () => {
+  assert.equal(slugId('Müller-Lüdenscheidt residence!'), 'muller-ludenscheidt-residence');
+  assert.equal(slugId('  Ößé  '), 'oe');
+  assert.equal(slugId('!!!'), 'visit');
+  assert.match(freshApiId(slugId('Becker'), 1765530000000), /^becker-[a-z0-9]+$/);
+});
+
+await check('new visit form: original files, meta as JSON, optional checklist and voice note, never maxUsd', async () => {
+  const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 9, 8, 7, 6])], 'IMG_0001.jpeg', { type: 'image/jpeg' });
+  const transcript = new File(['{"segments": []}'], 'transcript-3.json', { type: 'application/json' });
+  const checklist = new File(['{"blocks": []}'], 'checklist.json', { type: 'application/json' });
+  const voice = new File([new Uint8Array([1, 2, 3])], 'note.m4a', { type: 'audio/mp4' });
+  const meta = { name: 'Müller residence', address: 'Hauptstraße 1, Dachau', systems: ['Heat pump'], installer: 'You', date: '2026-12-12' };
+  const form = visitForm({ visitId: 'muller-abc', meta, photos: [photo], transcript, checklist, voiceNotes: [voice] });
+  assert.equal(form.get('visitId'), 'muller-abc');
+  assert.deepEqual(JSON.parse(form.get('meta')), meta);
+  assert.equal(form.getAll('photos').length, 1);
+  assert.deepEqual(new Uint8Array(await form.get('photos').arrayBuffer()), new Uint8Array(await photo.arrayBuffer()));
+  assert.equal(form.get('photos').name, 'IMG_0001.jpeg');
+  assert.equal(form.get('transcript').name, 'transcript-3.json');
+  assert.equal(form.get('checklist').name, 'checklist.json');
+  assert.equal(form.get('voiceNotes').name, 'note.m4a');
+  assert.equal(form.get('maxUsd'), null);
+  assert.equal(form.get('transcriptText'), null);
+  const minimal = visitForm({ visitId: 'v', meta: {}, photos: [photo] });
+  assert.equal(minimal.get('transcript'), null);
+  assert.equal(minimal.get('checklist'), null);
+  assert.equal(minimal.get('voiceNotes'), null);
+});
+
+await check('new visit checks before sending: required fields, something to analyse, JSON files', async () => {
+  assert.deepEqual(newVisitProblems({ name: '', address: '', photos: [], transcript: null, voiceNotes: [] }),
+    ['Add the homeowner’s name.', 'Add the address.', 'Add photos, the transcript JSON or a voice note: the copilot needs something to analyse.']);
+  assert.deepEqual(newVisitProblems({ name: 'A', address: 'B', photos: [], transcript: null, voiceNotes: [new File(['x'], 'n.m4a')] }), []);
+  assert.equal(await checkJsonFile(new File(['{"segments": []}'], 't.json'), 'transcript'), null);
+  assert.equal(await checkJsonFile(new File(['Installer: hello'], 'talk.txt'), 'transcript'),
+    'talk.txt is not JSON: the transcript must be the JSON file from Reonic.');
+  assert.equal(await checkJsonFile(null, 'checklist'), null);
+});
+
+await check('new visit: 422 problems and warnings become a list; the API summary becomes a board card', async () => {
+  const body = { detail: { problems: ['transcript.json: no segments', 'nothing to analyse'], warnings: ['no checklist uploaded: the example checklist is used'] } };
+  assert.deepEqual(problemList(422, body), { problems: ['Transcript.json: no segments.', 'Nothing to analyse.'], warnings: ['No checklist uploaded: the example checklist is used.'] });
+  assert.deepEqual(problemList(413, { detail: 'big.jpeg is larger than the limit of 25 MB per file' }), { problems: ['Big.jpeg is larger than the limit of 25 MB per file.'], warnings: [] });
+  const record = apiVisitRecord({
+    visitId: 'muller-abc', status: 'done', source: 'upload', photos: ['IMG 1.jpeg', 'b.jpeg'], hasTranscript: true,
+    meta: { name: 'Müller residence', address: 'Hauptstraße 1', systems: ['Heat pump'], installer: 'You', date: '2026-12-12', visitEnd: '2026-12-12T10:00:00Z' },
+    createdAt: '2026-12-12T10:01:00Z', warnings: [],
+  });
+  assert.deepEqual(record, {
+    id: 'muller-abc', apiId: 'muller-abc', name: 'Müller residence', address: 'Hauptstraße 1', date: '2026-12-12',
+    visitEnd: '2026-12-12T10:00:00Z', installer: 'You', systems: ['Heat pump'],
+    cover: { src: '/api/visits/muller-abc/photos/IMG%201.jpeg', alt: 'Müller residence' }, photos: [],
+    transcriptText: '', warnings: [], source: 'upload', pipeline: 'running', fields: {},
+  });
+  const bare = apiVisitRecord({ visitId: 'v-1', status: 'created', source: 'upload', photos: [], meta: {}, createdAt: '2026-12-11T09:00:00Z' });
+  assert.equal(bare.name, 'v-1');
+  assert.equal(bare.date, '2026-12-11');
+  assert.equal(bare.cover, null);
+  assert.deepEqual(bare.systems, []);
+  const api = fakeApi([[201, { visitId: 'muller-abc', status: 'created', warnings: [] }], [200, [{ visitId: 'muller-abc' }]]]);
+  const client = createClient({ fetchFn: api.fetchFn });
+  const form = visitForm({ visitId: 'muller-abc', meta: {}, photos: [new File(['x'], 'a.jpeg')] });
+  await client.createVisit(form);
+  assert.equal(api.calls[0].url, '/api/visits');
+  assert.equal(api.calls[0].method, 'POST');
+  assert.equal(api.calls[0].body, form);
+  await client.list();
+  assert.equal(api.calls[1].url, '/api/visits');
+  assert.equal(api.calls[1].method, 'GET');
 });
 
 console.log(`\n${passed} checks passed`);

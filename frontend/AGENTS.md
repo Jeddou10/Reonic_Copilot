@@ -10,7 +10,7 @@ the organizer data. See `docs/DECISIONS.md` (2026-12-12) for why this is not Vit
 ```bash
 python scripts/setup_data.py --src <folder with the organizer zips>   # once, from the repo root: fills data/raw/
 cd frontend
-npm test        # 4 + 5 + 7 + 11 + 13 checks, no network
+npm test        # 4 + 5 + 7 + 11 + 17 checks, no network
 npm start       # http://localhost:3000  (another port: VISITLENS_PORT=3100 node server.mjs)
 ```
 
@@ -24,7 +24,7 @@ for updates).
 |---|---|
 | `server.mjs` | Static server; maps `/data/*` and `/photos/<file name>` to `data/raw/` (any image name, no folders); `POST /api/updates` + SSE `/api/stream` for live updates; forwards `/api/health` and `/api/visits*` to the copilot API (`VISITLENS_API`, default `http://127.0.0.1:8000`), 502 with one sentence when it is down |
 | `api-client.js` | The copilot API as the page uses it (no DOM): create from a test case, run, wait for the result (polls through queued/running), PATCH an item, POST photos (original files); edit bodies (part texts → option ids, author Installer) and one readable sentence per error |
-| `board.html`, `board.css`, `board.js` | Visits board: stage columns, KPIs, search, "New visit" dialog |
+| `board.html`, `board.css`, `board.js` | Visits board: stage columns, KPIs, search, "New visit" dialog (with the API: original photos, transcript JSON, optional checklist JSON and voice note to `POST /api/visits`, then the visit page; lists the API's uploaded visits; without it: the simulated card) |
 | `board-data.js` | Computes stage, counts and KPIs from each visit's checklist state |
 | `visits.js` | The three demo visits (Becker, Fischer, Hoffmann) and their list details |
 | `visit-data.js` | Hand-recorded answers for Becker, labelled "Recorded sample" on the board and the page (not copilot output) |
@@ -60,7 +60,11 @@ from `/api/visits/<id>/photos/<name>`. The flags panel lists the run's flags and
 "Add photo" go to the API (PATCH / POST with the original file) and the page swaps in the result, keeping "Changes".
 On API visits "Add site files" takes photos only: notes and voice notes cannot be analysed after the run. The button
 shows only when `/api/health` answers; without the API everything below works as before. The API visit id is kept in
-sessionStorage, so a reload loads its result again. Still open: the board's "New visit" upload to `POST /api/visits`.
+sessionStorage, so a reload loads its result again. **New visit** on the board (API up) sends the original photos, the
+transcript JSON (Reonic format), an optional checklist JSON and an optional voice note to `POST /api/visits`, starts the
+run and opens `/visits/<id>`, which waits for the result like a test-case run. A refused upload lists every problem and
+warning under the form. The board lists uploaded visits from `GET /api/visits`, so they survive a new tab or a restart.
+At $0 a voice note the copilot has not transcribed before is uploaded but reported as not analysed.
 
 Show a pipeline run on the page without the API:
 
@@ -72,8 +76,7 @@ npm run load-run -- ../out/runs/c-002-becker-hp-pv               # newest run; p
 
 `run-adapter.js` maps the contract to the page (UPDATES.md). The page opened is the visit whose transcript the run
 used, so the quotes match. Still open: the board does not list test visits by id, and the component grouping fits the example checklist only (`x-001` items fall under "Other
-fields"). The app talks to the backend only through the API (`api-client.js`); the `TODO(pipeline)` in `board.js`
-("New visit") is the place left to connect: send the files to `POST /api/visits` and open the visit page.
+fields"). The app talks to the backend only through the API (`api-client.js`).
 
 ## What the UI must do (judged as "user fit")
 
