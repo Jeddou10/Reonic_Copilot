@@ -95,7 +95,9 @@ cd frontend && npm start                                                       #
 `server.mjs` forwards `/api/health` and `/api/visits*` to the API (another address: `VISITLENS_API=http://host:port`).
 Open a visit on the board (Hoffmann for the demo) and press **Run the copilot**: a new API visit is created from its
 cached test case, run, and the page fills with answers, evidence and the flags panel; edits and "Add photo" go back
-to the API. Without the API the page shows the recorded Becker sample and "Simulate visit" as before.
+to the API. **New visit** on the board takes the original photos, the transcript JSON and optionally a checklist JSON
+and a voice note, sends them to `POST /api/visits` and opens the new visit, which fills the same way. Without the API
+the page shows the recorded Becker sample and "Simulate visit" as before, and "New visit" makes a simulated card.
 
 ## Where to read
 

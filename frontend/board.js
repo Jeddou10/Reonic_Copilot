@@ -2,12 +2,16 @@
 // and key figures are worked out from each visit's checklist state (board-data.js), with the
 // same code as the visit pages, so the two always match.
 
-import { allVisits, setSent, addVisit } from './visit-store.js';
+import { allVisits, setSent, addVisit, findVisit, savePipeline } from './visit-store.js';
 import { boardSummary } from './board-data.js';
 import { STAGES } from './checklist-model.js';
 import { visitAreas } from './visit-data.js';
 import { renderHouseSnapshot } from './house-model.js';
 import { downscale } from './upload-files.js';
+import {
+  ApiError, apiVisitRecord, checkJsonFile, createClient, freshApiId, newVisitProblems, photoSrcFor, problemList, slugId, visitForm,
+} from './api-client.js';
+import { fieldsFromRun } from './run-adapter.js';
 
 const board = document.querySelector('#board');
 const empty = document.querySelector('.board-empty');
@@ -23,6 +27,9 @@ const formError = dialog.querySelector('.form-error');
 
 let template;
 let summary;
+// The copilot API (through server.mjs): when /api/health answers, "New visit" sends the files to it.
+const client = createClient();
+let apiUp = false;
 let query = '';
 let justAdded = null;
 
@@ -91,8 +98,9 @@ function progress(card) {
 function visitCard(card) {
   const { visit } = card;
   const link = element('a', 'visit-card');
-  // A visit created here opens the live run view; the others show their saved state.
-  link.href = visit.source === 'upload' && visit.pipeline !== 'done' ? `/visits/${visit.id}?live` : `/visits/${visit.id}`;
+  // A simulated visit created here opens the live run view; the others (also the ones sent to
+  // the copilot API) show their saved state, or wait for the copilot's result.
+  link.href = visit.source === 'upload' && !visit.apiId && visit.pipeline !== 'done' ? `/visits/${visit.id}?live` : `/visits/${visit.id}`;
   link.dataset.id = visit.id;
   link.dataset.stage = card.stage;
   if (visit.id === justAdded) link.classList.add('is-new');
@@ -270,7 +278,9 @@ async function addPhotos(files) {
   const images = [...files].filter((file) => file.type.startsWith('image/'));
   if (!images.length) return;
   try {
-    photos.push(...await Promise.all(images.map((file) => downscale(file))));
+    // The original file is what the copilot gets; the downscaled copy is the thumbnail (and what a
+    // simulated visit keeps in this tab).
+    photos.push(...await Promise.all(images.map(async (file) => ({ file, ...await downscale(file) }))));
   } catch (error) {
     formError.textContent = error.message;
     formError.hidden = false;
@@ -294,11 +304,33 @@ function renderThumbs() {
   }));
 }
 
+function showFormError(problems, warnings = []) {
+  const list = [].concat(problems);
+  formError.replaceChildren(...[
+    list.length > 1 ? element('p', '', 'The copilot cannot take this visit yet:') : null,
+    list.length > 1 ? element('ul', '', ...list.map((problem) => element('li', '', problem))) : element('p', '', list[0] ?? ''),
+    warnings.length ? element('p', 'form-warnings', `Also noted: ${warnings.join(' ')}`) : null,
+  ].filter(Boolean));
+  formError.hidden = false;
+}
+
+// With the API the dialog asks for files (transcript JSON, optional checklist); without it, the
+// simulated flow with a typed transcript stays as it was.
+function setDialogMode() {
+  for (const node of dialog.querySelectorAll('.api-only')) node.hidden = !apiUp;
+  for (const node of dialog.querySelectorAll('.local-only')) node.hidden = apiUp;
+  dialog.querySelector('.new-visit-intro').textContent = apiUp
+    ? 'Add what you collected on site. The copilot drafts the checklist from the photos, the transcript and any voice note, using cached model answers only ($0).'
+    : 'Add what you collected on site. The copilot drafts the checklist from it, and the visit appears under Processing until the draft is ready.';
+  dialog.querySelector('[type="submit"]').textContent = apiUp ? 'Send to the copilot' : 'Start processing';
+}
+
 function openNewVisit() {
   form.reset();
   photos = [];
   thumbs.replaceChildren();
   formError.hidden = true;
+  setDialogMode();
   dialog.showModal();
   form.elements.name.focus();
 }
@@ -324,9 +356,61 @@ dropzone.addEventListener('drop', (event) => {
   addPhotos(event.dataTransfer.files);
 });
 
+const fileOf = (value) => (value instanceof File && value.size ? value : null);
+let sending = false;
+
+// "New visit" with the API: create the visit from the original files, start the run, keep a card
+// for it and open its page, which waits for the result (as after "Run the copilot").
+async function sendToCopilot(data) {
+  const name = data.get('name').trim();
+  const address = data.get('address').trim();
+  const transcript = fileOf(data.get('transcriptFile'));
+  const checklist = fileOf(data.get('checklistFile'));
+  const voiceNotes = [fileOf(data.get('voice'))].filter(Boolean);
+  const problems = newVisitProblems({ name, address, photos, transcript, voiceNotes });
+  for (const [file, what] of [[transcript, 'transcript'], [checklist, 'checklist']]) {
+    const problem = await checkJsonFile(file, what);
+    if (problem) problems.push(problem);
+  }
+  if (problems.length) {
+    showFormError(problems);
+    return;
+  }
+  const now = new Date();
+  const displayName = /residence$/i.test(name) ? name : `${name} residence`;
+  const meta = {
+    name: displayName, address, systems: data.getAll('systems'), installer: 'You',
+    date: now.toISOString().slice(0, 10), visitEnd: now.toISOString(),
+  };
+  const submit = dialog.querySelector('[type="submit"]');
+  sending = true;
+  submit.disabled = true;
+  submit.textContent = 'Sending…';
+  formError.hidden = true;
+  try {
+    const created = await client.createVisit(visitForm({
+      visitId: freshApiId(slugId(name)), meta, photos: photos.map((photo) => photo.file), transcript, checklist, voiceNotes,
+    }));
+    await client.run(created.visitId);
+    addVisit(apiVisitRecord(created));
+    location.assign(`/visits/${created.visitId}`);
+  } catch (error) {
+    const { problems: list, warnings } = error instanceof ApiError ? problemList(error.status, error.body) : { problems: [error.message], warnings: [] };
+    showFormError(list, warnings);
+  } finally {
+    sending = false;
+    submit.disabled = false;
+    submit.textContent = 'Send to the copilot';
+  }
+}
+
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   const data = new FormData(form);
+  if (apiUp) {
+    if (!sending) sendToCopilot(data);
+    return;
+  }
   const name = data.get('name').trim();
   const address = data.get('address').trim();
   const transcriptText = data.get('transcript').trim();
@@ -349,19 +433,16 @@ form.addEventListener('submit', (event) => {
     visitEnd: now.toISOString(),
     installer: 'You',
     systems: data.getAll('systems').length ? data.getAll('systems') : ['PV'],
-    cover: photos[0] ?? null,
-    photos,
+    cover: photos[0] ? { src: photos[0].src, alt: photos[0].alt } : null,
+    photos: photos.map(({ src, alt }) => ({ src, alt })),
     transcriptText,
     voiceNote: voice?.size ? voice.name : null,
     source: 'upload',
     pipeline: 'running',
     fields: {},
   };
-  // TODO(pipeline): start the run here. Send the photos, transcript and voice note to the
-  // pipeline (for example POST /api/visits/<id>/run) and have it post its updates for this
-  // visit, so /visits/<id>?live follows this visit only (for example /api/visits/<id>/stream).
-  // Until then the live page listens to the one shared stream in UPDATES.md, which
-  // `npm run simulate` fills with the Becker run.
+  // Without the copilot API: a simulated visit. Its live page listens to the one shared stream
+  // in UPDATES.md, which `npm run simulate` fills with the Becker run.
   if (!addVisit(visit)) {
     formError.textContent = 'The photos are too large to keep in this tab. Add fewer photos and try again.';
     formError.hidden = false;
@@ -376,13 +457,47 @@ form.addEventListener('submit', (event) => {
   board.querySelector(`[data-id="${CSS.escape(visit.id)}"]`)?.focus();
 });
 
+/* ---------- visits the copilot API knows ---------- */
+
+// Visits created with "New visit" in another tab (or before a restart): the API lists them, so
+// they get a card here, with their answers once the run is done.
+async function syncApiVisits() {
+  let listed;
+  try {
+    listed = await client.list();
+  } catch {
+    return;
+  }
+  let changed = false;
+  for (const summary of listed) {
+    if (summary.source !== 'upload') continue;
+    const id = summary.visitId;
+    if (!findVisit(id)) {
+      addVisit(apiVisitRecord(summary));
+      changed = true;
+    }
+    if (findVisit(id).pipeline === 'done' || summary.status !== 'done') continue;
+    try {
+      const [result, checklistJson] = await Promise.all([client.result(id), client.checklist(id)]);
+      savePipeline(id, fieldsFromRun(result.filled, checklistJson, { photoSrc: photoSrcFor(id) }), 'done', summary.finishedAt ?? new Date().toISOString());
+      changed = true;
+    } catch (error) {
+      console.warn(`VisitLens could not load the result of ${id}:`, error.message);
+    }
+  }
+  if (changed) render();
+}
+
 /* ---------- start ---------- */
 
 try {
+  const health = client.health().then((answer) => Boolean(answer?.ok), () => false);
   const response = await fetch('/data/checklist.json');
   if (!response.ok) throw new Error(`Checklist: ${response.status}`);
   template = await response.json();
   render();
+  apiUp = await health;
+  if (apiUp) await syncApiVisits();
 } catch (error) {
   console.error(error);
   board.replaceChildren(element('p', 'load-error', 'The visits could not be loaded. Refresh the page to try again.'));

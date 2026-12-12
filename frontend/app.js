@@ -1,5 +1,5 @@
 import { visitAreas as beckerAreas } from './visit-data.js';
-import { findVisit, saveApi, saveFields, savePipeline, saveUploads } from './visit-store.js';
+import { addVisit, findVisit, saveApi, saveFields, savePipeline, saveUploads } from './visit-store.js';
 import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf } from './checklist-model.js';
 import { checklistLayout } from './checklist-layout.js';
 import { mountHouse } from './house-model.js';
@@ -8,7 +8,7 @@ import { componentSummary } from './component-summaries.js';
 import { simulateExtraction } from './fake-extract.js';
 import { changedKeys, fieldsFromRun, flagsView, updatesFromRun } from './run-adapter.js';
 import { downscale } from './upload-files.js';
-import { createClient, editBody, freshApiId, photoSrcFor, refineSummaryText, slotFilesBody, slotTarget } from './api-client.js';
+import { apiVisitRecord, createClient, editBody, freshApiId, photoSrcFor, refineSummaryText, slotFilesBody, slotTarget } from './api-client.js';
 
 const icons = {
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -91,7 +91,19 @@ const announcer = document.querySelector('#announcer');
 
 // /visits/<id> shows that visit; the old address (/index.html) still shows Becker.
 const visitId = location.pathname.match(/^\/visits\/([a-z0-9-]+)/)?.[1] ?? 'becker';
-const visit = findVisit(visitId);
+const visit = findVisit(visitId) ?? await visitFromApi(visitId);
+
+// A visit made with "New visit" in another tab (or before this tab): the copilot API still knows it.
+async function visitFromApi(id) {
+  try {
+    const summary = await createClient().summary(id);
+    if (summary?.source !== 'upload') return undefined;
+    addVisit(apiVisitRecord(summary));
+    return findVisit(id) ?? apiVisitRecord(summary);
+  } catch {
+    return undefined;
+  }
+}
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 // The hotspots sit on the same 3D house for every visit; the photo and finding are the visit's.
@@ -161,6 +173,7 @@ function showVisit() {
   if (api.id) {
     if (api.filled) {
       notes.push(`Copilot output from the API (visit ${api.id}), made from cached model answers only ($0).`);
+      if (visit.warnings?.length) notes.push(`Upload notes: ${visit.warnings.join('; ')}.`);
       if (api.costSafety && !api.costSafety.complete) notes.push(api.costSafety.message);
     } else if (!api.up) {
       notes.push('Not connected to the copilot API: these are the answers saved in this tab, and edits are not saved to the copilot.');
@@ -174,7 +187,7 @@ function showVisit() {
   }
   const uploaded = api.id ? 0 : visit.uploads?.files?.length ?? 0;
   if (uploaded) notes.push(`Includes ${uploaded} added ${uploaded === 1 ? 'file' : 'files'} read by a stand-in for testing: answers marked “Simulated” are not copilot output.`);
-  if (visit.source === 'upload' && !liveMode) notes.push('Processing. Open the live view to follow the copilot’s draft.');
+  if (visit.source === 'upload' && !api.id && !liveMode) notes.push('Processing. Open the live view to follow the copilot’s draft.');
   note.textContent = notes.join(' ');
   note.hidden = !notes.length;
 }
@@ -1718,16 +1731,17 @@ function showSample() {
 /* ---------- the copilot through the API: run, load a result ---------- */
 
 // The checklist and transcript the API visit uses (the same files as /data for the test cases).
+// An uploaded visit may have its own checklist, and no transcript (photos only): each is taken
+// from the API when it has one.
 async function useApiSources(apiId) {
-  try {
-    const [checklistJson, transcriptJson] = await Promise.all([client.checklist(apiId), client.transcript(apiId)]);
-    template = checklistJson;
-    transcript = transcriptJson;
+  const [checklistJson, transcriptJson] = await Promise.allSettled([client.checklist(apiId), client.transcript(apiId)]);
+  if (checklistJson.status === 'fulfilled') {
+    template = checklistJson.value;
     itemSlots.clear();
     for (const [key, slots] of slotsOf(template)) itemSlots.set(key, slots);
-  } catch (error) {
-    console.warn('VisitLens keeps the page checklist and transcript:', error.message);
-  }
+  } else console.warn('VisitLens keeps the page checklist:', checklistJson.reason?.message);
+  if (transcriptJson.status === 'fulfilled') transcript = transcriptJson.value;
+  else console.warn('VisitLens keeps the page transcript:', transcriptJson.reason?.message);
 }
 
 const seconds = (since) => `${Math.max(1, Math.round((Date.now() - since) / 1000))} s`;
@@ -1785,7 +1799,7 @@ async function loadApiVisit() {
     const result = await client.waitForResult(api.id, {
       onStatus: (state) => {
         replaySource.textContent = `Copilot · ${state}`;
-        replayMessage.textContent = 'Waiting for the copilot: after a restart it rebuilds the visit from cached answers ($0).';
+        replayMessage.textContent = 'Waiting for the copilot to read the photos and the conversation (cached model answers only, $0; after an API restart it rebuilds the visit the same way).';
       },
     });
     showResult(result);
