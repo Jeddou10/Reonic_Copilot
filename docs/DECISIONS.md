@@ -2,6 +2,14 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — VisitLens recovers API visits after a reload or an API restart (D3)
+
+- **Decided:** (1) after a reload the page rebuilds "Changes" and the AI drafts from the API result: an item with `user` evidence and a `history` shows "AI draft: <history[0]> → <now>", timed by the user evidence `at` (`run-adapter.js` `installerEdits`, tested). (2) An uploaded visit whose `GET /result` answers 409 `created` or `failed` starts its run once more when its page opens (cache only, $0); uploads have no "Run the copilot" button, so before this the page stayed empty for good. (3) The board loads the result of every uploaded visit the API lists as `done` **or `stored`** (`waitForResult` polls through the $0 rebuild), so cards leave "Processing" after an API restart. (4) A 404 from `/result` says the API no longer has the visit and that the answers shown are the tab's copy.
+- **Why:** live demo-path test on main a9b24da (all steps pass at $0, 65/65 cache hits) found these three gaps: a reload emptied "Changes" although the edit was kept, a board card stayed in Processing after an API restart, and the reviewer found no way out for an upload whose run did not finish.
+- **Rejected:** keeping "Changes" in sessionStorage (a second copy that can disagree with the API; the API already keeps the history); a "Run" button on uploads (one automatic retry is enough for the demo and needs no new UI).
+- **Not changed (minor, listed in the PR):** board counts for an uploaded custom checklist use the board's checklist; a retry after a failed run start reuses the visit created first; `server.mjs` listens on `localhost` only.
+- Owner: D3 frontend.
+
 ## 2026-12-12 — Board "New visit" uploads the original files to the API; the API's visit list is the board's source for them (D3)
 
 - **Decided:** with `/api/health` answering, "New visit" asks for the homeowner, address, systems, photos, a **transcript JSON file** (Reonic format, checked as JSON in the browser; the free-text box stays for the simulated flow only), an optional checklist JSON (else the API uses the example checklist and warns) and an optional voice note. It sends the **original** photo files (the 960 px copy is only the thumbnail) to `POST /api/visits` with `meta` {name, address, systems, installer, date, visitEnd} and the id `<slug of the name>-<base36 time>` (the API's slug rule, fresh per upload), starts the run and opens `/visits/<id>`, which waits for the result like a test-case run. A 422 lists every problem and the warnings under the form. The board adds a card for every `source: upload` visit `GET /api/visits` lists (with its answers once done), and a visit page whose id the tab does not know asks the API, so an uploaded visit survives a new tab and an API restart. Nothing of an API visit's photos is kept in sessionStorage (the cover is the API photo URL).

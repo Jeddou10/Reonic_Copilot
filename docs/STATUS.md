@@ -37,6 +37,7 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Sat 12 Dec — VisitLens on the API, recovery (`fix/D3-upload-recovery`): live demo path on main a9b24da passes at $0 (upload 65/65 cached, flags, PATCH edit, slot photo 13/13, Run on Hoffmann). Fixed: "Changes" rebuilt from the API history after a reload; board cards leave Processing after an API restart; an upload whose run did not finish starts again once. A worktree without `.env` needs the model names as env vars (frontend/AGENTS.md).
 - Sat 12 Dec — Board "New visit" on the A5 API (`feat/D3-ui-upload-2`, on top of [#96](https://github.com/Jeddou10/Reonic_Copilot/pull/96)): original photos + transcript JSON (+ optional checklist, voice note) to `POST /api/visits`, run, open the visit page; 422 problems listed; uploaded visits come back from `GET /api/visits`. Checked live: c-001 files renamed, 65/65 cached, $0.
 - Sat 12 Dec — Eval after the passage-width fix (#94, main bc36659, $0): fully right 209/287, Freetext 23/52, status right 234/287, 0 inventions. The c-003 passage flag loss reported earlier was not a regression (the old hit was a gap reminder); DECISIONS and eval/README corrected.
 - Sat 12 Dec — Refined measurement (`fix/C2-measured-refinement`): a measured value linked to the same speaker's earlier figure 1–3 turns back, which is no fact, stands as said. c-003 passage width 76 is back. Cache-only ($0): Freetext 22 → 23/52, fully right 208 → 209, 0 inventions.

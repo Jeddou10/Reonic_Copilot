@@ -477,17 +477,23 @@ async function syncApiVisits() {
   } catch {
     return;
   }
+  const uploads = listed.filter((summary) => summary.source === 'upload');
+  // The cards first (under Processing), then each one's answers as its result arrives.
   let changed = false;
-  for (const summary of listed) {
-    if (summary.source !== 'upload') continue;
+  for (const summary of uploads) {
+    if (findVisit(summary.visitId)) continue;
+    addVisit(apiVisitRecord(summary));
+    changed = true;
+  }
+  if (changed) render();
+  changed = false;
+  for (const summary of uploads) {
     const id = summary.visitId;
-    if (!findVisit(id)) {
-      addVisit(apiVisitRecord(summary));
-      changed = true;
-    }
-    if (!findVisit(id) || findVisit(id).pipeline === 'done' || summary.status !== 'done') continue;
+    // After an API restart every visit is listed as "stored": its result comes back from the
+    // cache ($0) when asked for, so ask (waitForResult polls through the rebuild).
+    if (!findVisit(id) || findVisit(id).pipeline === 'done' || !['done', 'stored'].includes(summary.status)) continue;
     try {
-      const [result, checklistJson] = await Promise.all([client.result(id), client.checklist(id)]);
+      const [result, checklistJson] = await Promise.all([client.waitForResult(id), client.checklist(id)]);
       savePipeline(id, fieldsFromRun(result.filled, checklistJson, { photoSrc: photoSrcFor(id) }), 'done', summary.finishedAt ?? new Date().toISOString());
       changed = true;
     } catch (error) {
