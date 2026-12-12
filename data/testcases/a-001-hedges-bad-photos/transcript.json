@@ -1,0 +1,460 @@
+{
+  "meetingName": "First appointment - heat pump, maybe PV (adversarial test)",
+  "segments": [
+    {
+      "timeSeconds": 4.0,
+      "speaker": "Speaker 1",
+      "text": "Good morning. I'm here about the heat pump. Is this a good moment?"
+    },
+    {
+      "timeSeconds": 12.7,
+      "speaker": "Speaker 2",
+      "text": "Yes, come in, come in. Mind the step, it's crooked. Everything in this house is crooked."
+    },
+    {
+      "timeSeconds": 23.0,
+      "speaker": "Speaker 1",
+      "text": "Old houses. Lovely beams."
+    },
+    {
+      "timeSeconds": 28.8,
+      "speaker": "Speaker 2",
+      "text": "There's a year carved over the door, seventeen something. My mother always said seventeen eighty-nine, but she said a lot of things."
+    },
+    {
+      "timeSeconds": 42.2,
+      "speaker": "Speaker 1",
+      "text": "So, what are you planning?"
+    },
+    {
+      "timeSeconds": 48.1,
+      "speaker": "Speaker 2",
+      "text": "A heat pump. That much we know. The gas bill last winter was a shock."
+    },
+    {
+      "timeSeconds": 57.0,
+      "speaker": "Speaker 1",
+      "text": "And solar on the roof, is that also on the table?"
+    },
+    {
+      "timeSeconds": 64.5,
+      "speaker": "Speaker 2",
+      "text": "Maybe. I don't know. My husband wants it, I'm not so sure. We haven't decided anything."
+    },
+    {
+      "timeSeconds": 74.7,
+      "speaker": "Speaker 1",
+      "text": "If you did go for PV, how big would you want it?"
+    },
+    {
+      "timeSeconds": 82.1,
+      "speaker": "Speaker 2",
+      "text": "No idea, honestly. My brother has ten kilowatt peak on his barn, but he has cows and a milking machine."
+    },
+    {
+      "timeSeconds": 93.5,
+      "speaker": "Speaker 1",
+      "text": "That's his barn, though. For your house we'd have to look at the roof first."
+    },
+    {
+      "timeSeconds": 102.9,
+      "speaker": "Speaker 2",
+      "text": "Exactly. I can't tell you anything about our roof."
+    },
+    {
+      "timeSeconds": 110.5,
+      "speaker": "Speaker 1",
+      "text": "When would you like the work done?"
+    },
+    {
+      "timeSeconds": 116.9,
+      "speaker": "Speaker 2",
+      "text": "Maybe in spring. Or after the summer. I really can't say yet."
+    },
+    {
+      "timeSeconds": 125.3,
+      "speaker": "Speaker 1",
+      "text": "Have you asked any other company for an offer?"
+    },
+    {
+      "timeSeconds": 132.6,
+      "speaker": "Speaker 2",
+      "text": "The neighbours got an offer from some company in town. We? Not that I know of."
+    },
+    {
+      "timeSeconds": 142.1,
+      "speaker": "Speaker 2",
+      "text": "Although my husband talked to someone on the phone last week. I don't know what came of it."
+    },
+    {
+      "timeSeconds": 152.6,
+      "speaker": "Speaker 1",
+      "text": "Okay. Is the house a listed building? With the timber frame it might be."
+    },
+    {
+      "timeSeconds": 161.8,
+      "speaker": "Speaker 2",
+      "text": "My brother's farmhouse is listed, he isn't even allowed to change a window. Ours? I have no idea. You'd have to ask the town."
+    },
+    {
+      "timeSeconds": 174.7,
+      "speaker": "Speaker 1",
+      "text": "I'll note that as open. And the house belongs to you?"
+    },
+    {
+      "timeSeconds": 182.5,
+      "speaker": "Speaker 2",
+      "text": "It was my mother's. My sister and I inherited it, and the papers are still with the notary. We moved in this spring."
+    },
+    {
+      "timeSeconds": 194.8,
+      "speaker": "Speaker 1",
+      "text": "Understood. What kind of house would you call it, for the form?"
+    },
+    {
+      "timeSeconds": 203.3,
+      "speaker": "Speaker 2",
+      "text": "A detached house."
+    },
+    {
+      "timeSeconds": 208.5,
+      "speaker": "Speaker 2",
+      "text": "No, sorry, semi-detached. We share the wall on the right with the Krauses."
+    },
+    {
+      "timeSeconds": 217.8,
+      "speaker": "Speaker 1",
+      "text": "Semi-detached. Thank you."
+    },
+    {
+      "timeSeconds": 223.6,
+      "speaker": "Speaker 1",
+      "text": "Can I see the heating?"
+    },
+    {
+      "timeSeconds": 229.1,
+      "speaker": "Speaker 2",
+      "text": "It's in the kitchen, in the cupboard. Here."
+    },
+    {
+      "timeSeconds": 236.2,
+      "speaker": "Speaker 1",
+      "text": "A wall-hung gas boiler. Do you know how old it is?"
+    },
+    {
+      "timeSeconds": 243.8,
+      "speaker": "Speaker 2",
+      "text": "From two thousand nine? Or twenty twelve. The man from the gas company would know."
+    },
+    {
+      "timeSeconds": 253.6,
+      "speaker": "Speaker 1",
+      "text": "I'll photograph it. The type plate is behind the lower cover and I can't open it without a tool, so the plate won't be readable on this photo."
+    },
+    {
+      "timeSeconds": 267.8,
+      "speaker": "Speaker 2",
+      "text": "Do what you have to do."
+    },
+    {
+      "timeSeconds": 273.4,
+      "speaker": "Speaker 1",
+      "text": "And the hot water, where does that come from?"
+    },
+    {
+      "timeSeconds": 280.6,
+      "speaker": "Speaker 2",
+      "text": "Also from the boiler, I think. Or is there a tank down in the cellar? I've honestly never looked."
+    },
+    {
+      "timeSeconds": 291.6,
+      "speaker": "Speaker 1",
+      "text": "We'll check that next time, I'll need to go down there anyway."
+    },
+    {
+      "timeSeconds": 300.0,
+      "speaker": "Speaker 2",
+      "text": "Coffee? I just made some. We drink four cups a day, my husband and I, too many."
+    },
+    {
+      "timeSeconds": 309.6,
+      "speaker": "Speaker 1",
+      "text": "Gladly, thank you. Black, please."
+    },
+    {
+      "timeSeconds": 316.0,
+      "speaker": "Speaker 1",
+      "text": "Where could the indoor unit go? We haven't decided that yet, have we?"
+    },
+    {
+      "timeSeconds": 324.9,
+      "speaker": "Speaker 2",
+      "text": "No. Maybe the cellar, maybe the utility room. My husband has opinions about that."
+    },
+    {
+      "timeSeconds": 334.7,
+      "speaker": "Speaker 1",
+      "text": "And the way to the cellar, how wide are the stairs and the door?"
+    },
+    {
+      "timeSeconds": 343.3,
+      "speaker": "Speaker 2",
+      "text": "Narrow. My son got stuck with the washing machine on the stairs once. How wide, I couldn't say."
+    },
+    {
+      "timeSeconds": 354.1,
+      "speaker": "Speaker 1",
+      "text": "I forgot my tape measure in the van, unfortunately. I'll measure the stairs and the door next time."
+    },
+    {
+      "timeSeconds": 365.1,
+      "speaker": "Speaker 1",
+      "text": "Now outside: where would the outdoor unit stand?"
+    },
+    {
+      "timeSeconds": 372.6,
+      "speaker": "Speaker 2",
+      "text": "Back garden or the side. We don't know yet. My husband wants it out of sight."
+    },
+    {
+      "timeSeconds": 382.1,
+      "speaker": "Speaker 3",
+      "text": "Hello, hello! I saw the van. Are you the heat pump people?"
+    },
+    {
+      "timeSeconds": 390.2,
+      "speaker": "Speaker 2",
+      "text": "This is Mr. Krause from next door."
+    },
+    {
+      "timeSeconds": 396.6,
+      "speaker": "Speaker 3",
+      "text": "Ours has been running for two years. It stands four metres from your fence, and you can't hear a thing."
+    },
+    {
+      "timeSeconds": 408.0,
+      "speaker": "Speaker 3",
+      "text": "And we have twelve kilowatt peak on the roof. Forty degrees, perfect for it."
+    },
+    {
+      "timeSeconds": 417.4,
+      "speaker": "Speaker 1",
+      "text": "Good to hear. That's your house, though; here we still have to find a spot."
+    },
+    {
+      "timeSeconds": 426.8,
+      "speaker": "Speaker 3",
+      "text": "Our cellar door is eighty wide, the old houses here are all the same."
+    },
+    {
+      "timeSeconds": 435.7,
+      "speaker": "Speaker 1",
+      "text": "I'll measure this one myself, thank you."
+    },
+    {
+      "timeSeconds": 442.6,
+      "speaker": "Speaker 3",
+      "text": "I'll leave you to it. Good luck!"
+    },
+    {
+      "timeSeconds": 448.9,
+      "speaker": "Speaker 1",
+      "text": "How steep is your roof, do you know?"
+    },
+    {
+      "timeSeconds": 455.4,
+      "speaker": "Speaker 2",
+      "text": "Ours? I couldn't tell you. Mr. Krause always says forty, but that's his roof."
+    },
+    {
+      "timeSeconds": 464.9,
+      "speaker": "Speaker 1",
+      "text": "And the tiles?"
+    },
+    {
+      "timeSeconds": 469.9,
+      "speaker": "Speaker 2",
+      "text": "Red ones. Clay, I think? Or concrete painted red. I've never been up there."
+    },
+    {
+      "timeSeconds": 479.3,
+      "speaker": "Speaker 1",
+      "text": "I'll take a picture of the house from the street."
+    },
+    {
+      "timeSeconds": 486.8,
+      "speaker": "Speaker 1",
+      "text": "Hm, the sun was right in the lens and my finger was on it. That one is useless, I'll have to take it again another day."
+    },
+    {
+      "timeSeconds": 499.3,
+      "speaker": "Speaker 2",
+      "text": "The light is always bad in this street in the morning."
+    },
+    {
+      "timeSeconds": 507.1,
+      "speaker": "Speaker 1",
+      "text": "Do you already have solar panels anywhere, or a balcony power plant?"
+    },
+    {
+      "timeSeconds": 516.0,
+      "speaker": "Speaker 2",
+      "text": "No, we don't have panels. The Krauses next door have."
+    },
+    {
+      "timeSeconds": 523.8,
+      "speaker": "Speaker 2",
+      "text": "Oh wait. My son hung a small panel on the balcony last summer. I think he took it down again? Or it's still up there. I really don't know."
+    },
+    {
+      "timeSeconds": 537.6,
+      "speaker": "Speaker 1",
+      "text": "I'll ask him then. Now the electricity meter. Where is it?"
+    },
+    {
+      "timeSeconds": 545.8,
+      "speaker": "Speaker 2",
+      "text": "In the hall, in the cupboard behind the coats."
+    },
+    {
+      "timeSeconds": 553.1,
+      "speaker": "Speaker 1",
+      "text": "Let me open it and take a photo. The lower part is locked, do you have a key?"
+    },
+    {
+      "timeSeconds": 562.6,
+      "speaker": "Speaker 2",
+      "text": "No idea where that key is. My mother kept everything somewhere different."
+    },
+    {
+      "timeSeconds": 571.8,
+      "speaker": "Speaker 1",
+      "text": "Then only the upper part with the meter for now."
+    },
+    {
+      "timeSeconds": 579.2,
+      "speaker": "Speaker 1",
+      "text": "And now the meter display. The lamp is reflecting right on it, I can't read anything, not the reading and not the meter number."
+    },
+    {
+      "timeSeconds": 592.3,
+      "speaker": "Speaker 1",
+      "text": "Do you have the meter number somewhere, on a bill maybe?"
+    },
+    {
+      "timeSeconds": 600.3,
+      "speaker": "Speaker 2",
+      "text": "Here is a letter from the electricity company. Customer number four four seven one, zero nine two three."
+    },
+    {
+      "timeSeconds": 611.7,
+      "speaker": "Speaker 1",
+      "text": "That's the customer number, not the meter number. I'll need the meter number itself, it's printed on the meter."
+    },
+    {
+      "timeSeconds": 623.6,
+      "speaker": "Speaker 2",
+      "text": "Then I don't have it. I'll look for the last bill."
+    },
+    {
+      "timeSeconds": 631.2,
+      "speaker": "Speaker 1",
+      "text": "And the house connection box, where the cable comes into the house?"
+    },
+    {
+      "timeSeconds": 640.0,
+      "speaker": "Speaker 2",
+      "text": "Down in the cellar. Watch your head, the light down there is terrible."
+    },
+    {
+      "timeSeconds": 649.0,
+      "speaker": "Speaker 1",
+      "text": "Here. The box is closed and sealed, and it's so dark I can't see whether there's a sticker on it. I'll take a photo anyway."
+    },
+    {
+      "timeSeconds": 661.8,
+      "speaker": "Speaker 2",
+      "text": "The main fuse is thirty-five, I think? Or was that at my mother's old flat. I'm mixing things up."
+    },
+    {
+      "timeSeconds": 672.7,
+      "speaker": "Speaker 1",
+      "text": "Then we leave that open. Next to it, that's the water meter, not the electricity meter."
+    },
+    {
+      "timeSeconds": 682.9,
+      "speaker": "Speaker 2",
+      "text": "My phone, sorry. One moment."
+    },
+    {
+      "timeSeconds": 688.9,
+      "speaker": "Speaker 2",
+      "text": "Hello? Aunt Grete! Happy birthday! Eighty-two, imagine. Yes, born in forty-four, I know, I know."
+    },
+    {
+      "timeSeconds": 699.8,
+      "speaker": "Speaker 2",
+      "text": "Yes, we have the heat pump man here. Yes. I'll call you tonight. Bye, bye."
+    },
+    {
+      "timeSeconds": 709.1,
+      "speaker": "Speaker 2",
+      "text": "Sorry. My aunt. She calls everyone on her birthday."
+    },
+    {
+      "timeSeconds": 716.7,
+      "speaker": "Speaker 1",
+      "text": "No problem. For the grid operator registration I need your date of birth."
+    },
+    {
+      "timeSeconds": 725.9,
+      "speaker": "Speaker 2",
+      "text": "Do I have to tell you that now? I'd rather send it by email."
+    },
+    {
+      "timeSeconds": 734.2,
+      "speaker": "Speaker 1",
+      "text": "Of course, whenever suits you."
+    },
+    {
+      "timeSeconds": 740.4,
+      "speaker": "Speaker 1",
+      "text": "Then the reduced grid fees. Module one is a flat discount per year, module two a discount per kilowatt hour with a separate meter. Which would you prefer?"
+    },
+    {
+      "timeSeconds": 755.4,
+      "speaker": "Speaker 2",
+      "text": "I'd have to discuss that with my husband. He does the contracts."
+    },
+    {
+      "timeSeconds": 763.9,
+      "speaker": "Speaker 1",
+      "text": "Fine. And I'll need a power of attorney so that we can register the heat pump for you."
+    },
+    {
+      "timeSeconds": 774.1,
+      "speaker": "Speaker 2",
+      "text": "Send me the form. My husband signs those things."
+    },
+    {
+      "timeSeconds": 781.5,
+      "speaker": "Speaker 1",
+      "text": "I'll send everything together. Your son was asking about a wallbox, you said?"
+    },
+    {
+      "timeSeconds": 791.0,
+      "speaker": "Speaker 2",
+      "text": "No, that's my neighbour's son. Ours is twenty-nine and takes the bus. It comes every twenty minutes."
+    },
+    {
+      "timeSeconds": 802.1,
+      "speaker": "Speaker 1",
+      "text": "Alright. I'll write up what we have and list everything that is still open."
+    },
+    {
+      "timeSeconds": 811.5,
+      "speaker": "Speaker 2",
+      "text": "Thank you. And excuse the mess, we are still unpacking."
+    }
+  ]
+}

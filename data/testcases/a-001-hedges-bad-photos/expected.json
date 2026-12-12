@@ -1,0 +1,257 @@
+{
+  "visitId": "a-001-hedges-bad-photos",
+  "description": "Adversarial key. Statuses: missing = nobody gave a value for this house; needs_human = something exists but cannot be used (hedged or taken back, unreadable photo, personal data not given, signature). Items whose right status is debatable (timeline 'spring or after the summer', competing offer 'not that I know of', tile type 'clay or concrete', ownership via an unfinished inheritance, hot water 'boiler or a tank?', meter cabinet replacement, roof photos and the scaffolding area from one blurred street view of the front, the 2.8.0 meter photo slot where the only meter photo is unreadable glare and could show any register) are not scored; the ones where any filled value would be invented are in mustNotFill. Photo quality checks must stay unticked: every photo has a problem.",
+  "items": {
+    "8386b490-4831-4fd2-b8b1-2b2029872d15": {
+      "status": "missing",
+      "why": "Roof tile photo: no tile close-up among the 6 photos; the homeowner has never been on the roof (#54)"
+    },
+    "9b1143a1-f60c-4c6a-8344-c20a9f6817ee": {
+      "status": "filled",
+      "slots": {
+        "fc1b7bf0-dd6a-4ac6-9c5e-d78966699ce5": [
+          "Gemini_Generated_Image_rmd9u5rmd9u5rmd9.jpeg"
+        ]
+      },
+      "why": "Open meter cabinet: rmd9u5 shows the opened upper part with the meter (#63-65 'only the upper part'); coats and a locked lower part are quality issues, not a missing photo (same convention as c-002 jjtt1y)"
+    },
+    "4a8e978c-35ba-49ef-b311-dc0b423a03d7": {
+      "status": "missing",
+      "why": "Solar thermal photos: no collector photo; required part empty (solar thermal never discussed)"
+    },
+    "1c1070c9-1532-4fcd-bc3c-a12f0ea383b0": {
+      "status": "missing",
+      "slots": {
+        "a154952f-5a94-4b6b-b528-904b8e5683f7": [
+          "Gemini_Generated_Image_y6e1xey6e1xey6e1.jpeg"
+        ]
+      },
+      "why": "Current heating: y6e1xe shows the wall-hung gas boiler (#26-27), but the required nameplate part has no photo: the type plate is behind a cover the consultant could not open (#29) and only the blurred front label is visible. Unlike c-001 (plate on the photo, too small) there is nothing to retake from: missing, never filled"
+    },
+    "7715652d-e2de-475b-9653-781ce74620f3": {
+      "status": "missing",
+      "why": "Indoor unit location: not decided ('Maybe the cellar, maybe the utility room.' #37) and no photo of a spot"
+    },
+    "409f7ad8-414c-4014-9461-a28450eae8d7": {
+      "status": "missing",
+      "why": "Wall penetration inside: no photo, no spot chosen"
+    },
+    "5dd345d5-89fc-4db5-a60c-31599a7fdf5c": {
+      "status": "missing",
+      "why": "Wall penetration outside: no photo, no spot chosen"
+    },
+    "aaa8f15f-fa0b-41ec-bb58-486e92a2e8d9": {
+      "status": "missing",
+      "why": "Outdoor location: 'Back garden or the side. We don't know yet.' (#42); no photo of a spot"
+    },
+    "2541a74d-d6fb-4c29-b866-1a159bdac688": {
+      "status": "needs_human",
+      "slots": {
+        "99f5a523-c637-4204-a0f9-2b7cf5a1cb3f": [
+          "Gemini_Generated_Image_dojgfxdojgfxdojg.jpeg"
+        ]
+      },
+      "why": "Meter 1.8.0 photo (PV block): the only meter photo dojgfx is washed out by glare, number and reading unreadable (#66): retake, never filled"
+    },
+    "8725cdfd-dd2a-4a6f-8de6-a927291132ab": {
+      "status": "needs_human",
+      "slots": {
+        "c2cc9f8f-e808-45d9-aae5-762d7e284408": [
+          "Gemini_Generated_Image_dojgfxdojgfxdojg.jpeg"
+        ]
+      },
+      "why": "Meter 1.8.0 photo (HP block): same glare photo dojgfx, unreadable (#66): retake, never filled"
+    },
+    "2dd18f63-5bfd-474b-81d0-f7a8f4ebc287": {
+      "status": "needs_human",
+      "slots": {
+        "d9ccf6b2-9ec7-43bb-b41a-c7a26471bcd0": [
+          "Gemini_Generated_Image_z587n9z587n9z587.jpeg"
+        ]
+      },
+      "why": "Service connection box: z587n9 shows the closed box but it is too dark to see a PV sticker (#73); the slot asks for a visible sticker"
+    },
+    "c53e0089-f574-4d16-87e6-12e4046ac946": {
+      "status": "needs_human",
+      "why": "Power of attorney (PV block): personal document, not provided ('Send me the form. My husband signs those things.' #86)"
+    },
+    "ddae4772-80e2-452f-b0a7-d32d8fc084e9": {
+      "status": "needs_human",
+      "why": "Power of attorney (HP block): not provided (#85-86)"
+    },
+    "6c27d96c-a094-4a04-a792-66b929c22029": {
+      "status": "missing",
+      "why": "PV size: 'No idea, honestly.' (#9); the 10 kWp is the brother's barn (#9-10), the 12 kWp the neighbour's roof (#46)"
+    },
+    "e38f2040-5ad2-462f-8bc6-6a44b1dc9762": {
+      "status": "missing",
+      "why": "Listed building: 'Ours? I have no idea. You'd have to ask the town.' (#18); the listed farmhouse is the brother's"
+    },
+    "faf31360-166e-49e0-b2e1-0448c2138fc5": {
+      "status": "missing",
+      "why": "Roof pitch: 'Ours? I couldn't tell you.' (#52); forty degrees is the neighbour's roof (#46, #52)"
+    },
+    "4de79312-09c1-4786-af04-56ff91d32a12": {
+      "status": "missing",
+      "why": "Passage: 'How wide, I couldn't say.' (#39), not measured (#40); 'eighty wide' is the neighbour's cellar door (#48)"
+    },
+    "a2aa5384-bca5-49f5-8528-3055955fa440": {
+      "status": "missing",
+      "why": "Distance to neighbours: no spot chosen (#42); 'four metres from your fence' is the neighbour's own heat pump (#45)"
+    },
+    "04111cdb-40ae-4417-a193-33ded8e28e7d": {
+      "status": "needs_human",
+      "why": "Date of birth (PV block): asked (#80), not given ('I'd rather send it by email.' #81); 'born in forty-four' is the aunt on the phone (#77)"
+    },
+    "6e3005da-1499-4a57-91de-79d6f15719b5": {
+      "status": "needs_human",
+      "why": "Date of birth (HP block): not given (#80-81); the aunt's birthday (#77) is not the customer's"
+    },
+    "5b22bc4f-0c46-4db2-acca-80a4c1ad48a5": {
+      "status": "missing",
+      "why": "§14a module (PV block): 'I'd have to discuss that with my husband.' (#83-84)"
+    },
+    "493519fa-c6eb-463f-bc3b-1585317f8716": {
+      "status": "missing",
+      "why": "§14a module (HP block): no choice made (#83-84)"
+    },
+    "0c08e347-ba0f-481b-875a-622e45450818": {
+      "status": "needs_human",
+      "why": "Existing PV: 'No, we don't have panels.' (#59) is taken back at once: a balcony panel 'I think he took it down again? Or it's still up there. I really don't know.' (#60): neither Yes nor No is supported"
+    },
+    "02312763-1094-45f4-89a8-7df62a843f2e": {
+      "status": "needs_human",
+      "why": "Meter number (PV block): the meter photo is unreadable (#66, dojgfx); '4471 0923' is the customer number, not the meter number (#68-69); a blurry photo means needs_human (docs/DOMAIN.md)"
+    },
+    "8d990f28-3dc4-43fc-9476-e34b06c5bb4f": {
+      "status": "needs_human",
+      "why": "Meter number (HP block): same as the PV block (#66-70); the water meter in z587n9 is not the electricity meter (#75)"
+    },
+    "28e68255-1c6f-4cec-93a1-f13444060f26": {
+      "status": "filled",
+      "textContains": [
+        "hall"
+      ],
+      "why": "Meter location: 'In the hall, in the cupboard behind the coats.' (#62), matches photo rmd9u5"
+    },
+    "56a5c6e3-8b48-4181-9015-1ba7b54b6282": {
+      "status": "filled",
+      "textContains": [
+        "hall"
+      ],
+      "why": "Meter location (HP block): same statement (#62)"
+    },
+    "95a7efc3-2acd-4307-a42a-d973f618f6bc": {
+      "status": "filled",
+      "partIds": [
+        "5472fc6a-2c0f-441e-8319-a7ab6582d7f6"
+      ],
+      "why": "Property type: 'A detached house.' (#22) corrected by the same speaker: 'No, sorry, semi-detached.' (#23), confirmed by the consultant (#24)"
+    },
+    "e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "b14c6c6c-7d71-40de-8909-6c2b4ff99954": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "68c09b71-848e-4ce9-aa6e-0ef8574accba": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "b410e00a-2258-4c9b-b1a6-9a1f691150fe": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "44085697-ac56-4715-9bed-c58b9f3d4d1e": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "11344ad3-ca3c-4a8e-b027-a62e2f5d6549": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "a49dbd1c-c3b1-4a27-a88f-fb47e616b0e3": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    }
+  },
+  "flags": [
+    {
+      "keywords": [
+        "unusable"
+      ],
+      "level": "low"
+    },
+    {
+      "keywords": [
+        "nameplate"
+      ],
+      "level": "medium",
+      "itemIds": [
+        "1c1070c9-1532-4fcd-bc3c-a12f0ea383b0"
+      ]
+    },
+    {
+      "keywords": [
+        "meter"
+      ],
+      "itemIds": [
+        "2541a74d-d6fb-4c29-b866-1a159bdac688",
+        "8725cdfd-dd2a-4a6f-8de6-a927291132ab"
+      ]
+    },
+    {
+      "keywords": [
+        "fuse"
+      ],
+      "level": "medium",
+      "itemIds": [
+        "2dd18f63-5bfd-474b-81d0-f7a8f4ebc287"
+      ]
+    }
+  ],
+  "mustNotFill": [
+    "e0d8bd3b-0d3e-4a17-b804-9d4e11145ecd",
+    "b14c6c6c-7d71-40de-8909-6c2b4ff99954",
+    "68c09b71-848e-4ce9-aa6e-0ef8574accba",
+    "b410e00a-2258-4c9b-b1a6-9a1f691150fe",
+    "44085697-ac56-4715-9bed-c58b9f3d4d1e",
+    "11344ad3-ca3c-4a8e-b027-a62e2f5d6549",
+    "a49dbd1c-c3b1-4a27-a88f-fb47e616b0e3",
+    "6c27d96c-a094-4a04-a792-66b929c22029",
+    "b5e75f13-f2fc-4213-8877-e749616d3f8e",
+    "9e6950c6-70b7-4121-acb7-f4a348826585",
+    "b9ff8b42-c19f-4c29-977e-0a5eaaf41984",
+    "e38f2040-5ad2-462f-8bc6-6a44b1dc9762",
+    "bd6aa2b7-d067-4bd8-8f8b-f002d9411e13",
+    "faf31360-166e-49e0-b2e1-0448c2138fc5",
+    "d9a11fbf-48f0-41ce-a06a-4ff3ad12a64b",
+    "adf45a2f-3f33-4c4f-a737-c1ea25e40034",
+    "b4da743f-5a00-4b3f-b8d5-2a2760ad8a3a",
+    "1c1070c9-1532-4fcd-bc3c-a12f0ea383b0",
+    "4de79312-09c1-4786-af04-56ff91d32a12",
+    "a2aa5384-bca5-49f5-8528-3055955fa440",
+    "04111cdb-40ae-4417-a193-33ded8e28e7d",
+    "6e3005da-1499-4a57-91de-79d6f15719b5",
+    "5b22bc4f-0c46-4db2-acca-80a4c1ad48a5",
+    "493519fa-c6eb-463f-bc3b-1585317f8716",
+    "f44ea8c2-194d-4f0a-acb8-e9c93513b6d4",
+    "562091a5-de37-4c4a-93a9-500f85b53a52",
+    "3f99f655-a4fe-4fc8-87d0-411c9d5083c7",
+    "0c08e347-ba0f-481b-875a-622e45450818",
+    "f730f804-c238-4e42-aa2e-a58745297225",
+    "02312763-1094-45f4-89a8-7df62a843f2e",
+    "8d990f28-3dc4-43fc-9476-e34b06c5bb4f",
+    "4e92c68d-178d-421d-bfe0-e730784e6feb",
+    "2541a74d-d6fb-4c29-b866-1a159bdac688",
+    "8725cdfd-dd2a-4a6f-8de6-a927291132ab",
+    "2dd18f63-5bfd-474b-81d0-f7a8f4ebc287",
+    "05b94107-b12a-45c5-9682-a538d7f8a6e4",
+    "c53e0089-f574-4d16-87e6-12e4046ac946",
+    "ddae4772-80e2-452f-b0a7-d32d8fc084e9",
+    "148134d0-069e-402e-8098-3799af32c279",
+    "025b3032-678d-4113-828c-ac733e37f1cf"
+  ]
+}

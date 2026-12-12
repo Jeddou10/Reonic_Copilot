@@ -3085,17 +3085,39 @@
               "task": "D4"
             },
             {
-              "id": "tc.adversarial",
-              "title": "1 adversarial visit",
-              "status": "todo",
-              "task": "D4"
-            },
+                "id": "tc.adversarial",
+                "title": "1 adversarial visit",
+                "status": "done",
+                "task": "D4",
+                "detail": "a-001-hedges-bad-photos (held out): our own fictional 91-segment transcript (hedges, numbers about the brother's barn, the neighbour's heat pump and roof, an aunt's birthday on the phone, customer number instead of meter number, DOB and power of attorney asked but never given, detached corrected to semi-detached) + 6 deliberately bad catalog photos. 35 scored items, 40 mustNotFill. Pipeline from the cache ($0): nothing invented; 8 of 35 statuses right (all photo items but the power of attorney); transcript items wait for C2/C4; meter-glare retake and main-fuse flags not raised.",
+                "files": [
+                  "data/testcases/a-001-hedges-bad-photos/"
+                ],
+                "detect": {
+                  "file": [
+                  "data/testcases/a-001-hedges-bad-photos/transcript.json",
+                  "data/testcases/a-001-hedges-bad-photos/expected.json"
+                  ]
+                },
+                "updated": "2026-12-12"
+              },
             {
-              "id": "tc.otherchecklist",
-              "title": "1 visit on another checklist built from the same blocks",
-              "status": "todo",
-              "task": "D4"
-            }
+                "id": "tc.otherchecklist",
+                "title": "1 visit on another checklist built from the same blocks",
+                "status": "done",
+                "task": "D4",
+                "detail": "x-001-hoffmann-other-checklist: our own checklist.json (2 blocks, 4 segments, 25 items, new UUIDs, reworded titles, new order, 3 conditionalActions: show solar thermal photos on Yes, hide merged meter numbers on No, show 2.8.0 photo on existing PV Yes) + transcript 3 + c-001's 12 photos. Key = answers as they should be (24 items). Pipeline today: 0 items answered: no Image part has a slot (slot_category_map.json keyed by the example's part ids), 0 of 14 other items get topics (title hints only, no proposer), no conditionalAction engine. Regression test for the any-checklist fix.",
+                "files": [
+                  "data/testcases/x-001-hoffmann-other-checklist/"
+                ],
+                "detect": {
+                  "file": [
+                  "data/testcases/x-001-hoffmann-other-checklist/checklist.json",
+                  "data/testcases/x-001-hoffmann-other-checklist/expected.json"
+                  ]
+                },
+                "updated": "2026-12-12"
+              }
           ]
         },
         {

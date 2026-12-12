@@ -1,0 +1,24 @@
+{
+  "visitId": "x-001-hoffmann-other-checklist",
+  "kind": "other-checklist",
+  "heldOut": false,
+  "description": "Any-checklist test (AGENTS.md rule 8). Transcript 3 (Hoffmann, oil heating to heat pump) and the 12 photos of c-001, but filled into OUR checklist (checklist.json here): 2 blocks, 4 segments, 25 items from the example's blocks (Radio, Checkbox, Freetext, Image, Signature, Title, Description) with new item and part ids (fresh UUIDs), reworded titles, a different order (outdoor first, grid registration last) and three conditionalActions: the solar thermal photo item is shown only when 'Solar thermal collectors on the roof?' is Yes (it is: shown, filled); the 'both meter numbers' text is hidden when merging is No (it is: not_applicable); the 2.8.0 photo is shown only when existing PV is Yes (never said: hidden, not_applicable). Photos a7y88l (meter reading) and jqbxgm (service box) have no slot in this checklist and must not be forced into one.",
+  "checklist": "data/testcases/x-001-hoffmann-other-checklist/checklist.json",
+  "transcript": "data/raw/transcripts/transcript-3.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_7y7qae7y7qae7y7q.jpeg",
+    "data/raw/images/Gemini_Generated_Image_n1y805n1y805n1y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg",
+    "data/raw/images/Gemini_Generated_Image_b30evsb30evsb30e.jpeg",
+    "data/raw/images/Gemini_Generated_Image_vytndzvytndzvytn.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg",
+    "data/raw/images/Gemini_Generated_Image_djus69djus69djus.jpeg",
+    "data/raw/images/Gemini_Generated_Image_qodve7qodve7qodv.jpeg",
+    "data/raw/images/Gemini_Generated_Image_299wuk299wuk299w.jpeg",
+    "data/raw/images/Gemini_Generated_Image_a7y88la7y88la7y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_jqbxgmjqbxgmjqbx.jpeg",
+    "data/raw/images/Gemini_Generated_Image_fyapcnfyapcnfyap.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "No transcript or photo change: provided transcript-3 and the same 12 catalog photos as c-001. Only the checklist is new. Answers are the c-001 answers mapped to the new ids (the c-001 key was checked against the transcript), plus the open-cabinet photo (299wuk, #118), which c-001 does not score because it sits in the PV block there."
+}
