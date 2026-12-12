@@ -7,6 +7,7 @@ import { boardSummary } from './board-data.js';
 import { STAGES } from './checklist-model.js';
 import { visitAreas } from './visit-data.js';
 import { renderHouseSnapshot } from './house-model.js';
+import { downscale } from './upload-files.js';
 
 const board = document.querySelector('#board');
 const empty = document.querySelector('.board-empty');
@@ -264,28 +265,6 @@ search.addEventListener('input', () => {
 /* ---------- new visit ---------- */
 
 let photos = [];
-
-// Downscaled so a handful of photos fits in this tab's storage.
-function downscale(file, size = 960) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const scale = Math.min(1, size / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      URL.revokeObjectURL(url);
-      resolve({ src: canvas.toDataURL('image/jpeg', 0.78), alt: file.name.replace(/\.[^.]+$/, '') });
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error(`${file.name} could not be read as an image.`));
-    };
-    img.src = url;
-  });
-}
 
 async function addPhotos(files) {
   const images = [...files].filter((file) => file.type.startsWith('image/'));

@@ -477,6 +477,30 @@ html:has(dialog[open]) { overflow: hidden; }
 dialog { width: min(620px, 100% - 28px); max-width: none; max-height: 88dvh; padding: 0; border: 0; border-radius: 14px; color: var(--ink); background: var(--surface); box-shadow: 0 24px 70px #0f172a33; }
 dialog::backdrop { background: #0f172aa6; }
 #evidence-dialog:has(.evidence-photo:only-child) { width: min(1080px, 100% - 28px); }
+
+/* ---------- add site files ---------- */
+.upload-open { margin-top: 12px; }
+.upload-open .icon { width: 16px; height: 16px; }
+#upload-dialog { width: min(560px, 100% - 28px); }
+.upload-body { display: grid; gap: 16px; padding: 18px 22px; }
+.upload-intro { color: var(--ink-2); font-size: 14px; line-height: 1.5; }
+#upload-dialog .dropzone { display: grid; justify-items: center; gap: 4px; padding: 18px; border: 1.5px dashed var(--line-strong); border-radius: 12px; background: var(--paper); text-align: center; font-size: 14px; transition: border-color .15s, background-color .15s; }
+#upload-dialog .dropzone.is-over { border-color: var(--accent-hot); background: var(--accent-wash); }
+#upload-dialog .dropzone > .icon { width: 26px; height: 26px; color: var(--ink-2); }
+.dropzone-hint { max-width: 46ch; color: var(--ink-2); font-size: 12.5px; line-height: 1.45; }
+.link-button { color: var(--accent-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.dropzone:focus-within .link-button { outline: 2px solid var(--accent-hot); outline-offset: 2px; border-radius: 3px; }
+.upload-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.upload-list:empty { display: none; }
+.upload-list li { position: relative; }
+.upload-thumb img { display: block; width: 64px; height: 48px; object-fit: cover; border-radius: 6px; }
+.upload-chip { display: inline-flex; align-items: center; gap: 6px; height: 48px; padding: 0 14px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.upload-chip .icon { width: 16px; height: 16px; color: var(--ink-2); }
+.thumb-remove { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); color: var(--surface); font-size: 13px; line-height: 20px; }
+#upload-dialog .field { display: grid; gap: 6px; font-size: 13.5px; font-weight: 500; }
+#upload-dialog textarea { width: 100%; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; font-size: 14.5px; font-weight: 400; color: var(--ink); background: var(--surface); resize: vertical; }
+.form-error { color: var(--red); font-size: 13.5px; font-weight: 500; }
+.upload-actions { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 22px 18px; border-top: 1px solid var(--line); }
 .dialog-header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 14px 22px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .dialog-header h2 { font-size: 19px; letter-spacing: -0.01em; }
 .close-button { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; font-size: 18px; }

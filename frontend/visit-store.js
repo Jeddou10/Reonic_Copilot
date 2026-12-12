@@ -44,6 +44,7 @@ export function allVisits() {
       ...(changes.fields ? { fields: changes.fields } : {}),
       ...('sentAt' in changes ? { sentAt: changes.sentAt } : {}),
       ...(changes.pipeline ? { pipeline: changes.pipeline, draftedAt: changes.draftedAt } : {}),
+      ...(changes.uploads ? { uploads: changes.uploads } : {}),
     };
   });
 }
@@ -63,6 +64,16 @@ export function savePipeline(id, fields, pipeline, draftedAt) {
   return update((state) => {
     state.visits ??= {};
     state.visits[id] = { ...state.visits[id], fields, pipeline, ...(draftedAt ? { draftedAt } : {}) };
+  });
+}
+
+// Files added on the visit page: their names, and the note lines added to the transcript, in order,
+// so the quotes in the saved fields still point at the right lines after a reload.
+export function saveUploads(id, { files, segments }) {
+  return update((state) => {
+    state.visits ??= {};
+    const now = state.visits[id]?.uploads ?? { files: [], segments: [] };
+    state.visits[id] = { ...state.visits[id], uploads: { files: [...now.files, ...files], segments: [...now.segments, ...segments] } };
   });
 }
 
