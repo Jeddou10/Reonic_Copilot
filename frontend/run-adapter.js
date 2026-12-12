@@ -192,6 +192,22 @@ export function updatesFromRun(filled, template, { merge = false, stage = 'Pipel
   return { updates, warnings, counts };
 }
 
+// The installer's edits in a result from the API (a reload has no "Changes" in memory): each
+// edited item as the copilot drafted it (the first entry of its history) and when it was edited.
+export function installerEdits(filled) {
+  const items = {};
+  const edits = [];
+  for (const [id, answer] of Object.entries(filled?.items ?? {})) {
+    const user = (answer.evidence ?? []).find((entry) => entry.type === 'user');
+    const first = answer.history?.[0];
+    if (user && first) {
+      items[id] = { ...answer, status: first.status, value: first.value ?? null, evidence: first.evidence ?? [], note: first.note ?? null, history: [] };
+      edits.push({ itemId: id, at: user.at ?? null });
+    } else items[id] = answer;
+  }
+  return { draft: { ...filled, items }, edits };
+}
+
 // The page's field states for a whole run, as a fresh object: what the page swaps in after an edit
 // or an added photo, so the installer's history (kept outside the fields) survives. No reset.
 export function fieldsFromRun(filled, template, options = {}) {

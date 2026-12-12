@@ -15,7 +15,7 @@ from copilot.photos import inspect as I
 from copilot.photos import slots as S
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis, PhotoQuality, TriagedBy, TriageVLM
-from copilot.pipeline import VisitInput, contract_errors, run_visit, sources_analysed
+from copilot.pipeline import VisitInput, contract_errors, make_llm, run_visit, sources_analysed
 
 CHECKLIST = REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json"
 needs_checklist = pytest.mark.skipif(not CHECKLIST.exists(), reason="run scripts/setup_data.py first")
@@ -84,9 +84,12 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     assert stages["grounding"] == "done" and "grounding.json" in names
     assert stages["flag_rules"] == "done"  # 9 flag rules ran on the (empty) Fact Store
     assert res.run["grounding"]["statusChanged"] == 0 and res.run["grounding"]["evidenceDropped"] == 0
-    # Offline: only Image items are answered, plus Signature items as needs_human (9 assembly); nothing else is invented.
-    types = {i["type"] for i in res.filled["items"].values()}
-    assert types == {"Image", "Signature"} and res.run["answeredItems"] == len(res.filled["items"])
+    # Offline: nothing was analysed, so every Radio, Checkbox and Freetext item is needs_human with no value (never
+    # missing, never filled, never left out); Image items come from the slots and Signature items from assembly.
+    assert res.run["answeredItems"] == len(res.filled["items"])
+    talk = [i for i in res.filled["items"].values() if i["type"] in ("Radio", "Checkbox", "Freetext")]
+    assert talk and all(i["status"] in ("needs_human", "not_applicable") and i["value"] is None for i in talk)
+    assert any("not analysed in this run" in (i["note"] or "") for i in talk)
     assert all(i["status"] == "needs_human" and i["value"] is None
                for i in res.filled["items"].values() if i["type"] == "Signature")
     assert stages["assembly"] == "done" and res.run["checklist"]["segments"] > 0
@@ -178,3 +181,34 @@ def test_sources_analysed_from_the_stage_statuses():
     assert sources_analysed([{"stage": "photo_facts", "status": "done", "inspected": 0}]) == set(), "no photo was read"
     assert sources_analysed([{"stage": "photo_facts", "status": "skipped"},
                              {"stage": "transcript_facts", "status": "skipped"}]) == set()
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1.0])
+def test_non_finite_or_negative_max_usd_is_refused(tmp_path, bad):
+    """`--max-usd nan` kept the full machine budget and turned cache-only off: refused in code and on the CLI."""
+    from copilot import pipeline
+    from copilot import refine as refine_mod
+
+    for mode in ("offline", "cascade"):
+        with pytest.raises(ValueError, match="max_usd"):
+            make_llm(mode, bad)
+    with pytest.raises(ValueError, match="max_usd"):
+        run_visit(VisitInput(visit_id="t", checklist={}, photos=[]), mode="offline", max_usd=bad, out_root=None)
+    for cli in (pipeline.main, refine_mod.main):
+        with pytest.raises(SystemExit) as exc:
+            cli([str(tmp_path / "visit.json"), "--max-usd", str(bad)])
+        assert exc.value.code == 2  # argparse error, before any visit is read
+    assert make_llm("offline", 0.0) is None and make_llm("offline", None) is None  # valid values unchanged
+
+
+def test_planner_photos_fill_a_part_with_no_category_map_entry():
+    """Review of the every-item change: the planner's photo for an unmapped part was only in the evidence."""
+    from copilot.photos import slots as slotmod
+    from copilot.pipeline import apply_planner_photos
+    item = {"id": "img1", "type": "Image", "title": "Weird photos", "path": "0.0.0",
+            "parts": [{"id": "pA", "title": "Some unmapped wording", "required": True}]}
+    user = {"img1": {"itemId": "img1", "type": "Image", "status": "filled", "value": {"slots": {"pA": ["a.jpg"]}},
+                     "evidence": [{"type": "user", "author": "P"}], "history": []}}
+    (a,) = slotmod.image_answers(apply_planner_photos([], user, [item]), [item])
+    assert a["status"] == "filled" and a["value"] == {"slots": {"pA": ["a.jpg"]}}
+    assert apply_planner_photos([], {}, [item]) == []  # no planner photo: nothing is made up

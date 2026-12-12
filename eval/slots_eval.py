@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 
 from copilot.config import REPO_ROOT, settings
+from copilot.llm.cost import max_usd_arg
 from copilot.photos import slots as slotmod
 from copilot.photos.models import PhotoAnalysis
 
@@ -57,7 +58,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--triage", type=Path, help="triage.json (default: latest non-offline run)")
     ap.add_argument("--check", action="store_true", help="PAID: strong-model double-check of empty required slots")
-    ap.add_argument("--max-usd", type=float, default=0.30, help="hard cap on NEW spend with --check")
+    ap.add_argument("--max-usd", type=max_usd_arg, default=0.30, help="hard cap on NEW spend with --check")
     ap.add_argument("--label", default="")
     ap.add_argument("--panels", action="store_true",
                     help="PAID: PV vs solar thermal panel check on photos in those slots (one strong call per photo)")

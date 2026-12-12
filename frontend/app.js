@@ -6,7 +6,7 @@ import { mountHouse } from './house-model.js';
 import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
 import { componentSummary } from './component-summaries.js';
 import { simulateExtraction } from './fake-extract.js';
-import { changedKeys, fieldsFromRun, flagsView, updatesFromRun } from './run-adapter.js';
+import { changedKeys, fieldsFromRun, flagsView, installerEdits, updatesFromRun } from './run-adapter.js';
 import { downscale } from './upload-files.js';
 import { apiVisitRecord, createClient, editBody, freshApiId, photoSrcFor, refineSummaryText, slotFilesBody, slotTarget } from './api-client.js';
 
@@ -1791,8 +1791,31 @@ async function runCopilot() {
   }
 }
 
+// After a reload "Changes" and the AI drafts come from the API: an edited item's first answer
+// (its history) is what the copilot drafted, the user evidence says when the installer changed it.
+function restoreChanges(filled) {
+  const { draft, edits } = installerEdits(filled);
+  const drafted = fieldsFromRun(draft, template, { photoSrc: apiPhotoSrc() });
+  const editedAt = new Map(edits.map((edit) => [edit.itemId.slice(0, 8), edit.at]));
+  const loaded = new Date();
+  aiDrafts.clear();
+  changeLog.length = 0;
+  for (const entry of model.entries) {
+    if (entry.kind === 'signature') continue;
+    const state = drafted[entry.id8];
+    const before = (entry.kind === 'photo' ? state?.slots?.[entry.slot ?? 0] : !state?.slots && state) || entry.field;
+    aiDrafts.set(entry.key, { time: loaded, text: describe(before) });
+    if (!editedAt.has(entry.id8)) continue;
+    const change = { time: new Date(editedAt.get(entry.id8) ?? loaded), key: entry.key, label: entry.short ?? entry.label, draft: describe(before), after: describe(entry.field) };
+    if (change.draft !== change.after) changeLog.push(change);
+  }
+  changeLog.sort((a, b) => a.time - b.time);
+}
+
 // A page reload: the API visit's latest result, waiting through a $0 rebuild after an API restart.
-async function loadApiVisit() {
+// An uploaded visit has no "Run the copilot" button: when its run never finished (the API restarted
+// before it ended, or it failed), it is started once more here (cached answers only, $0).
+async function loadApiVisit({ retry = visit.source === 'upload' } = {}) {
   replay.dataset.state = 'api';
   replaySource.textContent = 'Copilot · loading the result';
   replayMessage.textContent = '';
@@ -1805,15 +1828,23 @@ async function loadApiVisit() {
       },
     });
     showResult(result);
-    // As loaded, every answer counts as the copilot's draft.
-    const loaded = new Date();
-    aiDrafts.clear();
-    for (const entry of model.entries) if (entry.kind !== 'signature') aiDrafts.set(entry.key, { time: loaded, text: describe(entry.field) });
+    restoreChanges(result.filled);
+    if (detailState && detailPanel.open) renderDetail({ keepScroll: true });
     replaySource.textContent = `Copilot · visit ${api.id}`;
     replayMessage.textContent = `${result.costSafety?.message ?? ''} ${model.actionable.length} issues to resolve.`.trim();
   } catch (error) {
+    if (retry && error.status === 409 && ['created', 'failed'].includes(error.body?.detail?.status)) {
+      try {
+        replayMessage.textContent = 'The copilot run did not finish: starting it again (cached model answers only, $0).';
+        await client.run(api.id);
+        return loadApiVisit({ retry: false });
+      } catch (runError) {
+        error = runError;
+      }
+    }
     replaySource.textContent = 'Copilot · result not loaded';
-    replayMessage.textContent = `${error.message}${visit.testcase ? ' Press “Run the copilot again” for a new run.' : ''}`;
+    const gone = error.status === 404 ? ' The copilot API no longer has this visit: the answers shown are the ones saved in this tab, and edits cannot be saved.' : '';
+    replayMessage.textContent = `${error.message}${gone}${visit.testcase ? ' Press “Run the copilot again” for a new run.' : ''}`;
   } finally {
     renderReplay();
   }

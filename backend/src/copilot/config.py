@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     """Kill switch: COPILOT_TRACING=0 turns tracing off even when keys are set."""
     copilot_trace_images: bool = True
     """Upload the downscaled photo with each vision trace. All test data is fictional; set 0 to send names only."""
+    copilot_trace_text: bool = True
+    """Send transcript text to Langfuse: the payload and parsed output of each text call (transcript windows, quotes)
+    and the transcript of each voice note. All test data is fictional; set 0 for real customer data, then traces keep
+    only sizes, tokens, cost, latency, model and prompt version."""
 
     # API (copilot.api, task A5). Spending is off unless the person running the server opts in here.
     copilot_api_max_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
