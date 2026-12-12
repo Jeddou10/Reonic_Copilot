@@ -252,6 +252,18 @@ def _chained(context: Turn, old: tuple[Turn, int] | None, turn: Turn) -> bool:
             and abs(turn.index - context.index) <= CONTEXT_FAR_SEGMENTS)
 
 
+def _remeasured(g: Grounded) -> bool:
+    """A measurement that refines the same person's earlier figure, 1-3 turns before, which is no fact here: nothing
+    to supersede, the later value stands as said (c-003: "The door is... eighty." / "Eighty with the frame?" / "Hold
+    on. Yeah, the frame takes some off. Seventy-six clear."). Another speaker's figure, a farther one, a hedge or a
+    question keep the topic held."""
+    old = g.old[0] if g.old else None
+    text = g.turn.text
+    return (old is not None and g.candidate.kind == "measured" and old.speaker == g.turn.speaker
+            and 1 <= g.turn.index - old.index <= CONTEXT_MAX_SEGMENTS
+            and "?" not in text and not HEDGE.search(text))
+
+
 def _answer_revised(g: Grounded) -> bool:
     """A far revision whose earlier answer is no recorded fact still reaches its question when the dialogue shows it:
     a turn ending in a question from someone else, answered in the very next turn, revised by the same speaker with a
@@ -484,6 +496,9 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
                     and (not g.chained or _answer_revised(g))):
                 # the same customer's earlier wish is no fact here: nothing to supersede, the later wish stands as said
                 continue
+            if not olds and _remeasured(g) and not any(o is not g and o.entity == g.entity
+                                                         and o.candidate.topic == c.topic for o in selected):
+                continue  # no other figure on the topic either: on `min` topics an old one would still win
             matches = [old for old in olds if _correction_targets(g, old, store)]
             if len(matches) != 1:
                 held.add((g.entity, c.topic))

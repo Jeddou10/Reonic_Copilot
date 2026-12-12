@@ -15,13 +15,37 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - recording a band as a number, which invents a value.
 - **Open (pre-existing, minor):** a store correction from an earlier edit stays active when a later edit on the same item writes none (Checkbox ticked one option, then two), so its rule can still follow the earlier value.
 - Owner: C5 flags / stage 10 Refine.
+## 2026-12-12 — A refined measurement stands when its first figure is no fact (C2)
+
+- **Decided:** in `_commit` (`_remeasured`), a `measured` value that the model links as a correction stands as said, without `supersedes`, when all of these hold:
+  - the earlier figure is not a recorded fact;
+  - it was said by the same speaker, 1–3 turns before;
+  - the correcting turn has no hedge and no question.
+  - no other figure is selected on the same topic. Otherwise, on `min` topics an earlier wrong figure would still win; this guard was added after the review of PR #94.
+
+  Before, the topic was held as `unverified_correction`.
+- **Why:** after the prompt v3 refill, c-003's passage width ("Hold on. Yeah, the frame takes some off. Seventy-six clear.", linked to "The door is... eighty.") was held back by grounding, not missed by the model. The passage answer said only "185 cm".
+- **Results** (cache-only eval on main 1515c22, $0):
+  - c-003 passage has 76 again; status right 26 → 27 in c-003; Freetext 22 → 23/52; fully right 208 → 209; 0 inventions.
+  - c-002 and p-001 also get the roof pitch "The drone says twenty-eight degrees", which corrects "Earlier I said about twenty-five". It is right, but not in the key.
+- **Still held (tests):** a figure by another speaker, a figure more than 3 turns back, a value that is not `measured`, a hedge, a question.
+- **Not changed:** the c-003 "passage" flag. 76 × 185 cm is above the limits (70 / 180 cm). The flag counted before the refill only because the "not measured" reminder fired by mistake. The limits stay; c-003 is held out.
+- Owner: C2 grounding.
 
 ## 2026-12-12 — Transcript cache refilled after extract prompt v3; this laptop's budget guard raised to $22
 
 - **Decided (user-approved):** after #90 changed the extract prompt, every transcript cache key changed, so all 10 test visits were refilled on sol, with a total cap of $8 and a per-visit cap of $2. **Cost: $6.69.** Every window was read, with 0 errors and 0 contract errors. To fit it, `COPILOT_MACHINE_BUDGET_USD` on this laptop went from 15 to 22. This laptop's cost log is now at $16.70; the team total stays under the $60 guard, which is checked by hand in STATUS.
-- **Result (cache only, $0, main b9d0cf1):** the c-002 and p-001 timelines are now 4_6_months; c-003, p-003 and s-002 stay right; 0 inventions; status right 234/287 (230 before the prompt change). One regression, c-003's narrow-passage flag: the width "Seventy-six" was not extracted, only the height of 185 cm. This was sent to the C2 owner.
+- **Result (cache only, $0, main b9d0cf1):** the c-002 and p-001 timelines are now 4_6_months; c-003, p-003 and s-002 stay right; 0 inventions; status right 234/287 (230 before the prompt change). c-003's passage flag went off. That was not a regression: the old hit was a "passage not measured" gap reminder raised while the store had no passage facts, and 76 × 185 cm is within the limits. The real loss was the 76 cm width: the model read it, but grounding held it back as `unverified_correction` (it corrects "eighty", which was never a fact). Fixed in code by #94, with no refill.
 - **Rejected:** refilling only the three timeline visits (the other seven would have had no transcript facts in the eval); skipping the refill (main's eval had no transcript facts after the prompt change).
 - Owner: C4 (Cross-Check and Item Answerer), running the eval for C2.
+
+## 2026-12-12 — VisitLens talks to the A5 API through a same-origin proxy; a fresh API visit per run (D2/D3)
+
+- **Decided:** `frontend/server.mjs` forwards `/api/health`, `/api/visits` and `/api/visits/*` to `VISITLENS_API` (default `http://127.0.0.1:8000`), streaming multipart bodies and photo bytes as they are; when the API is down it answers 502 with one sentence and the start command. `/api/updates` and `/api/stream` stay in Node. All API calls go through `frontend/api-client.js` (no DOM, tested with a fake fetch). "Run the copilot" on the three board visits creates the API visit from the cached test case with the same transcript (Hoffmann `c-001`, Becker `c-002`, Fischer `c-003`) under a **fresh id per run** (`<page id>-<base36 time>`), never sends `maxUsd` (cache only, $0), polls `GET /result` through 409 queued/running (also the $0 rebuild after an API restart) and fills the page through `run-adapter.js`. Edits PATCH with the full item id and option ids built from the part texts (author "Installer"); "Add photo" posts the **original** file with `itemId` + `partId`; the page swaps in the returned FilledChecklist **without a reset**, so the "Changes" history stays. "Not needed" on one photo of several stays page-only (the API status is item level). On API visits "Add site files" takes photos only (sent as originals, no slot) and hides notes and voice notes, which the backend cannot analyse after the run. A flags panel shows `flags[]` by level (also flags without items) and `followUps[]` by audience.
+- **Why:** one origin means relative URLs everywhere (also `<img src>`), no CORS list to keep in sync with the port, and a readable error instead of "Failed to fetch". A fresh id stops a rehearsal's edits from being replayed in the demo (the API has no delete). A re-encoded 960 px copy misses the model cache and is refused at $0, the original bytes are cached. Research and spike: `docs/research/frontend-api.md`. Checked live on c-001 through the proxy: run 2.9 s, Radio PATCH, slot photo, duplicate photo 409, free-text edit (follow-ups 3 → 2), API restart, API down; every step new spend $0.00.
+- **Rejected:** the browser calling :8000 with CORS (two origins, silent breakage on another port); a reset update after an edit (wipes the history); uploading the downscaled data URLs (cache miss, partial result).
+- **Left for PR 2:** the board's "New visit" upload to `POST /api/visits` (seam: `TODO(PR 2)` in `app.js`, `saveApi` in `visit-store.js`).
+- Owner: D2/D3 frontend.
 
 ## 2026-12-12 — Online evaluation: code-only scores on every visit trace and planner corrections from Refine (A1)
 
