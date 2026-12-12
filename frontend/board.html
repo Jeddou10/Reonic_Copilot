@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f7f5">
+    <title>VisitLens · Site visits</title>
+    <link rel="icon" href="/reonic_logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/board.css">
+    <script type="module" src="/board.js"></script>
+  </head>
+  <body class="board-page">
+    <a class="skip-link" href="#board">Skip to the board</a>
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="/" aria-label="Reonic, all site visits">
+          <span class="brand-mark"><img src="/reonic_logo_mark.png" width="331" height="160" alt=""></span>
+        </a>
+        <nav class="side-nav" aria-label="Main">
+          <a href="/" aria-current="page">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 9-7 9 7M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/></svg></span>
+            Visits
+          </a>
+        </nav>
+        <p class="side-note">Demo data: the 3 anonymized visits from Reonic.</p>
+      </aside>
+
+      <div class="workspace">
+        <header class="board-top">
+          <h1>Site visits</h1>
+          <label class="search">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></span>
+            <span class="visually-hidden">Search visits by name or address</span>
+            <input type="search" id="search" placeholder="Search name or address" autocomplete="off">
+          </label>
+          <button type="button" class="button button-primary new-visit">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+            New visit
+          </button>
+        </header>
+
+        <section class="kpis" aria-label="Key figures">
+          <article class="kpi"><h2>Visits this week</h2><p class="kpi-value" data-kpi="thisWeek">–</p><p class="kpi-note" data-kpi-note="thisWeek"></p></article>
+          <article class="kpi"><h2>Answers filled by the copilot</h2><p class="kpi-value" data-kpi="copilotShare">–</p><p class="kpi-note" data-kpi-note="copilotShare"></p></article>
+          <article class="kpi"><h2>Open issues</h2><p class="kpi-value" data-kpi="openIssues">–</p><p class="kpi-note" data-kpi-note="openIssues"></p></article>
+          <article class="kpi"><h2>Avg. time from visit to checklist</h2><p class="kpi-value" data-kpi="avgMinutes">–</p><p class="kpi-note" data-kpi-note="avgMinutes"></p></article>
+        </section>
+
+        <nav class="stage-tabs" aria-label="Stages"></nav>
+        <section class="board" id="board" tabindex="-1" aria-label="Visits by stage" aria-busy="true"></section>
+        <p class="board-empty" hidden></p>
+      </div>
+    </div>
+
+    <dialog class="new-visit-dialog" aria-labelledby="new-visit-title">
+      <form method="dialog" class="new-visit-form" novalidate>
+        <header class="new-visit-head">
+          <h2 id="new-visit-title">New visit</h2>
+          <button type="button" class="close-button" data-close aria-label="Close">
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></span>
+          </button>
+        </header>
+        <p class="new-visit-intro">Add what you collected on site. The copilot drafts the checklist from it, and the visit appears under Processing until the draft is ready.</p>
+        <div class="form-row">
+          <label class="field"><span>Homeowner</span><input name="name" required placeholder="e.g. Becker" autocomplete="off"></label>
+          <label class="field"><span>Address</span><input name="address" required placeholder="Street, town" autocomplete="off"></label>
+        </div>
+        <fieldset class="field systems-field">
+          <legend>Planned system</legend>
+          <label><input type="checkbox" name="systems" value="PV" checked> PV</label>
+          <label><input type="checkbox" name="systems" value="Battery"> Battery</label>
+          <label><input type="checkbox" name="systems" value="Heat pump"> Heat pump</label>
+        </fieldset>
+        <div class="dropzone" tabindex="-1">
+          <input type="file" id="photo-input" name="photos" accept="image/*" multiple class="visually-hidden">
+          <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3.2l1.8-2.6h6l1.8 2.6H20v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg></span>
+          <p><strong>Drop site photos here</strong> or <label for="photo-input" class="link-button">choose files</label></p>
+          <p class="dropzone-hint">Roof, meter cabinet, heating, outdoor area. JPEG or PNG.</p>
+          <ul class="thumbs" aria-label="Photos added"></ul>
+        </div>
+        <label class="field"><span>Transcript</span><textarea name="transcript" rows="4" placeholder="Paste the conversation, or add a voice note below"></textarea></label>
+        <label class="field voice-field"><span>Voice note</span><input type="file" name="voice" accept="audio/*"></label>
+        <p class="form-error" role="alert" hidden></p>
+        <footer class="new-visit-actions">
+          <button type="button" class="button button-quiet" data-close>Cancel</button>
+          <button type="submit" class="button button-primary">Start processing</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <p class="board-toast" role="status" aria-live="polite"></p>
+  </body>
+</html>

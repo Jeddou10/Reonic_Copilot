@@ -1,0 +1,165 @@
+import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { extname } from 'node:path';
+
+const dataFolder = '../data/raw';
+const publicFiles = new Map([
+  ['/', 'board.html'],
+  ['/board.css', 'board.css'],
+  ['/board.js', 'board.js'],
+  ['/board-data.js', 'board-data.js'],
+  ['/visits.js', 'visits.js'],
+  ['/visit-store.js', 'visit-store.js'],
+  ['/checklist-model.js', 'checklist-model.js'],
+  ['/index.html', 'index.html'],
+  ['/styles.css', 'styles.css'],
+  ['/app.js', 'app.js'],
+  ['/house-model.js', 'house-model.js'],
+  ['/visit-data.js', 'visit-data.js'],
+  ['/visit-updates.js', 'visit-updates.js'],
+  ['/simulation.js', 'simulation.js'],
+  ['/checklist-layout.js', 'checklist-layout.js'],
+  ['/component-summaries.js', 'component-summaries.js'],
+  ['/pdf-summary.js', 'pdf-summary.js'],
+  ['/reonic_logo.png', 'reonic_logo.png'],
+  ['/reonic_logo_mark.png', 'reonic_logo_mark.png'],
+  ['/vendor/jspdf.umd.min.js', 'vendor/jspdf.umd.min.js'],
+  ['/data/checklist.json', `${dataFolder}/checklist/checklist.example.en.json`],
+  ['/data/transcript-1.json', `${dataFolder}/transcripts/transcript-1.json`],
+  ['/data/transcript-2.json', `${dataFolder}/transcripts/transcript-2.json`],
+  ['/data/transcript-3.json', `${dataFolder}/transcripts/transcript-3.json`],
+]);
+const mimeTypes = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+};
+
+/* ---------- pipeline updates ----------
+   POST /api/updates   the pipeline sends one update, or a list of them (format in UPDATES.md)
+   GET  /api/updates   every update since the last reset
+   GET  /api/stream    the page listens here (server-sent events)
+   The page checks each update against the checklist and ignores the ones it cannot use. */
+
+const MAX_BODY = 2 * 1024 * 1024;
+const UPDATE_TYPES = new Set(['reset', 'update', 'complete']);
+let log = [];
+let sequence = 0;
+const listeners = new Set();
+
+function sendEvent(response, update) {
+  response.write(`id: ${update.seq}\ndata: ${JSON.stringify(update)}\n\n`);
+}
+
+function json(response, status, body) {
+  const text = JSON.stringify(body);
+  response.writeHead(status, { 'Content-Type': mimeTypes['.json'], 'Content-Length': Buffer.byteLength(text) }).end(text);
+}
+
+async function readBody(request) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw Object.assign(new Error('The update is larger than 2 MB.'), { status: 413 });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function receiveUpdates(request, response) {
+  if (!String(request.headers['content-type']).startsWith('application/json')) {
+    json(response, 415, { error: 'Send the update as JSON (Content-Type: application/json).' });
+    return;
+  }
+  let body;
+  try {
+    body = JSON.parse(await readBody(request));
+  } catch (error) {
+    json(response, error.status ?? 400, { error: error.status ? error.message : 'The body is not valid JSON.' });
+    return;
+  }
+  const updates = Array.isArray(body) ? body : [body];
+  const invalid = updates.findIndex((update) => !update || typeof update !== 'object' || !UPDATE_TYPES.has(update.type));
+  if (invalid >= 0) {
+    json(response, 400, { error: `Update ${invalid}: "type" must be one of ${[...UPDATE_TYPES].join(', ')}.` });
+    return;
+  }
+  const stored = updates.map((update) => {
+    const entry = { ...update, seq: ++sequence, receivedAt: new Date().toISOString() };
+    if (entry.type === 'reset') log = [];
+    log.push(entry);
+    for (const listener of listeners) sendEvent(listener, entry);
+    return entry.seq;
+  });
+  json(response, 202, { accepted: stored.length, seq: stored });
+}
+
+function stream(request, response) {
+  response.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+  });
+  // On reconnect the browser sends the last id it saw, so it gets only what it missed.
+  const since = Number(request.headers['last-event-id'] ?? 0);
+  response.write('retry: 2000\n\n');
+  for (const update of log) if (update.seq > since) sendEvent(response, update);
+  listeners.add(response);
+  const keepAlive = setInterval(() => response.write(': keep-alive\n\n'), 25000);
+  request.on('close', () => {
+    clearInterval(keepAlive);
+    listeners.delete(response);
+  });
+}
+
+const server = createServer(async (request, response) => {
+  const path = new URL(request.url, 'http://localhost').pathname;
+  if (path === '/api/updates' && request.method === 'POST') return receiveUpdates(request, response);
+  if (path === '/api/updates' && request.method === 'GET') return json(response, 200, log);
+  if (path === '/api/stream' && request.method === 'GET') return stream(request, response);
+
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    response.writeHead(405, { Allow: 'GET, HEAD' }).end();
+    return;
+  }
+  const photo = /^\/photos\/(Gemini_Generated_Image_[a-z0-9]+\.jpeg)$/.exec(path);
+  // Every visit page is the same document; app.js reads the visit id from the path.
+  const visitPage = /^\/visits\/[a-z0-9-]+\/?$/.test(path);
+  const file = photo ? `${dataFolder}/images/${photo[1]}` : visitPage ? 'index.html' : publicFiles.get(path);
+  if (!file) {
+    response.writeHead(404).end();
+    return;
+  }
+  const fileUrl = new URL(file, import.meta.url);
+  const info = await stat(fileUrl).catch(() => null);
+  if (!info?.isFile()) {
+    response.writeHead(404).end();
+    return;
+  }
+  response.writeHead(200, {
+    'Content-Type': mimeTypes[extname(file)],
+    'Content-Length': info.size,
+    'X-Content-Type-Options': 'nosniff',
+    // Always check for a newer file, so an edit shows on the next reload.
+    'Cache-Control': 'no-cache',
+  });
+  if (request.method === 'HEAD') {
+    response.end();
+    return;
+  }
+  const fileStream = createReadStream(fileUrl);
+  fileStream.on('error', () => response.destroy());
+  response.on('close', () => fileStream.destroy());
+  fileStream.pipe(response);
+});
+
+const port = Number(process.env.VISITLENS_PORT ?? 3000);
+server.listen(port, 'localhost', () => {
+  console.log(`VisitLens is running at http://localhost:${server.address().port}`);
+  console.log(`Pipeline updates: POST http://localhost:${server.address().port}/api/updates`);
+});

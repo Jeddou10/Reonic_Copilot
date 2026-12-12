@@ -1,0 +1,10 @@
+{
+  "name": "visitlens",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test-simulation.mjs && node test-visits.mjs",
+    "simulate": "node simulate.mjs"
+  }
+}

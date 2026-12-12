@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f7f7f5">
+    <title>VisitLens · Becker residence</title>
+    <link rel="icon" href="/reonic_logo.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Noto+Serif:wght@400&display=swap">
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#checklist">Skip to checklist</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="Reonic, all site visits">
+          <span class="brand-mark"><img src="/reonic_logo_mark.png" width="331" height="160" alt=""></span>
+        </a>
+        <div class="topbar-context" aria-hidden="true">
+          <span class="topbar-context-name">Becker residence</span>
+          <a class="topbar-context-status" href="#checklist" tabindex="-1" hidden></a>
+        </div>
+        <nav class="navigation" aria-label="Page">
+          <a href="#overview" aria-current="location">House</a>
+          <a href="#checklist">Checklist</a>
+        </nav>
+      </div>
+    </header>
+    <main>
+      <section id="overview" tabindex="-1" aria-labelledby="property-name">
+        <header class="visit-heading">
+          <div class="visit-title">
+            <a class="back-link" href="/"><span aria-hidden="true">←</span> All visits</a>
+            <h1 id="property-name">Becker residence</h1>
+            <p class="visit-meta"><span class="visit-address">Lindenweg 24, Munich</span><span aria-hidden="true"> · </span><span class="visually-hidden">, visited </span><time datetime="2026-12-10">10 Dec 2026</time><span aria-hidden="true"> · </span><span class="visually-hidden">, by </span><span class="visit-installer">Max Brandt</span></p>
+            <p class="visit-note" hidden></p>
+          </div>
+          <div class="visit-status" hidden>
+            <button type="button" class="button button-primary resolve-next" aria-controls="area-detail">Resolve next issue</button>
+          </div>
+          <div class="visit-track" hidden>
+            <p class="track-labels">
+              <span class="track-count"><span class="track-answered"></span> answered<span class="track-open-part"> · <span class="track-open"></span> to resolve</span></span>
+              <span class="track-goal"></span>
+            </p>
+            <div class="track" role="group" aria-label="Checklist progress by component"></div>
+            <p class="track-tip" role="tooltip" id="track-tip" hidden></p>
+          </div>
+        </header>
+        <div class="replay" id="replay" data-state="idle" hidden>
+          <p class="replay-source"><span class="replay-dot" aria-hidden="true"></span><span class="replay-source-text">Sample visit</span></p>
+          <p class="replay-message" aria-live="polite"></p>
+          <div class="replay-controls">
+            <button type="button" class="action action-primary replay-play"></button>
+            <button type="button" class="action replay-step">Next step</button>
+            <button type="button" class="action replay-reset">Show full visit</button>
+          </div>
+          <ol class="replay-steps" aria-label="Pipeline steps"></ol>
+        </div>
+        <div class="inspection">
+          <div class="stage is-loading" id="house-stage" data-view="exterior">
+            <canvas id="house-model" tabindex="0" aria-label="3D model of the house. Arrow keys rotate, plus and minus zoom." aria-describedby="stage-help"></canvas>
+            <p class="stage-loading" role="status"><span class="loading-mark" aria-hidden="true"></span>Loading 3D model</p>
+            <p class="stage-unavailable">The 3D model needs WebGL, which is turned off in this browser. Choose an area from the list instead.</p>
+            <div class="stage-controls">
+              <div class="stage-switches">
+                <div class="view-switch" role="group" aria-label="Model view">
+                  <button type="button" data-view="exterior" aria-pressed="true">Exterior</button>
+                  <button type="button" data-view="section" aria-pressed="false">Section</button>
+                </div>
+                <div class="view-switch plan-switch" role="group" aria-label="Plan">
+                  <button type="button" data-plan="today" aria-pressed="true">Today</button>
+                  <button type="button" data-plan="proposed" aria-pressed="false">Proposed</button>
+                </div>
+              </div>
+              <div class="zoom-controls" role="group" aria-label="Zoom">
+                <button type="button" data-zoom="out" aria-label="Zoom out"><span data-icon="minus"></span></button>
+                <button type="button" data-zoom="in" aria-label="Zoom in"><span data-icon="plus"></span></button>
+                <button type="button" data-reset aria-label="Reset view"><span data-icon="reset"></span></button>
+              </div>
+            </div>
+            <p class="stage-help" id="stage-help">Drag to rotate. Pinch or Ctrl + scroll to zoom.</p>
+            <p class="stage-hint" aria-live="polite"></p>
+          </div>
+          <div class="area-list" id="area-list" role="group" aria-label="Visit areas"></div>
+          <aside class="area-panel" id="area-detail" aria-live="polite" aria-label="Selected area"></aside>
+        </div>
+      </section>
+      <section id="checklist" aria-labelledby="checklist-title" tabindex="-1">
+        <header class="checklist-header">
+          <div class="checklist-intro">
+            <h2 id="checklist-title">Visit checklist</h2>
+            <div id="review-summary"></div>
+          </div>
+          <div class="segmented" id="field-filters" role="group" aria-label="Filter checklist fields">
+            <button type="button" class="filter-button" data-filter="all" aria-pressed="true">All components</button>
+            <button type="button" class="filter-button" data-filter="attention" aria-pressed="false">Needs attention</button>
+          </div>
+        </header>
+        <div id="checklist-content" aria-busy="true">
+          <p role="status" class="checklist-loading">Loading checklist…</p>
+        </div>
+        <div class="checklist-footer">
+          <button type="button" class="button button-quiet" id="pdf-button" disabled><span data-icon="download"></span>Download PDF summary</button>
+          <p>Customer wishes, open items and every answer with its source, as a PDF file.</p>
+        </div>
+      </section>
+    </main>
+    <dialog id="evidence-dialog" aria-labelledby="evidence-title">
+      <div class="dialog-header">
+        <h2 id="evidence-title"></h2>
+        <form method="dialog"><button class="close-button" aria-label="Close evidence" autofocus><span data-icon="close"></span></button></form>
+      </div>
+      <div class="dialog-content" id="evidence-content"></div>
+    </dialog>
+    <dialog id="detail-panel" class="detail-sheet" aria-labelledby="detail-title"></dialog>
+    <p id="announcer" class="visually-hidden" aria-live="polite"></p>
+  </body>
+</html>
