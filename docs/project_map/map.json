@@ -1223,9 +1223,9 @@
             {
               "id": "pf.tile",
               "title": "Tile type and roof covering",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "CATEGORY_TOPICS asks roof.tile_type on roof overview and close-up photos (sol). Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "CATEGORY_TOPICS asks roof.tile_type on roof overview and close-up photos (sol). Measured on 48 catalog photos ($1.21): 12/12 clear catalog hints agree; 3 of 4 'unclear' roofs answered at medium certainty.",
               "detect": {
                 "grep": "roof_tile_closeup",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1241,9 +1241,9 @@
             {
               "id": "pf.obstacles",
               "title": "Roof obstacles: chimney, skylight, dormer, dish, shading",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "roof.obstacle asked on roof overview photos. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "roof.obstacle asked on roof overview photos. Runs in the measured eval; the catalog has no labels for it.",
               "detect": {
                 "grep": "roof.obstacle",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1259,9 +1259,9 @@
             {
               "id": "pf.asbestos",
               "title": "Asbestos-suspect corrugated roof",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "roof.asbestos_suspect asked on roof photos; the asbestos flag rule itself is C5. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "roof.asbestos_suspect asked on roof photos; the asbestos flag rule itself is C5. Runs in the measured eval; the catalog has no labels for it.",
               "detect": {
                 "grep": "roof.asbestos_suspect",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1277,9 +1277,9 @@
             {
               "id": "pf.cabinet",
               "title": "Meter cabinet age signs: wooden board, screw fuses, no free space",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "Condition signs from sol; infer_cabinet_replacement: any old sign -> yes, 2+ modern signs -> no (kind inferred). Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "Condition signs from sol; infer_cabinet_replacement: any old sign -> yes, 2+ modern signs -> no (kind inferred). Measured on 48 catalog photos ($1.21): 6 of 7 clear catalog hints agree; 2 'not sure' cabinets got a rule answer.",
               "detect": {
                 "grep": "def infer_cabinet_replacement",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1295,9 +1295,9 @@
             {
               "id": "pf.meter",
               "title": "Meter number and readings (1.8.0 / 2.8.0)",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "meter.number and 1.8.0 / 2.8.0 readings asked on meter photos at 1536 px, detail high. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "meter.number and 1.8.0 / 2.8.0 readings asked on meter photos at 1536 px, detail high. Measured on 48 catalog photos ($1.21): 2 of 3 readings agree; the third (decimal point lost) was caught by the second read.",
               "detect": {
                 "grep": "meter.reading_1_8_0",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1313,9 +1313,9 @@
             {
               "id": "pf.ocr",
               "title": "Separate OCR pass for digits (the second independent reading)",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "Second independent read by luna on a lossless crop of sol's region, recorded as ocr evidence; agree -> resolved, differ -> conflict, illegible -> needs_human. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "Second independent read by luna on a lossless crop of sol's region, recorded as ocr evidence; agree -> resolved, differ -> conflict, illegible -> needs_human. Measured on 48 catalog photos ($1.21): 4 second reads: 3 agree, 1 caught sol's lost decimal point (claim = conflict).",
               "detect": {
                 "grep": "def _second_read",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1331,9 +1331,9 @@
             {
               "id": "pf.scb",
               "title": "Service connection box: cover closed, main fuse rating",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "scb.cover_closed, main fuse rating (digits read twice), PV sticker; a closed cover closes the question as unanswerable. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "scb.cover_closed, main fuse rating (digits read twice), PV sticker; a closed cover closes the question as unanswerable. Measured on 48 catalog photos ($1.21): Main fuse 3 x 35 A read by both models; closed cover answered as unanswerable.",
               "detect": {
                 "grep": "scb.main_fuse_rating",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1349,9 +1349,9 @@
             {
               "id": "pf.nameplate",
               "title": "Heating nameplate: brand, year, power",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "heating type, brand/model, power, install year asked on nameplate photos. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "heating type, brand/model, power, install year asked on nameplate photos. Measured on 48 catalog photos ($1.21): Heating type 4/4; no legible nameplate in the catalog photos.",
               "detect": {
                 "grep": "heating.install_year",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1367,9 +1367,9 @@
             {
               "id": "pf.hotwater",
               "title": "Hot water tank, solar thermal and existing PV",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "hot_water.system / tank volume, solar_thermal.present / collector count, pv_existing.present. Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "hot_water.system / tank volume, solar_thermal.present / collector count, pv_existing.present. Measured on 48 catalog photos ($1.21): PV 4/6, solar thermal 3/4 (one PV roof read as solar thermal), hot water 2/4.",
               "detect": {
                 "grep": "solar_thermal.collector_count",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1385,9 +1385,9 @@
             {
               "id": "pf.outdoor",
               "title": "Outdoor unit surroundings and distances",
-              "status": "partial",
+              "status": "done",
               "task": "B4",
-              "detail": "hp_outdoor.note and the neighbour distance as an estimated fact (never outranks a measurement). Built and unit-tested with a fake model; not measured on the catalog photos yet (eval/inspect_eval.py, paid).",
+              "detail": "hp_outdoor.note and the neighbour distance as an estimated fact (never outranks a measurement). Measured on 48 catalog photos ($1.21): Distance 1/5: sol declines without a scale instead of guessing.",
               "detect": {
                 "grep": "ESTIMATED_TOPICS",
                 "path": "backend/src/copilot/photos/inspect.py"

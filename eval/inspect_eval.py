@@ -13,7 +13,8 @@ Verdicts per (photo, hint):
 - `agree`: a fact on that photo has an accepted value (confidence >= 0.5);
 - `wrong`: the photo's facts name only other values;
 - `abstained`: no fact or only low-confidence facts (fine when the catalog says "unclear", a miss otherwise);
-- `overconfident`: the catalog says it cannot be told from this photo, the inspector stated a value anyway.
+- `overconfident`: the catalog says it cannot be told from this photo, the inspector stated a value anyway;
+- `caught` (readings): the first read is wrong, but the independent second read disagrees, so the claim is a conflict.
 """
 from __future__ import annotations
 
@@ -87,10 +88,14 @@ def latest_triage() -> Path:
 
 
 def photo_values(store: FactStore, file: str, topic: str, ocr: bool = False) -> list[tuple[object, float]]:
-    """(value, confidence) of the vision facts (or the second-read facts) on one photo and topic."""
+    """(value, confidence) of the vision facts (or the second-read facts) on one photo and topic. For multi-valued
+    topics an `absent_observed` fact means "this value is NOT there", so it is not a value of the photo."""
     out = []
+    multi = settings_topic(topic).multi
     for f in store.facts_for_photo(file):
         if f.topic != topic or f.status != "active" or (("ocr" in f.evidence_types) != ocr):
+            continue
+        if multi and f.kind == "absent_observed":
             continue
         out.append((f.value, f.confidence))
     return out
@@ -185,6 +190,8 @@ def main() -> int:
             first = photo_values(store, a.file, "meter.reading_1_8_0")
             second = photo_values(store, a.file, "meter.reading_1_8_0", ocr=True)
             v = ("agree" if any(abs(float(x) - want) < 1 for x, _ in first) else "wrong") if first else "abstained"
+            if v == "wrong" and second and all(abs(float(x) - float(y)) >= 1 for x, _ in first for y, _ in second):
+                v = "caught"  # the second read disagrees: the claim is a conflict, never a wrong filled value
             counts.setdefault("reading_kwh", {}).setdefault(v, 0)
             counts["reading_kwh"][v] += 1
             rows.append({"file": a.file, "hint": "reading_kwh", "catalog": reading, "got": first,
@@ -204,9 +211,9 @@ def main() -> int:
     lines = [f"# Photo inspector check ({out_dir.name})", "", f"Triage: `{metrics['triage']}`", "",
              (f"Inspected {s['inspected']} photos, skipped {s['skipped']}, facts {s['facts']}, refused {s['refused']}, "
              f"second reads {s['secondReads']}, failed {len(s['failed'])}, unanswerable questions "
-             f"{s['unanswerable']}, new spend ${s['usd']}."), "", "| Hint | agree | wrong | abstained | overconfident |",
-             "|---|---|---|---|---|"]
-    lines += [f"| {k} | {c.get('agree', 0)} | {c.get('wrong', 0)} | {c.get('abstained', 0)} | {c.get('overconfident', 0)} |"
+             f"{s['unanswerable']}, new spend ${s['usd']}."), "", "| Hint | agree | wrong | caught | abstained | overconfident |",
+             "|---|---|---|---|---|---|"]
+    lines += [f"| {k} | {c.get('agree', 0)} | {c.get('wrong', 0)} | {c.get('caught', 0)} | {c.get('abstained', 0)} | {c.get('overconfident', 0)} |"
               for k, c in sorted(counts.items())]
     lines += ["", "## Disagreements to read by eye", "", "| Photo | Hint | Catalog | Inspector | Verdict |", "|---|---|---|---|---|"]
     lines += [f"| {r['file'][23:29]} | {r['hint']} | {r['catalog'][:70]} | {r['got']} {r.get('secondRead', '')} | {r['verdict']} |"
