@@ -671,3 +671,84 @@ def test_a_number_said_with_its_own_unit_verifies_only_through_that_unit():
     assert store.fact(ok(store, said("customer.pv_size_wish", 8, "wish", 0, lines[0][1]))).value == 8
     assert store.fact(ok(store, said("hp_outdoor.distance_to_neighbour_m", 0.7, "measured", 1, lines[1][1]))).value == 0.7
     assert store.fact(ok(store, said("meter.reading_1_8_0", 6600, "stated", 2, lines[2][1]))).value == 6600
+
+
+def test_a_unit_binds_only_to_its_own_number():
+    """Check on PR #39: a clause with a unit word rescaled every number in it by that unit, so the number said without
+    a unit lost its reading (3 m next to "9 kW" was refused). Each unit now binds to the number right before it."""
+    cases = [("hp_outdoor.distance_to_neighbour_m", 3, "measured", "About three from the neighbour and the unit is 9 kW"),
+             ("hp_indoor.passage_width_cm", 80, "measured", "The door is eighty wide and the hall is two metres long"),
+             ("meter.reading_1_8_0", 4500, "stated", "Consumption is about 4500 and the heat pump has 9 kilowatts"),
+             ("roof.pitch_deg", 35, "stated", "The roof is about 35 and 10 metres long"),
+             ("customer.pv_size_wish", 10, "wish", "about 10 on a roof of 12 metres"),
+             ("customer.battery_wish", 10, "wish", "ten for the battery and 8 kWp on the roof"),
+             ("heating.power_kw", 24, "stated", "It is 24 and the tank holds 300 litres"),
+             ("hot_water.tank_volume_l", 300, "stated", "the tank is 300 and about 1.8 metres tall")]
+    store = store_with([("Speaker 2", q) for *_, q in cases], {"Speaker 2": "homeowner"})
+    for seg, (topic, value, kind, quote) in enumerate(cases):
+        res = store.record_fact(said(topic, value, kind, seg, quote))
+        assert res.ok, (topic, value, res.reasons)
+        assert store.fact(res.fact_id).value == value
+
+
+def test_a_number_with_another_unit_or_a_unit_of_another_kind_is_no_reading():
+    """Check on PR #39: the clause allowed every unit it named, so 70 m passed against "seventy centimetres so 0.7
+    metres"; a unit alone in the next clause ("Seventy. Centimetres.") allowed factor 1; "0.3 cubic metres" passed as
+    0.3 l and "about fifty percent" as a 50 deg pitch."""
+    cases = [("hp_outdoor.distance_to_neighbour_m", 70, "seventy centimetres so 0.7 metres"),
+             ("hp_outdoor.distance_to_neighbour_m", 70, "Seventy centimetres or 0.7 m to the wall"),
+             ("hp_outdoor.distance_to_neighbour_m", 70, "Seventy. Centimetres."),
+             ("hot_water.tank_volume_l", 0.3, "The tank is 0.3 cubic metres"),
+             ("roof.pitch_deg", 50, "about fifty percent")]
+    store = store_with([("Speaker 1", q) for *_, q in cases], {"Speaker 1": "consultant"})
+    for seg, (topic, value, quote) in enumerate(cases):
+        res = store.record_fact(said(topic, value, "measured", seg, quote))
+        assert not res.ok and "cannot be derived" in " ".join(res.reasons), (topic, quote)
+    assert store.fact(ok(store, said(cases[0][0], 0.7, "measured", 0, cases[0][2]))).value == 0.7
+    assert store.fact(ok(store, said(cases[2][0], 0.7, "measured", 2, cases[2][2]))).value == 0.7
+
+
+def test_binding_units_to_numbers_keeps_the_readings_that_were_right():
+    """The cases the per-clause check already got right stay right with units bound per number."""
+    lines = [("Speaker 2", "Sixty-six hundred. Kilowatt hours."), ("Speaker 2", "kWh 48213."),
+             ("Speaker 2", "The display says 48,213 kWh."), ("Speaker 1", "Boiler kW 24, 2005."),
+             ("Speaker 2", "A 24 kW boiler from 2005."), ("Speaker 2", "140 m², built 1995."),
+             ("Speaker 1", "Half a metre."), ("Speaker 1", "One metre twenty."),
+             ("Speaker 2", "Eight thousand watts would be nice."), ("Speaker 2", "About 6.6 megawatt hours."),
+             ("Speaker 1", "Seventy from the meter box.")]
+    store = store_with(lines, {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    for topic, value, kind, seg, kw in [("meter.reading_1_8_0", 6600, "stated", 0, {}),
+                                        ("meter.reading_1_8_0", 48213, "stated", 1, {}),
+                                        ("meter.reading_1_8_0", 48213, "stated", 2, {}),
+                                        ("heating.power_kw", 24, "measured", 3, {}),
+                                        ("heating.install_year", 2005, "measured", 3, {}),
+                                        ("heating.install_year", 2005, "stated", 4, {}),
+                                        ("heating.power_kw", 24, "stated", 4, {}),
+                                        ("property.build_year", 1995, "stated", 5, {}),
+                                        ("customer.pv_size_wish", 8, "wish", 8, {}),
+                                        ("meter.reading_1_8_0", 6600, "stated", 9, {}),
+                                        ("hp_outdoor.distance_to_neighbour_m", "Seventy", "measured", 10, {"unit": "cm"})]:
+        res = store.record_fact(said(topic, value, kind, seg, lines[seg][1], **kw))
+        assert res.ok, (topic, value, res.reasons)
+    for topic, value, kind, seg in [("meter.reading_1_8_0", 6.6, "stated", 0), ("heating.install_year", 2024, "stated", 4),
+                                    ("property.build_year", 2002, "stated", 5),
+                                    ("hp_outdoor.distance_to_neighbour_m", 0.5, "measured", 6),
+                                    ("hp_outdoor.distance_to_neighbour_m", 20, "measured", 7),
+                                    ("hp_outdoor.distance_to_neighbour_m", 1, "measured", 7),
+                                    ("customer.pv_size_wish", 8000, "wish", 8), ("meter.reading_1_8_0", 6.6, "stated", 9)]:
+        res = store.record_fact(said(topic, value, kind, seg, lines[seg][1]))
+        assert not res.ok, (topic, value, seg)
+
+
+def test_a_unit_after_two_alternatives_belongs_to_both_and_a_half_thousand_is_one_number():
+    """Found by the real-data sweep for the per-number units: "Fourteen or sixteen centimetres" (transcript 1) must not
+    verify 14 m, and "Three and a half thousand litres" (transcript 2) was read as 3.5 and 1000."""
+    lines = [("Speaker 2", "Fourteen or sixteen centimetres, something like that."),
+             ("Speaker 2", "Three and a half thousand litres.")]
+    store = store_with(lines, {"Speaker 2": "homeowner"})
+    res = store.record_fact(said("hp_outdoor.distance_to_neighbour_m", 14, "stated", 0, lines[0][1]))
+    assert not res.ok and "cannot be derived" in " ".join(res.reasons)
+    assert store.fact(ok(store, said("hp_indoor.passage_width_cm", 14, "stated", 0, lines[0][1]))).value == 14
+    assert store.fact(ok(store, said("hot_water.tank_volume_l", 3500, "stated", 1, lines[1][1]))).value == 3500
+    res = store.record_fact(said("hot_water.tank_volume_l", 3.5, "stated", 1, lines[1][1]))
+    assert not res.ok

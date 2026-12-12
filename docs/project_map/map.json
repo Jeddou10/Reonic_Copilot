@@ -2137,9 +2137,20 @@
             {
               "id": "fs.declaredunit",
               "title": "A value in another unit than the quote names passes the round-trip",
-              "detail": "The round-trip always allows factor 1, so a value in the wrong unit passes: 70 on an m topic against 'seventy centimetres', 8000 kWp against 'eight thousand watts' (found in #36).",
-              "status": "todo",
+              "detail": "Each unit binds to the number right before it (or alone right after it in the next clause): that number verifies only through that unit's conversion, a number without a unit keeps the quote-level factors, and square/cubic metres or percent are never readings. 70 m no longer verifies against 'seventy centimetres so 0.7 metres', 3 m does against 'about three, and the unit is 9 kW' (found in #36, per-clause version in #39).",
+              "status": "done",
               "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def _bound_units",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              },
+              "pr": "",
               "updated": "2026-12-12"
             },
             {
