@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from copilot.config import settings
+from copilot.fusion.compare import agree
 from copilot.fusion.gate import entity_type
 from copilot.fusion.models import Claim, ItemTopicLink
 from copilot.fusion.normalize import band_of_key, pick_band
@@ -78,6 +79,47 @@ def alternatives_for(store: FactStore, claim: Claim) -> list[dict[str, Any]]:
                 g["value"].append(v)
         g["factIds"].append(fid)
     return [g for _, g in sorted(groups.items())]
+
+
+def sides_for(store: FactStore, claim: Claim) -> list[dict[str, Any]]:
+    """The sides of a disagreement on one claim: its facts (`factIds` and `opposing`, rejected ones left out) grouped
+    by agreement, with the topic's own compare method, and then by source. Returns [] when every fact agrees.
+
+    Each side: {source, value, factIds, kinds, role}. `role` is `suggested` for the side that won by precedence,
+    `alternative` for a side that lost, and `tied` for every side of a tie (`claim.status == "conflict"`), which has
+    no winner. A photo that saw nothing has the value False. Shared by the Item Answerer (C4) and Cross-Check."""
+    topic = store.catalog.get(claim.topic)
+    facts = []
+    for fid in dict.fromkeys([*claim.fact_ids, *claim.opposing]):
+        f = store.fact(fid)
+        if f is not None and f.status != "rejected":
+            facts.append(f)
+    if topic is None or not facts:
+        return []
+    clusters: list[list] = []
+    for f in facts:
+        home = next((c for c in clusters if agree(topic, c[0], f)), None)
+        if home is None:
+            clusters.append([f])
+        else:
+            home.append(f)
+    if len(clusters) < 2:
+        return []
+    winners = set(claim.fact_ids)
+    tie = claim.status == "conflict"
+    sides: list[dict[str, Any]] = []
+    for cluster in clusters:
+        by_source: dict[str, dict[str, Any]] = {}
+        for f in cluster:
+            value = False if f.kind == "absent_observed" and f.value is None else f.value
+            side = by_source.setdefault(f.source, {"source": f.source, "value": value, "factIds": [], "kinds": []})
+            side["factIds"].append(f.id)
+            if f.kind not in side["kinds"]:
+                side["kinds"].append(f.kind)
+        for side in by_source.values():
+            side["role"] = "tied" if tie else "suggested" if winners & set(side["factIds"]) else "alternative"
+            sides.append(side)
+    return sides
 
 
 class ItemTopicMap:
