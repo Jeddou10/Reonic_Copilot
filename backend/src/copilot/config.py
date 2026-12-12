@@ -59,10 +59,11 @@ class Settings(BaseSettings):
     and the transcript of each voice note. All test data is fictional; set 0 for real customer data, then traces keep
     only sizes, tokens, cost, latency, model and prompt version."""
 
-    # API (copilot.api, task A5). Spending is off unless the person running the server opts in here.
-    copilot_api_max_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
-    """The most one API request may allow a run to spend (`maxUsd`). 0 = cache only: a request asking to spend gets
-    403. Ask the team before raising it (rule: ask before paid LLM calls)."""
+    # API (copilot.api, task A5). User decision 12 Dec: spending is open unless the person running the server caps it.
+    copilot_api_max_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    """The most one API run or edit may spend. Unset (None) = open: no per-run cap, only the budget guards
+    COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD limit spend. A number > 0 is the cap (a request above it gets
+    422). 0 = off: cached answers only, a request asking to spend gets 403."""
     copilot_api_cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     """Comma-separated browser origins allowed to call the API (the Node UI); no credentials are sent."""
     copilot_api_max_file_mb: float = Field(default=25.0, gt=0, allow_inf_nan=False)

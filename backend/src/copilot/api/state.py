@@ -17,6 +17,9 @@
   pipeline result, so the planner's answers and photos are never lost. Replays share the run's `maxUsd` (each line
   gets what is left) and their calls and spend are added to the run's `llm` block. An unreadable log line is skipped
   with a warning. A rejected call changes nothing and is not logged.
+- **Inputs added later (`add_inputs`).** A visit may be created with nothing to analyse; photos, a transcript and voice
+  notes added later are merged into the in-memory VisitInput and written into the manifest (so the restart rebuild
+  loads them), then a run is queued exactly like `start` (edits.jsonl replayed after it).
 Single process only: start uvicorn without `--workers` (each worker would have its own memory and worker thread).
 """
 from __future__ import annotations
@@ -27,7 +30,7 @@ import os
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -52,6 +55,12 @@ class NoResult(Exception):
     """The visit has no result to edit yet."""
 
 
+class HasTranscript(Exception):
+    """The visit already has a transcript; a second one is refused."""
+
+NO_PHOTOS_WARNING = "no photos: every photo item of the checklist will be missing"
+
+
 def resolve_append(result: Any, append: dict, author: str) -> dict:
     """A photo-slot append intent (`{itemId, partId, files}`) as a refine Image edit on THIS result: the slot's current
     files plus the new ones. refine can only set a whole slot list, so the photos already in the slot are set by the
@@ -72,7 +81,7 @@ def add_llm(total: dict | None, more: dict | None) -> dict:
             "newSpendUsd": round(a.get("newSpendUsd", 0.0) + b.get("newSpendUsd", 0.0), 4)}
 
 
-def carry_run_info(prev_run: dict, new_run: dict, max_usd: float) -> dict:
+def carry_run_info(prev_run: dict, new_run: dict, max_usd: float | None) -> dict:
     """A refined run.json for cost safety: the spend allowed for THIS call, and the transcript state of the pipeline
     run underneath (refine marks transcript facts `reused`, which would hide a transcript refused at run time)."""
     base = prev_run.get("baseTranscriptStage") or next(
@@ -193,7 +202,7 @@ class Visits:
         m = state.manifest
         visit = load_visit_json(self.root / state.visit_id / "visit.json",
                                 inputs_dir=self.root / state.visit_id / "inputs" / f"restore-{stamp()}")
-        problems = visit.problems()
+        problems = visit.problems(allow_empty=True)  # created empty, files not added yet: still a usable visit
         if problems:
             state.status, state.error = "failed", "cannot load this visit again after a restart: " + "; ".join(problems)
             return
@@ -212,7 +221,7 @@ class Visits:
 
     # -------------------------------------------------------------------------------------------- runs
 
-    def start(self, visit_id: str, *, max_usd: float, mode: str) -> Future:
+    def start(self, visit_id: str, *, max_usd: float | None, mode: str) -> Future:
         """Queue a run on the worker thread. Raises Busy when this visit already has one queued or running."""
         with self._lock:
             state = self._visits[visit_id]
@@ -220,13 +229,49 @@ class Visits:
                 raise Busy(visit_id)
             return self._submit(state, max_usd, mode, rebuild=False)
 
-    def _submit(self, state: VisitState, max_usd: float, mode: str, *, rebuild: bool) -> Future:
+    def add_inputs(self, visit_id: str, *, photos: list[Path], transcript: Path | None, voice_notes: list[Path],
+                   warnings: list[str], sources: dict[str, str], author: str, max_usd: float | None, mode: str) -> Future:
+        """Add files (already written under out/visits/<id>/inputs/) to the visit, save the manifest and queue a run,
+        all under the registry lock. Raises Busy while a run is queued or running or an edit is in progress,
+        HasTranscript when a transcript is given and the visit has one."""
+        with self._lock:
+            state = self._visits[visit_id]
+            if state.status in ACTIVE or state.lock.locked():
+                raise Busy(visit_id)
+            old = state.visit
+            if transcript is not None and old.transcript is not None:
+                raise HasTranscript(visit_id)
+            kept = [w for w in old.warnings if not (photos and w == NO_PHOTOS_WARNING)]
+            visit = replace(old, photos=[*old.photos, *photos], transcript=transcript or old.transcript,
+                            raw_voice_notes=[*old.raw_voice_notes, *voice_notes],
+                            photo_sources={**old.photo_sources, **sources},
+                            warnings=list(dict.fromkeys([*kept, *warnings])))
+            m = state.manifest
+            manifest = {**m, "photos": [*m.get("photos", []), *(str(p.resolve()) for p in photos)],
+                        "transcript": str(transcript.resolve()) if transcript is not None else m.get("transcript"),
+                        "voiceNotes": [*m.get("voiceNotes", []), *(str(p.resolve()) for p in voice_notes)],
+                        "warnings": visit.warnings, "photoSources": visit.photo_sources,
+                        "inputsAdded": [*m.get("inputsAdded", []), {
+                            "at": now(), "author": author, "photos": [p.name for p in photos],
+                            "transcript": transcript.name if transcript is not None else None,
+                            "voiceNotes": [p.name for p in voice_notes]}]}
+            write_json(self.root / visit_id / "visit.json", manifest)
+            state.visit, state.manifest = visit, manifest
+            return self._submit(state, max_usd, mode, rebuild=False)
+
+    def voice_note_paths(self, state: VisitState) -> dict[str, Path]:
+        """Every voice note of the visit (the recordings) by file name."""
+        with self._lock:
+            v = state.visit
+            return {p.name: p for p in [*v.voice_notes, *v.raw_voice_notes]} if v else {}
+
+    def _submit(self, state: VisitState, max_usd: float | None, mode: str, *, rebuild: bool) -> Future:
         state.status, state.error, state.queued_at = "queued", None, now()
         state.started_at = state.finished_at = None
         state.job = self._pool.submit(self._job, state, max_usd, mode, rebuild)
         return state.job
 
-    def _job(self, state: VisitState, max_usd: float, mode: str, rebuild: bool) -> None:
+    def _job(self, state: VisitState, max_usd: float | None, mode: str, rebuild: bool) -> None:
         with self._lock:
             state.status, state.started_at = "running", now()
         try:
@@ -248,7 +293,7 @@ class Visits:
                     state.status, state.error = "failed", "the run stopped unexpectedly"
                 state.finished_at = now()
 
-    def _save_latest(self, state: VisitState, run_dir: str | None, max_usd: float, mode: str) -> None:
+    def _save_latest(self, state: VisitState, run_dir: str | None, max_usd: float | None, mode: str) -> None:
         latest = {"runDir": run_dir, "finishedAt": now(), "maxUsd": max_usd, "mode": mode}
         manifest = {**state.manifest, "latestRun": latest}
         try:
@@ -295,7 +340,7 @@ class Visits:
         """Edits use the mode of the visit's latest run (its cache keys); an offline server stays offline."""
         return "offline" if self.mode == "offline" else (result.run.get("mode") or self.mode)
 
-    def _replay(self, state: VisitState, result: Any, max_usd: float, mode: str) -> Any:
+    def _replay(self, state: VisitState, result: Any, max_usd: float | None, mode: str) -> Any:
         """The logged edits and photos applied again on a fresh pipeline result (in the worker thread)."""
         from copilot.refine import Edit
 
@@ -313,7 +358,8 @@ class Visits:
                 files = [f for f in append["files"] if f not in gone]  # a lost photo is reported once, below
                 if files:
                     dicts.append(resolve_append(result, {**append, "files": files}, line.get("author") or "Planner"))
-            remaining = max(0.0, max_usd - llm.get("newSpendUsd", 0.0))  # all replays share the run's maxUsd
+            # all replays share the run's maxUsd (None: open, only the budget guards)
+            remaining = None if max_usd is None else max(0.0, max_usd - llm.get("newSpendUsd", 0.0))
             new, report = self.refine_fn(result, [Edit.from_dict(d) for d in dicts], photos, mode=mode,
                                          max_usd=remaining, out_root=None)
             problems += [f"edit {n} of item {r['itemId']}: {r['reason']}" for r in report.rejected]
@@ -327,7 +373,7 @@ class Visits:
                                                      *(f"Planner edit replay: {p}" for p in problems)]}
         return result
 
-    def apply(self, visit_id: str, edits: list[dict], photos: list[Path], *, max_usd: float,
+    def apply(self, visit_id: str, edits: list[dict], photos: list[Path], *, max_usd: float | None,
               append: dict | None = None, author: str = "Planner") -> tuple[Any, Any, dict | None]:
         """Refine the visit's result with planner edits (Edit dicts), new photos and an optional photo-slot `append`
         intent (resolved here, on the current result, inside the visit lock). Returns (new result or None when
@@ -385,6 +431,7 @@ class Visits:
             photos = [p.name for p in state.visit.photos] if state.visit else [Path(p).name for p in m.get("photos", [])]
             photos += [p.name for p in state.added if p.is_file()]  # a lost added photo drops out
             notes = [Path(n["audio"] if isinstance(n, dict) else n).name for n in m.get("voiceNotes", [])]
+            tr = state.visit.transcript if state.visit else (Path(m["transcript"]) if m.get("transcript") else None)
             res = state.result
             return {
                 "visitId": state.visit_id, "status": state.status, "error": state.error, "source": m.get("source"),
@@ -392,5 +439,6 @@ class Visits:
                 "startedAt": state.started_at, "finishedAt": state.finished_at, "photos": photos,
                 "hasTranscript": bool(m.get("transcript")), "voiceNotes": notes, "warnings": m.get("warnings", []),
                 "edits": state.edits,
+                "inputs": {"photos": list(photos), "transcript": tr.name if tr else None, "voiceNotes": notes},
                 "run": run_summary(res.filled, res.run, state.run_dir, rebuilt=state.rebuilt) if res is not None else None,
             }

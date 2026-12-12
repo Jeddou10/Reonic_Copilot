@@ -1,5 +1,5 @@
 """Request models and the JSON the API returns around a run: `run_summary` (what the UI polls) and `cost_safety`
-(what a run spent, and what it did NOT analyse because spending was off). Built from `run.json` only, so a rebuilt
+(what a run spent, and what it did NOT analyse: spending off, a spend cap or the budget guard ran out). Built from `run.json` only, so a rebuilt
 visit reports the same way as a fresh one."""
 from __future__ import annotations
 
@@ -12,11 +12,12 @@ from copilot.config import REPO_ROOT, settings
 
 
 class RunIn(BaseModel):
-    """Body of `POST /api/visits/{id}/run`. Both fields are optional; an empty body means a cache-only run."""
+    """Body of `POST /api/visits/{id}/run`. Both fields are optional; an empty body runs with the server's allowance."""
     model_config = ConfigDict(extra="forbid")
 
-    maxUsd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
-    """New spend this run may make; 0 = cached model answers only."""
+    maxUsd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    """New spend this run may make; 0 = cached model answers only; omitted = the server's allowance
+    (COPILOT_API_MAX_USD: open when unset, its cap when set, 0 when off)."""
     mode: Literal["offline", "model", "cascade"] | None = None
     """Default: the server's mode (cascade). An offline server ignores it."""
 
@@ -32,8 +33,9 @@ class EditIn(BaseModel):
     value: dict | None = None
     status: str = "filled"
     note: str | None = Field(default=None, max_length=2000)
-    maxUsd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
-    """New spend this edit may make (a declined product reruns slot assignment); 0 = cached answers only."""
+    maxUsd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    """New spend this edit may make (a declined product reruns slot assignment); 0 = cached answers only; omitted =
+    the server's allowance."""
 
     def edit_dict(self, item_id: str) -> dict:
         """The `Edit.from_dict` shape, as logged in edits.jsonl."""
@@ -67,13 +69,14 @@ def cost_safety(run: dict) -> dict[str, Any]:
                   if talk.get("status") in ("partial", "skipped") and talk.get("errors") else None)
     notes = [r.get("file") for r in run.get("voiceNotes", []) if r.get("status") != "ready"]
     offline = run.get("mode") == "offline"
-    max_usd = run.get("maxUsd") or 0.0
+    max_usd = run.get("maxUsd")  # None: an open run (no per-run cap, only the budget guards)
+    new_spend = llm.get("newSpendUsd", 0.0) or 0.0
     complete = not (offline or photos or facts or transcript or notes)
     if offline:
         message = "Offline run: no model was used, so photos were checked by code only and the talk was not analysed."
     elif complete:
         message = f"Complete: {llm.get('calls', 0)} model calls, {llm.get('cacheHits', 0)} from the cache, " \
-                  f"new spend ${llm.get('newSpendUsd', 0.0):.2f}."
+                  f"new spend ${new_spend:.2f}."
     else:
         parts = [f"{len(photos)} photo(s)" if photos else "", f"facts of {len(facts)} photo(s)" if facts else "",
                  "the transcript" if transcript else "", f"{len(notes)} voice note(s)" if notes else ""]
@@ -83,10 +86,15 @@ def cost_safety(run: dict) -> dict[str, Any]:
                    "read, not even from the cache")
         elif max_usd == 0:
             why = "spending is off (maxUsd 0)"
+        elif (b := budget())["spentUsd"] >= b["limitUsd"]:
+            why = (f"the budget ran out (${b['spentUsd']:.2f} of ${b['limitUsd']:.2f} spent on this machine; "
+                   "COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD)")
+        elif max_usd is not None and new_spend >= max_usd:
+            why = f"this run's spend cap ran out (maxUsd ${max_usd:.2f}, new spend ${new_spend:.2f})"
         else:
-            why = f"a model call failed or the budget ran out (maxUsd {max_usd})"
+            why = "a model call failed" + (f" (maxUsd ${max_usd:.2f})" if max_usd is not None else "")
         message = f"Partial: {', '.join(p for p in parts if p)} not analysed because {why}."
-    return {"maxUsd": max_usd, "newSpendUsd": llm.get("newSpendUsd", 0.0), "calls": llm.get("calls", 0),
+    return {"maxUsd": max_usd, "newSpendUsd": new_spend, "calls": llm.get("calls", 0),
             "cacheHits": llm.get("cacheHits", 0), "complete": complete,
             "refused": {"photos": photos, "photoFacts": facts, "transcript": transcript, "voiceNotes": notes},
             "budget": budget(), "message": message}

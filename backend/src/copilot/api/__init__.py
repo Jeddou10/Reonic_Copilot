@@ -6,12 +6,13 @@ Start it from backend/ as ONE process (no `--workers`: each worker would have it
 
 | Method, path | What | Errors |
 |---|---|---|
-| GET  /api/health | `{ok, pipelineVersion, mode, cacheDir, spendAllowedUsd}` | |
-| POST /api/visits | multipart: `visitId`, `meta` (JSON object text), `photos` (files), `transcript` (file) or `transcriptText` (JSON text), `checklist` (file; default the example checklist, with a warning), `voiceNotes` (files) -> 201 VisitSummary | 422 every problem at once, 409 id taken, 413 too large |
+| GET  /api/health | `{ok, pipelineVersion, mode, cacheDir, spendAllowedUsd}`: `spendAllowedUsd` null = open (no per-run cap), a number = the cap, 0 = spending off | |
+| POST /api/visits | multipart, every field optional: `visitId`, `meta` (JSON object text), `photos` (files), `transcript` (file) or `transcriptText` (JSON text), `checklist` (file; default the example checklist, with a warning), `voiceNotes` (files) -> 201 VisitSummary (a visit with no files yet is fine: add them with /inputs) | 422 every problem at once, 409 id taken, 413 too large |
 | POST /api/visits/from-testcase/{caseId}?visitId= | a test case's visit.json (data/testcases/<caseId>) -> 201 VisitSummary | 404, 409, 422 |
 | GET  /api/visits | every VisitSummary (also visits on disk from before a restart: status `stored`) | |
-| GET  /api/visits/{id} | VisitSummary: status created / queued / running / done / failed, error, warnings, latest run | 404 |
-| POST /api/visits/{id}/run?wait=false | JSON `{maxUsd: 0, mode}` -> 202 `{visitId, status}`; with `wait=true` 200 VisitSummary when the run ended | 404, 409 run queued or running, 403 spending is off, 422 maxUsd above the switch |
+| GET  /api/visits/{id} | VisitSummary: status created / queued / running / done / failed, error, warnings, `inputs: {photos, transcript, voiceNotes}` (names), latest run | 404 |
+| POST /api/visits/{id}/run?wait=false | JSON `{maxUsd, mode}` (both optional; no maxUsd = the server's allowance) -> 202 `{visitId, status}`; with `wait=true` 200 VisitSummary when the run ended | 404, 409 run queued or running, 403 spending is off, 422 maxUsd above the switch or nothing to analyse yet |
+| POST /api/visits/{id}/inputs | multipart: `photos` (files), `transcript` (file, only when the visit has none), `voiceNotes` (audio files), `author` (default Installer) -> 202 `{visitId, status: "queued", added: {photos, transcript, voiceNotes}, warnings}`; adds the files and reruns the copilot on all inputs (cache only, like /run with no body; planner edits replayed). A byte-identical copy of a photo or voice note already in the visit is skipped with a warning | 404, 409 run queued or running or a second transcript, 413, 422 nothing uploaded or every problem at once |
 | GET  /api/visits/{id}/result | `{visitId, status, filled: FilledChecklist, run: RunSummary, costSafety, speakers: {label: role}}` | 404, 409 no result yet |
 | GET  /api/visits/{id}/photos/{name} | the photo bytes, only for a photo name of this visit (uploaded or added) | 404 |
 | GET  /api/visits/{id}/checklist, /transcript | the checklist JSON the visit uses; its (normalised) transcript JSON | 404 |
@@ -20,16 +21,20 @@ Start it from backend/ as ONE process (no `--workers`: each worker would have it
 
 Errors are FastAPI's `{"detail": ...}`: a message, or `{"problems": [...], "warnings": [...]}` for a refused upload.
 
-**Cost safety.** Every run defaults to `maxUsd = 0` (cached model answers only; an uncached call is refused and the
-result says what was not analysed). Spending needs the operator switch `COPILOT_API_MAX_USD` in `.env` (default 0:
-a request with `maxUsd > 0` gets 403) and a per-request `maxUsd` not above it (else 422). The LLM wrapper's global
-budget still applies underneath, and runs never overlap (one worker thread). Every result carries `costSafety`.
+**Cost safety (user decision 12 Dec: spending open by default).** `COPILOT_API_MAX_USD` in `.env`: unset = open (a
+run or edit has no per-run cap; only the budget guards COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD limit spend),
+a number > 0 = the cap per run or edit (a request above it gets 422), 0 = off (cached answers only; a request with
+`maxUsd > 0` gets 403). A request without `maxUsd` (also every /inputs run) gets the server's allowance: None when
+open, the cap when set, 0 when off; an explicit `maxUsd` (finite, >= 0) is the cap of that call. Runs never overlap
+(one worker thread). Every result carries `costSafety` (what was spent and what was not analysed, and why). The
+rebuild after a restart stays cache only ($0).
 
 **State.** In memory per visit (the latest PipelineResult, which refine needs), plus `out/visits/<id>/visit.json`
 on disk; after a restart a visit that had a result is rebuilt by a cache-only rerun ($0) when first touched
 (copilot.api.state). Planner edits and added photos go through copilot.refine on the in-memory result, are logged
 in `out/visits/<id>/edits.jsonl` and replayed after every run and after a restart. They use the same cost rule:
-`maxUsd` 0 by default, so a new photo whose model answers are not cached is not inspected (costSafety says so).
+the server's allowance by default; with spending off a new photo whose model answers are not cached is not inspected
+(costSafety says so).
 
 Tests build the app with `create_app(out_root=tmp, mode="offline")` or an injected `run_fn`: never a model call.
 """
@@ -54,15 +59,29 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from copilot.api.schemas import EditIn, RunIn
-from copilot.api.state import Busy, NoResult, RefineFn, RunFn, Visits, stamp
+from copilot.api.state import Busy, HasTranscript, NoResult, RefineFn, RunFn, Visits, stamp
 from copilot.config import REPO_ROOT, settings
-from copilot.ingest import evidence_names, from_uploads, load_visit_json, slug_visit_id
-from copilot.ingest.photos import check_bytes
+from copilot.ingest import MAX_PHOTOS, evidence_names, from_uploads, load_visit_json, slug_visit_id
+from copilot.ingest.photos import check_bytes, fold_name
+from copilot.llm.audio import AUDIO_SUFFIXES
 
 EXAMPLE_CHECKLIST = settings.data_raw / "checklist" / "checklist.example.en.json"
 MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 MB = 1024 * 1024
 FORMAT_OF_SUFFIX = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".webp": "webp"}
+NOTHING_YET = "nothing to analyse yet: add photos, a transcript or a voice note"
+
+
+def unique_name(name: str, fallback: str, taken: set[str]) -> str:
+    """A safe base name for an uploaded file, made unique against `taken` (case-folded) with `_2`, `_3`, ..."""
+    base = fold_name(re.split(r"[\\/]", name or "")[-1]) or fallback
+    stem, suffix = Path(base).stem or fallback, Path(base).suffix
+    candidate, n = base, 1
+    while candidate.casefold() in taken:
+        n += 1
+        candidate = f"{stem}_{n}{suffix}"
+    taken.add(candidate.casefold())
+    return candidate
 
 
 def _run_visit(visit, *, mode, max_usd, out_root):
@@ -71,11 +90,14 @@ def _run_visit(visit, *, mode, max_usd, out_root):
     return run_visit(visit, mode=mode, max_usd=max_usd, out_root=out_root)
 
 
-def spend_check(max_usd: float, allowed: float) -> None:
-    """The operator switch: 403 while COPILOT_API_MAX_USD is 0, 422 above it or not a finite number >= 0 (runs, edits
-    and photos alike). NaN passes every comparison, so it is refused first: it would drop make_llm's cap."""
+def spend_check(max_usd: float, allowed: float | None) -> None:
+    """The operator switch: 403 while COPILOT_API_MAX_USD is 0, 422 above a set cap or not a finite number >= 0 (runs,
+    edits and photos alike); `allowed` None = open, any finite maxUsd >= 0 is accepted. NaN passes every comparison,
+    so it is refused first: it would drop make_llm's cap."""
     if not math.isfinite(max_usd) or max_usd < 0:
         raise HTTPException(422, "maxUsd must be a finite number, 0 or more")
+    if allowed is None:
+        return
     if max_usd > 0 and allowed <= 0:
         raise HTTPException(403, "spending is off on this server: cached answers only (maxUsd 0). "
                                  "To allow spend set COPILOT_API_MAX_USD in .env (ask the team first)")
@@ -108,14 +130,17 @@ def speaker_roles(result: Any) -> dict[str, str]:
 
 
 def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: RunFn | None = None,
-               spend_allowed_usd: float | None = None, cors_origins: list[str] | None = None,
+               spend_allowed_usd: float | None | str = "settings", cors_origins: list[str] | None = None,
                max_file_mb: float | None = None, max_upload_mb: float | None = None,
                default_checklist: Path | None = EXAMPLE_CHECKLIST, testcases: Path | None = None,
                refine_fn: RefineFn | None = None) -> FastAPI:
     """The API app. Every argument defaults to the settings (.env); tests pass `out_root=tmp_path` and
-    `mode="offline"` or a fake `run_fn(visit, *, mode, max_usd, out_root)` / `refine_fn`."""
+    `mode="offline"` or a fake `run_fn(visit, *, mode, max_usd, out_root)` / `refine_fn`. `spend_allowed_usd`:
+    "settings" (COPILOT_API_MAX_USD), None = open, a number = the cap (0 = off)."""
     out_root = Path(out_root) if out_root is not None else REPO_ROOT / "out"
-    spend = settings.copilot_api_max_usd if spend_allowed_usd is None else spend_allowed_usd
+    spend = settings.copilot_api_max_usd if spend_allowed_usd == "settings" else spend_allowed_usd
+    if isinstance(spend, str):
+        raise TypeError(f"spend_allowed_usd must be a number, None (open) or 'settings', got {spend!r}")
     file_cap = int((max_file_mb or settings.copilot_api_max_file_mb) * MB)
     testcases = Path(testcases) if testcases is not None else settings.testcases
     visits = Visits(out_root / "visits", out_root / "runs", run_fn or _run_visit, mode, refine_fn or _refine)
@@ -148,8 +173,13 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     def refuse(problems: list[str], warnings: list[str]) -> HTTPException:
         return HTTPException(422, {"problems": problems, "warnings": warnings})
 
-    def check_spend(max_usd: float) -> None:
+    def allowance(max_usd: float | None) -> float | None:
+        """The spend cap of one run or edit: the request's maxUsd (checked) or, when omitted, the server's allowance
+        (None = open, the cap, or 0 = off)."""
+        if max_usd is None:
+            return spend
         spend_check(max_usd, spend)
+        return max_usd
 
     # ---------------------------------------------------------------------------------------------- health
 
@@ -222,7 +252,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             raise HTTPException(409, f"visit {vid} already exists")
         dest = visits.root / vid / "inputs" / stamp()
         visit = await run_in_threadpool(from_uploads, given, photo_files, tr, cl, notes, dest)
-        problems += visit.problems()
+        problems += visit.problems(allow_empty=True)  # files may come later (POST /inputs)
         warnings += visit.warnings
         if problems:
             shutil.rmtree(dest, ignore_errors=True)
@@ -272,13 +302,15 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     def run(visit_id: str, response: Response, body: Annotated[RunIn | None, Body()] = None,
             wait: bool = False) -> dict[str, Any]:
         body = body or RunIn()
-        check_spend(body.maxUsd)
+        max_usd = allowance(body.maxUsd)
         state = known(visit_id, rebuild=False)  # a run replaces the rebuild after a restart
         if state.visit is None:
             raise HTTPException(409, f"visit {visit_id} cannot run: {state.error}")
+        if not state.visit.has_inputs():
+            raise refuse([NOTHING_YET], [])
         run_mode = "offline" if mode == "offline" else (body.mode or mode)
         try:
-            job = visits.start(visit_id, max_usd=body.maxUsd, mode=run_mode)
+            job = visits.start(visit_id, max_usd=max_usd, mode=run_mode)
         except Busy:
             raise HTTPException(409, f"a run or an edit of visit {visit_id} is already in progress") from None
         if wait:
@@ -286,6 +318,103 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             response.status_code = 200
             return visits.summary(state)
         return {"visitId": visit_id, "status": state.status}
+
+    @app.post("/api/visits/{visit_id}/inputs", status_code=202)
+    async def add_inputs(visit_id: str, photos: Annotated[list[UploadFile] | None, File()] = None,
+                         transcript: Annotated[UploadFile | None, File()] = None,
+                         voice_notes: Annotated[list[UploadFile] | None, File(alias="voiceNotes")] = None,
+                         author: Annotated[str, Form(max_length=80)] = "Installer") -> dict[str, Any]:
+        """Add files to a visit (created empty or not) and rerun the copilot on all its inputs (see the table)."""
+        state = known(visit_id, rebuild=False)  # the run below replaces the rebuild after a restart
+        if state.visit is None:
+            raise HTTPException(409, f"visit {visit_id} cannot take files: {state.error}")
+        busy = HTTPException(409, f"a run of visit {visit_id} is in progress; add files when it is done")
+        if state.status in ("queued", "running"):
+            raise busy
+        has_transcript = HTTPException(409, "this visit already has a transcript")
+        if transcript is not None and state.visit.transcript is not None:
+            raise has_transcript
+        photo_files = [await read(f) for f in photos or []]
+        note_files = [await read(f) for f in voice_notes or []]
+        tr = await read(transcript) if transcript is not None else None
+        if not (photo_files or note_files or tr):
+            raise refuse(["nothing uploaded: add photos, a transcript or a voice note"], [])
+        problems: list[str] = []
+        warnings: list[str] = []
+        # photos: content check, then byte-identical copies (of the visit's photos or within this upload) skipped
+        existing = visits.photo_paths(state)
+        seen = {hashlib.sha256(p.read_bytes()).hexdigest(): n for n, p in existing.items() if p.is_file()}
+        kept: list[tuple[str, bytes, str]] = []
+        for name, data in photo_files:
+            fmt, why = check_bytes(data, name or "photo")
+            if why:
+                problems.append(why)
+                continue
+            digest = hashlib.sha256(data).hexdigest()
+            if digest in seen:
+                warnings.append(f"{name} is already in this visit as {seen[digest]}; skipped")
+                continue
+            seen[digest] = name
+            kept.append((name, data, fmt or "jpeg"))
+        # voice notes: audio suffix, then byte-identical copies skipped
+        note_paths = visits.voice_note_paths(state)
+        heard = {hashlib.sha256(p.read_bytes()).hexdigest(): n for n, p in note_paths.items() if p.is_file()}
+        notes: list[tuple[str, bytes]] = []
+        for name, data in note_files:
+            if Path(name).suffix.lower() not in AUDIO_SUFFIXES:
+                problems.append(f"voice note {name} has an unsupported audio format; use "
+                                f"{', '.join(sorted(AUDIO_SUFFIXES))}")
+                continue
+            if not data:
+                problems.append(f"voice note {name} is empty")
+                continue
+            digest = hashlib.sha256(data).hexdigest()
+            if digest in heard:
+                warnings.append(f"{name} is already in this visit as {heard[digest]}; skipped")
+                continue
+            heard[digest] = name
+            notes.append((name, data))
+        if tr is not None:
+            try:
+                json.loads(tr[1].decode("utf-8-sig"))
+            except (UnicodeDecodeError, ValueError):
+                problems.append(f"{tr[0] or 'the transcript'} is not JSON: upload the transcript JSON (Reonic format) "
+                                "or add a voice note")
+                tr = None
+        # unique, safe names against everything already in the visit (the file name is the evidence id)
+        pairs = [(n, FORMAT_OF_SUFFIX.get(p.suffix.lower(), "jpeg")) for n, p in existing.items()]
+        names = evidence_names([*pairs, *((re.split(r"[\\/]", name or "")[-1] or "photo", fmt)
+                                          for name, _d, fmt in kept)])[len(pairs):]
+        for new_name, (name, _d, _f) in zip(names, kept, strict=True):
+            if new_name != re.split(r"[\\/]", name or "")[-1]:
+                warnings.append(f"{name} is used as {new_name}")
+        taken = {n.casefold() for n in note_paths}
+        note_names = [unique_name(name, f"voice_note_{i + 1}", taken) for i, (name, _d) in enumerate(notes)]
+        if len(existing) + len(kept) > MAX_PHOTOS:
+            problems.append(f"more than {MAX_PHOTOS} photos in this visit; at most {MAX_PHOTOS} per visit")
+        dest = visits.root / visit_id / "inputs" / f"added-{stamp()}"
+        loaded = await run_in_threadpool(
+            from_uploads, visit_id, [(n, d) for n, (_o, d, _f) in zip(names, kept, strict=True)], tr, None,
+            [(n, d) for n, (_o, d) in zip(note_names, notes, strict=True)], dest)
+        problems += loaded.load_problems
+        if problems:
+            shutil.rmtree(dest, ignore_errors=True)
+            raise refuse(list(dict.fromkeys(problems)), warnings)
+        try:
+            visits.add_inputs(visit_id, photos=loaded.photos, transcript=loaded.transcript,
+                              voice_notes=loaded.raw_voice_notes, warnings=loaded.warnings,
+                              sources=loaded.photo_sources, author=author.strip() or "Installer",
+                              max_usd=spend, mode=mode)  # the server's allowance, as /run with no body
+        except (Busy, HasTranscript) as exc:
+            shutil.rmtree(dest, ignore_errors=True)
+            raise (busy if isinstance(exc, Busy) else has_transcript) from None
+        except OSError as exc:
+            shutil.rmtree(dest, ignore_errors=True)
+            raise HTTPException(500, f"cannot save the visit manifest: {exc}") from None
+        added = {"photos": [p.name for p in loaded.photos],
+                 "transcript": loaded.transcript.name if loaded.transcript else None,
+                 "voiceNotes": [p.name for p in loaded.raw_voice_notes]}
+        return {"visitId": visit_id, "status": state.status, "added": added, "warnings": [*warnings, *loaded.warnings]}
 
     @app.get("/api/visits/{visit_id}/result")
     def result(visit_id: str) -> dict[str, Any]:
@@ -325,7 +454,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     # ---------------------------------------------------------------------------------------------- refine
 
-    def refined(visit_id: str, edits: list[dict], photos: list[Path], max_usd: float, item_id: str | None,
+    def refined(visit_id: str, edits: list[dict], photos: list[Path], max_usd: float | None, item_id: str | None,
                 append: dict | None = None, author: str = "Planner") -> dict[str, Any]:
         """Apply through the per-visit lock; the response every edit endpoint returns (one snapshot: `filled`, `run`
         and `costSafety` all come from the new result, taken under the lock that swapped it in)."""
@@ -350,20 +479,20 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     @app.patch("/api/visits/{visit_id}/items/{item_id}")
     def patch_item(visit_id: str, item_id: str, body: EditIn) -> dict[str, Any]:
-        check_spend(body.maxUsd)
+        max_usd = allowance(body.maxUsd)
         state = with_result(visit_id)
         if item_id not in {i["id"] for i in state.result.items}:
             raise HTTPException(404, f"no item {item_id} in the checklist of visit {visit_id}")
-        return refined(visit_id, [body.edit_dict(item_id)], [], body.maxUsd, item_id)
+        return refined(visit_id, [body.edit_dict(item_id)], [], max_usd, item_id)
 
     @app.post("/api/visits/{visit_id}/photos")
     async def add_photos(visit_id: str, photos: Annotated[list[UploadFile] | None, File()] = None,
                          item_id: Annotated[str | None, Form(alias="itemId")] = None,
                          part_id: Annotated[str | None, Form(alias="partId")] = None,
                          author: Annotated[str, Form(max_length=80)] = "Installer",
-                         max_usd: Annotated[float, Form(alias="maxUsd", allow_inf_nan=False)] = 0.0,
+                         max_usd: Annotated[float | None, Form(alias="maxUsd", allow_inf_nan=False)] = None,
                          ) -> dict[str, Any]:
-        check_spend(max_usd)
+        max_usd = allowance(max_usd)
         state = with_result(visit_id)
         if state.status in ("queued", "running"):
             raise HTTPException(409, f"a run of visit {visit_id} is in progress; add photos when it is done")
