@@ -3633,6 +3633,16 @@
               "updated": "2026-12-12"
             },
             {
+              "id": "ui.theme",
+              "title": "Light, dark and Christmas themes from one small icon at the top",
+              "status": "done",
+              "task": "D1",
+              "detail": "theme.js (classic script in <head>, so no flash) sets data-theme on <html> and adds a 28 px icon button to the visit page's top bar and the board header; it cycles light -> dark -> Christmas and is kept in localStorage; ?theme=dark|light|christmas sets it from the URL; first visit follows the system dark setting. theme.css overrides the colour variables plus the light colours styles.css/board.css write directly. Christmas: red accent, green done, a string of lights under the top bar, CSS snow (off with prefers-reduced-motion). Checked by headless Edge screenshots of the board and a visit page in all three themes.",
+              "files": ["frontend/theme.js", "frontend/theme.css", "frontend/index.html", "frontend/board.html", "frontend/server.mjs"],
+              "detect": {"grep": "const THEMES = \\['light', 'dark', 'christmas'\\]", "path": "frontend/theme.js"},
+              "updated": "2026-12-12"
+            },
+            {
               "id": "ui.refine",
               "title": "Edit a field, drop in a photo, see history",
               "status": "done",

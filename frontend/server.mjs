@@ -16,6 +16,8 @@ const publicFiles = new Map([
   ['/checklist-overview.js', 'checklist-overview.js'],
   ['/index.html', 'index.html'],
   ['/styles.css', 'styles.css'],
+  ['/theme.css', 'theme.css'],
+  ['/theme.js', 'theme.js'],
   ['/app.js', 'app.js'],
   ['/house-model.js', 'house-model.js'],
   ['/visit-data.js', 'visit-data.js'],
