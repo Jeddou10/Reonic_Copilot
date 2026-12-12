@@ -37,6 +37,7 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Sat 12 Dec — Refined measurement (`fix/C2-measured-refinement`): a measured value linked to the same speaker's earlier figure 1–3 turns back, which is no fact, stands as said. c-003 passage width 76 is back. Cache-only ($0): Freetext 22 → 23/52, fully right 208 → 209, 0 inventions.
 - Sat 12 Dec — Transcript cache refilled after extract prompt v3 (user OK, $6.69, this laptop's guard 15 -> 22): eval on main b9d0cf1 ($0) status right 234/287, fully right 208, choice 65/94, 0 inventions, all spoken timelines right. c-003 lost its narrow-passage flag (width not extracted): sent to the C2 owner.
 - Sat 12 Dec — Online evaluation (`feat/A1-online-scores`): every traced visit gets Langfuse scores `evidence_dropped`, `answers_removed`, `contract_errors`, `items_open_share`, `sources_incomplete` (code only, $0); Refine adds `answer_corrected` per first planner edit of an item. run.json now has `trace: {id, url}`. Checked on c-001 + 2 edits in Langfuse.
 - Sat 12 Dec — Extract prompt v3 (`fix/C2-prompt-wish-context`): a homeowner wish cites the turn it responds to, at most 3 back (c-002/p-001 timeline). **Needs a paid transcript refill after merge** (~$7, cross-check session, with the user's OK). Until then a cache-only eval has no transcript facts.
