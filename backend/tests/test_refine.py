@@ -193,6 +193,19 @@ def test_refine_saves_its_run(first, tmp_path):
     assert new.run["refine"]["edits"] == 1 and new.run_dir.name.endswith("-refine")
 
 
+def test_refine_folder_uses_the_slugged_visit_id_next_to_its_pipeline_run(tmp_path):
+    visit = VisitInput.from_visit_json(VISIT)
+    visit.visit_id = "../Höffmann/a:b"  # escapes out_root and is illegal on Windows as a raw folder name
+    out_root = tmp_path / "out" / "runs"
+    run = run_visit(visit, mode="offline", out_root=out_root)
+    listed = item_by(run, "Is the building listed", "Radio")
+    new, _ = refine(run, [Edit(listed["id"], "Planner", {"partIds": [part(listed, "yes")]})], mode="offline",
+                    out_root=out_root)
+    assert new.run_dir.parent == run.run_dir.parent == out_root / "hoffmann-a-b"
+    assert new.run_dir.resolve().is_relative_to(out_root.resolve()) and new.run_dir.name.endswith("-refine")
+    assert sorted(p.name for p in out_root.iterdir()) == ["hoffmann-a-b"] and not (tmp_path / "out" / "Höffmann").exists()
+
+
 def test_review_edit_on_a_hidden_item_is_kept_in_history():
     """x-001: 'merge meters? No' hides 'Both meter numbers'; the planner's text for it is kept, not shown."""
     visit = REPO_ROOT / "data" / "testcases" / "x-001-hoffmann-other-checklist" / "visit.json"
