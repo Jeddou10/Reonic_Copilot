@@ -234,8 +234,9 @@ class FactStore:
         return changed
 
     def _sync_supersedes(self) -> None:
-        """A fact is `superseded` exactly while an active fact corrects it. Rejected facts stay rejected."""
-        correcting = {f.supersedes for f in self.facts.values() if f.supersedes and f.status == "active"}
+        """A fact is `superseded` exactly while a fact that is not rejected corrects it (in a chain A <- B <- C,
+        B still corrects A after C took its place). Rejected facts stay rejected."""
+        correcting = {f.supersedes for f in self.facts.values() if f.supersedes and f.status != "rejected"}
         for fid, f in list(self.facts.items()):
             if f.status == "rejected":
                 continue

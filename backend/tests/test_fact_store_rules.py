@@ -96,6 +96,24 @@ def test_review_rejection_of_a_correction_still_restores():
     assert store.fact(fix).status == "rejected"
 
 
+def test_rejecting_the_last_correction_of_a_chain_restores_only_the_step_before():
+    # gas -> no, a heater -> no, a tank; a reviewer rejects "tank". Only "heater" comes back: "combi boiler" was
+    # taken back by the speaker, so it stays superseded (on a multi-valued topic it would otherwise join the answer)
+    store = store_with([("Speaker 2", "Hot water comes from the combi boiler."),
+                        ("Speaker 2", "No, sorry, a small heater under the sink."),
+                        ("Speaker 2", "Actually it is a storage tank in the cellar.")], {"Speaker 2": "homeowner"})
+    first = ok(store, said("hot_water.system", "combi_boiler", "stated", 0, "the combi boiler"))
+    second = ok(store, said("hot_water.system", "instantaneous_heater", "stated", 1, "a small heater under the sink",
+                            supersedes=first))
+    third = ok(store, said("hot_water.system", "storage_tank", "stated", 2, "a storage tank in the cellar",
+                           supersedes=second))
+    store.reject_fact(third, "reviewer: misheard")
+    for _ in range(2):  # the same state right after the rejection and after a full re-verification
+        assert [store.fact(f).status for f in (first, second, third)] == ["superseded", "active", "rejected"]
+        assert store.claim("hot_water:main", "hot_water.system").value == ["instantaneous_heater"]
+        store.reverify()
+
+
 # ------------------------------------------------------------------------------------------- wishes
 
 
