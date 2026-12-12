@@ -16,7 +16,10 @@ from the claim's value and status, never from raw model output:
 | (generic) conflict | any topic | sources disagree (`conflict` or `crossSourceDisagreement`) and no rule above covers it; a photo-vs-talk dispute on a topic no item links goes on the items of the same entity type |
 
 A rule only fires when this checklist asks about the topic (an item links it) and the customer has not declined that
-item's product; safety rules (asbestos, listed building) fire regardless. Evidence comes from the facts behind the
+item's product; safety rules (asbestos, listed building) fire regardless. After a Refine edit, a flag, conflict or
+question whose topics are asked only by items the planner answered is dropped, unless the edit reached the Fact Store
+(then the rule already ran on the planner's value): a band ("Detached (> 50 m)") or a two-topic Freetext edit leaves the
+old fact in the store, and its warning must not contradict the planner's answer. Evidence comes from the facts behind the
 claim; the grounding verifier (stage 8) checks it afterwards. Open questions the Fact Store addresses to the
 consultant or homeowner become follow-ups. Thresholds and wording: docs/DOMAIN.md "Typical flags a planner wants".
 """
@@ -336,11 +339,18 @@ def _both_sides(store: FactStore, claim: Claim, per_side: int = 2) -> list[dict]
     return win + [e for e in lose if e not in win]
 
 
+def _set_by_user(store: FactStore, topics: tuple[str, ...]) -> bool:
+    """True when a planner's edit was recorded on one of the topics (store.record_user_correction)."""
+    return any(f.topic in topics and f.status == "active" and "user" in f.evidence_types for f in store.facts.values())
+
+
 def run(store: FactStore, item_map: ItemTopicMap,
-        photo_items: dict[str, list[str]] | None = None) -> tuple[list[dict], list[dict]]:
+        photo_items: dict[str, list[str]] | None = None,
+        planner_items: set[str] | frozenset[str] = frozenset()) -> tuple[list[dict], list[dict]]:
     """(flags, follow-ups) from the Fact Store, in contract shape (contracts/filled_checklist.schema.json).
     `photo_items` (file -> Image item ids, from slot assignment) also links a flag to the photo items whose photos
-    it cites, e.g. the main-fuse flag to "Photo of the service connection box"."""
+    it cites, e.g. the main-fuse flag to "Photo of the service connection box". `planner_items`: items whose answer
+    the planner set in Refine (not photo slots); a warning about topics only those items ask is settled by them."""
     topic_items = _topic_items(item_map, store)
     products = {t for i, t in item_map.scopes.items() if item_map.out_of_scope(store, i) is None}
     ctx = Ctx(store, set(topic_items), products)
@@ -353,12 +363,19 @@ def run(store: FactStore, item_map: ItemTopicMap,
                     for i in (photo_items or {}).get(e.get("file", ""), [])]
         return list(dict.fromkeys([*(i for t in topics for i in topic_items.get(t, [])), *by_photo]))
 
+    def settled_by_planner(topics: tuple[str, ...]) -> bool:
+        asking = items_for(topics)
+        return bool(asking) and set(asking) <= planner_items and not _set_by_user(store, topics)
+
     questioned: set[str] = set()
     for flag_id, topics, rule in RULES:
         hit = rule(ctx)
         if hit is None:  # a rule that stays silent leaves its topics to the generic conflict flag and questions
             continue
         covered.update(topics)
+        if settled_by_planner(topics):
+            questioned.update(topics)
+            continue
         evidence = claim_evidence(store, hit.claims)
         item_ids = items_for(topics, evidence)
         flags.append({"id": f"rule-{flag_id}", "level": hit.level, "category": hit.category, "text": hit.text,
@@ -372,6 +389,8 @@ def run(store: FactStore, item_map: ItemTopicMap,
         if claim.topic in covered or not (claim.status == "conflict" or claim.cross_source_disagreement):
             continue
         if claim.topic in ctx.in_scope_topics:
+            if settled_by_planner((claim.topic,)):
+                continue
             evidence = claim_evidence(store, [claim])
             item_ids = items_for((claim.topic,), evidence)
         else:
@@ -395,7 +414,7 @@ def run(store: FactStore, item_map: ItemTopicMap,
         # "missing" questions are left out: while transcript facts are not extracted, "no evidence" only means
         # "not analysed yet"; conflicts and low-quality evidence are real questions for a person
         if q.target not in ("consultant", "homeowner") or q.reason == "missing" or q.topic in questioned \
-                or q.topic not in ctx.in_scope_topics:
+                or q.topic not in ctx.in_scope_topics or settled_by_planner((q.topic,)):
             continue
         text = QUESTION_WORDING.get(q.reason, "Please confirm the {label}.").format(label=_label(q.topic))
         if text not in asked:
