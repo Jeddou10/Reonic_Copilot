@@ -302,8 +302,13 @@ const capitalise = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 // "A vs B (vs C)" as its sides, underscores read as spaces; [] when the text is not just a comparison.
 export function conflictSides(text) {
   const parts = String(text ?? '').trim().replace(/\.$/, '').split(/\s+vs\.?\s+/i).map((part) => part.trim().replaceAll('_', ' '));
-  return parts.length >= 2 && parts.every((part) => part && part.length <= 60 && !/[.:;]\s/.test(part)) ? parts : [];
+  const balanced = (part) => (part.match(/\(/g)?.length ?? 0) === (part.match(/\)/g)?.length ?? 0);
+  // "the readings disagree (35 vs 50)" is a sentence, not two sides: a "vs" inside parentheses does not split.
+  return parts.length >= 2 && parts.every((part) => part && part.length <= 60 && !/[.:;]\s/.test(part) && balanced(part)) ? parts : [];
 }
+
+// A "." after these is not a sentence end: "35 A vs. 50 A", "e.g. the chimney", "approx. 8 m".
+const ABBREVIATION = /(?:\b(?:vs|e\.g|i\.e|approx|ca|incl|min|max|no|nr)|(?:^|\s)[A-Za-z])$/i;
 
 // A flag's text as a bold headline (up to the first ":" or sentence end outside parentheses) and
 // one detail line; a detail that only compares values comes as sides instead.
@@ -314,7 +319,7 @@ export function splitFlagText(text) {
     const char = clean[i];
     if (char === '(') depth += 1;
     else if (char === ')') depth = Math.max(0, depth - 1);
-    else if (depth === 0 && (char === ':' || (char === '.' && clean[i + 1] === ' '))) {
+    else if (depth === 0 && ((char === ':' && /\s/.test(clean[i + 1] ?? ' ')) || (char === '.' && clean[i + 1] === ' ' && !ABBREVIATION.test(clean.slice(0, i))))) {
       const headline = clean.slice(0, i).trim();
       const rest = clean.slice(i + 1).trim();
       if (!headline || !rest) continue;
@@ -333,15 +338,24 @@ export function levelCounts(flags) {
 }
 
 // The same checklist item named twice (once linkable, once not) shows once, the linkable one kept.
-// Entries: { title, linked }; order of first appearance.
+// Two different linkable items with the same title (e.g. two "Meter number" fields) both stay.
+// Entries: { title, linked, key? }; order of the title's first appearance.
 export function dedupeItems(entries) {
-  const byTitle = new Map();
+  const titleOf = (entry) => String(entry.title ?? '').trim().toLowerCase();
+  const linkedTitles = new Set(entries.filter((entry) => entry.linked).map(titleOf));
+  const firstAt = new Map();
+  entries.forEach((entry, at) => { if (!firstAt.has(titleOf(entry))) firstAt.set(titleOf(entry), at); });
+  const seen = new Set();
+  const kept = [];
   for (const entry of entries) {
-    const key = String(entry.title ?? '').trim().toLowerCase();
-    const seen = byTitle.get(key);
-    if (!seen || (!seen.linked && entry.linked)) byTitle.set(key, entry);
+    const title = titleOf(entry);
+    if (!entry.linked && linkedTitles.has(title)) continue;
+    const id = entry.linked ? `key:${entry.key ?? title}` : `title:${title}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    kept.push(entry);
   }
-  return [...byTitle.values()];
+  return kept.sort((a, b) => firstAt.get(titleOf(a)) - firstAt.get(titleOf(b)));
 }
 
 // "Required photo missing: Section: Item (double-checked …)." as { section, item, doubleChecked }.

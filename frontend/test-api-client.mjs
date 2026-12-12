@@ -238,6 +238,17 @@ await check('flags panel display: headline and detail, conflict sides, raw keys,
     { headline: 'Possible asbestos roof (not confirmed: unclear)', detail: 'Do not drill.', sides: [] });
   assert.deepEqual(splitFlagText('Passage not measured (width and height).'), { headline: 'Passage not measured (width and height)', detail: '', sides: [] });
   assert.deepEqual(conflictSides('8 m estimated on a photo. Under 10 m vs 14 m'), []);
+  // The main fuse disagreement is one sentence, not "the readings disagree (35" vs "50)".
+  assert.deepEqual(splitFlagText('Main fuse rating unclear: the readings disagree (35 vs 50)'),
+    { headline: 'Main fuse rating unclear', detail: 'The readings disagree (35 vs 50)', sides: [] });
+  // Abbreviations and URLs do not end the headline.
+  assert.equal(splitFlagText('Fuse 35 A vs. 50 A: check on site.').headline, 'Fuse 35 A vs. 50 A');
+  assert.equal(splitFlagText('Check e.g. the chimney. Then the roof.').headline, 'Check e.g. the chimney');
+  assert.equal(splitFlagText('Distance approx. 8 m: measure it.').headline, 'Distance approx. 8 m');
+  assert.equal(splitFlagText('See https://x/a: the guide.').headline, 'See https://x/a');
+  // Two different linkable items with the same title both stay.
+  assert.deepEqual(dedupeItems([{ title: 'Meter number', linked: true, key: 'a' }, { title: 'Meter number', linked: true, key: 'b' }, { title: 'Meter number', linked: false }]).map((entry) => entry.key),
+    ['a', 'b']);
   assert.deepEqual(dedupeItems([{ title: 'Photo of meter 1.8.0', linked: false, n: 1 }, { title: 'Tile type', linked: true }, { title: 'Photo of meter 1.8.0', linked: true, n: 2 }, { title: 'Tile type', linked: false }]),
     [{ title: 'Photo of meter 1.8.0', linked: true, n: 2 }, { title: 'Tile type', linked: true }]);
   assert.deepEqual(missingPhotoLabel('Required photo missing: Photos of the solar thermal system: Solar thermal system, outside view (double-checked with the strong model).'),

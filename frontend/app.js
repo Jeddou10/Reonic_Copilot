@@ -850,7 +850,7 @@ const countOf = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function itemLinks(items) {
   const entries = items.map((target) => {
     const entry = [...model.answers, ...model.signatures].find((candidate) => candidate.id8 === target.id8);
-    return { entry, title: target.title ?? entry?.label ?? `Item ${target.id8}`, linked: Boolean(entry) };
+    return { entry, title: target.title ?? entry?.label ?? `Item ${target.id8}`, linked: Boolean(entry), key: entry?.key };
   });
   return dedupeItems(entries).map(({ entry, title }) => (entry
     ? detailLink({ slug: entry.component }, 'flag-item', title, entry.key)
@@ -882,7 +882,7 @@ function flagEvidence(flag) {
     more.replaceWith(...rest);
     rest[0]?.focus();
   }, `+${extra}`) : null;
-  more?.setAttribute('aria-label', `Show ${extra} more photos and quotes`);
+  more?.setAttribute('aria-label', `Show ${extra} more ${extra === 1 ? 'photo or quote' : 'photos and quotes'}`);
   return element('div', 'flag-evidence', ...shown, more, ...memos);
 }
 
