@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 from copilot.config import REPO_ROOT, settings
+from copilot.llm.cost import max_usd_arg
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis
 
@@ -75,7 +76,7 @@ def main() -> int:
     ap.add_argument("--price-in", type=float, help="USD per 1M input tokens for --model")
     ap.add_argument("--price-out", type=float, help="USD per 1M output tokens for --model")
     ap.add_argument("--detail", default="auto", choices=["low", "high", "auto"])
-    ap.add_argument("--max-usd", type=float, default=0.30, help="hard cap on NEW spend for this run")
+    ap.add_argument("--max-usd", type=max_usd_arg, default=0.30, help="hard cap on NEW spend for this run")
     ap.add_argument("--only", nargs="*", help="short photo ids to run (e.g. fyapcn r6syot)")
     ap.add_argument("--label", default="")
     ap.add_argument("--workers", type=int, default=4)

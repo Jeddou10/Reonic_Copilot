@@ -15,7 +15,7 @@ from copilot.photos import inspect as I
 from copilot.photos import slots as S
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis, PhotoQuality, TriagedBy, TriageVLM
-from copilot.pipeline import VisitInput, contract_errors, run_visit, sources_analysed
+from copilot.pipeline import VisitInput, contract_errors, make_llm, run_visit, sources_analysed
 
 CHECKLIST = REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json"
 needs_checklist = pytest.mark.skipif(not CHECKLIST.exists(), reason="run scripts/setup_data.py first")
@@ -164,6 +164,24 @@ def test_sources_analysed_from_the_stage_statuses():
     assert sources_analysed([{"stage": "photo_facts", "status": "done", "inspected": 0}]) == set(), "no photo was read"
     assert sources_analysed([{"stage": "photo_facts", "status": "skipped"},
                              {"stage": "transcript_facts", "status": "skipped"}]) == set()
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1.0])
+def test_non_finite_or_negative_max_usd_is_refused(tmp_path, bad):
+    """`--max-usd nan` kept the full machine budget and turned cache-only off: refused in code and on the CLI."""
+    from copilot import pipeline
+    from copilot import refine as refine_mod
+
+    for mode in ("offline", "cascade"):
+        with pytest.raises(ValueError, match="max_usd"):
+            make_llm(mode, bad)
+    with pytest.raises(ValueError, match="max_usd"):
+        run_visit(VisitInput(visit_id="t", checklist={}, photos=[]), mode="offline", max_usd=bad, out_root=None)
+    for cli in (pipeline.main, refine_mod.main):
+        with pytest.raises(SystemExit) as exc:
+            cli([str(tmp_path / "visit.json"), "--max-usd", str(bad)])
+        assert exc.value.code == 2  # argparse error, before any visit is read
+    assert make_llm("offline", 0.0) is None and make_llm("offline", None) is None  # valid values unchanged
 
 
 def test_planner_photos_fill_a_part_with_no_category_map_entry():
