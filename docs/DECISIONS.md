@@ -2,6 +2,27 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Submission package: public README, HTML deck exported to PDF, video script, committed eval report (D5)
+
+- **Decided:**
+  - `README.md` becomes the public README: pitch, results, pipeline, how we tested, setup, limitations, images. The long developer sections move unchanged to `docs/DEVELOPER.md`.
+  - Deliverables live in `docs/submission/`:
+    - `pitch_deck.html`, a self-contained 16:9 HTML deck exported to `pitch_deck.pdf` with headless Edge;
+    - `DEMO_VIDEO_SCRIPT.md`;
+    - `img/`, real VisitLens screenshots captured with Playwright driving the installed Edge;
+    - `eval_report.md`.
+  - Every number quoted comes from one cache-only eval on main 79741e9 ($0, 514/514 calls from cache), whose report is committed as `docs/submission/eval_report.md` because `eval/results/` is gitignored. Results: 0 inventions in 170 answered at-risk items, evidence 715/715, all 307 scored items answered, status right 253/307, fully right 233/307, conflicts 2/2, flags 25/40 (71 raised), other checklist 24/24 answered but 5/24 right. The first package used a9b24da; main gained #102/#106/#109 meanwhile, so we re-ran the eval and replaced every number.
+  - Business-impact figures that we did not measure are labelled as assumptions on the deck. The model cost per visit (about $1 uncached) comes from the cache fills ($3.12 photos + $6.69 transcripts for the 10 test visits).
+  - Public images used: none. Every photo is an organizer image.
+- **Why:**
+  - An HTML deck sits in the repo and can be diffed, reviewed and regenerated without PowerPoint.
+  - A dead link to an ignored report would break the "real numbers" promise.
+  - The jury judges what it sees, so numbers must be reproducible.
+- **Rejected:**
+  - PPTX: binary and not reviewable in a PR.
+  - Committing the whole eval run folder: large, and it duplicates pipeline output.
+  - Quoting older counts (669/669 on 1515c22, 672/672 on a9b24da): main moved on, so the eval was re-run on the final main.
+- Owner: D5 demo and submission.
 ## 2026-12-12 — Hardening and privacy before the freeze (#99, #100, #101, #103, #105, #106)
 
 Six small fixes so the pipeline is safe to demo and to hand over. Each was a separate PR with its own test.
