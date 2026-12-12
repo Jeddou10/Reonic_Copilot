@@ -3286,8 +3286,22 @@
             {
               "id": "api.patch",
               "title": "Patch an item and add a photo",
-              "status": "todo",
-              "task": "A5"
+              "status": "done",
+              "task": "A5",
+              "detail": "PATCH /api/visits/{id}/items/{itemId} (copilot.refine Edit: option ids, text, photo slots, status, note, maxUsd) and POST /api/visits/{id}/photos (one or more photos, optional itemId + partId slot) through copilot.refine on the in-memory result, serialised by the per-visit lock. 422 with refine's reasons (nothing changes), 404 visit or item, 409 no result / run in progress / byte-identical copy of a visit photo, 403/422 spend switch. Accepted calls in out/visits/<id>/edits.jsonl, replayed after every run and after a restart. GET /checklist and /transcript. Live c-001 at $0: listed building = Yes adds rule-listed_building.",
+              "detect": {
+                "grep": "@app\\.patch\\(\"/api/visits/\\{visit_id\\}/items/\\{item_id\\}\"\\)",
+                "path": "backend/src/copilot/api/__init__.py"
+              },
+              "files": [
+                "backend/src/copilot/api/__init__.py",
+                "backend/src/copilot/api/state.py",
+                "backend/src/copilot/api/schemas.py"
+              ],
+              "tests": [
+                "backend/tests/test_api.py"
+              ],
+              "updated": "2026-12-12"
             }
           ]
         }

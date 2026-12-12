@@ -78,6 +78,11 @@ the server sets `COPILOT_API_MAX_USD` in `.env` (ask the team first). Every resu
 what was spent and what was not analysed. Visits are kept under `out/visits/<id>/`; after a restart a visit is rebuilt
 from the cache at $0 when it is first requested.
 
+Planner edits: `PATCH /api/visits/<id>/items/<itemId>` with `{"author": "Planner", "value": {"partIds": ["<option id>"]}}`
+(or `{"text": ...}`, `{"slots": {"<partId>": ["photo.jpg"]}}`, `"status": "not_applicable"`); added photos:
+`POST /api/visits/<id>/photos` (multipart `photos`, optional `itemId` + `partId`). Both return the updated
+FilledChecklist; edits are kept in `out/visits/<id>/edits.jsonl` and replayed after every run and restart.
+
 ## Where to read
 
 | You want | Read |
