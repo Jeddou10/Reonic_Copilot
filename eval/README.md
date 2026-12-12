@@ -21,6 +21,11 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
+**After the s-002 meter id fix (2026-12-12, `fix/C2-s002-meter-number` on main d44bae7, cache only, $0):** inventions 0;
+evidence 655/655; status right **228/287** of answered (was 226), 228/307 of all scored; fully right 203/287; choice right
+60/94; conflict recall 2/2; flag recall 26/40; Freetext text match **22/52** (was 20). Every spoken meter number in the
+test visits is now filled. Report: `eval/results/<time>-eval-s002b/report.md` (local).
+
 **After the C2 grounding fixes (2026-12-12, `fix/C2-ground-keeps-true-facts` on main 51d1185, cache only, $0; same transcript
 cache):** inventions 0 of 165 answered at-risk items; evidence 652/652; scored items answered 287 of 307; status right
 **226/287** of answered (79%, was 216), 226/307 of all scored (74%); fully right 201/287 (was 188); choice right 60/94
