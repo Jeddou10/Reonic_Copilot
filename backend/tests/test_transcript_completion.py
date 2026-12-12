@@ -28,6 +28,25 @@ def test_announcement_becomes_a_missing_photo_question_only_if_category_not_uplo
         [] if uploaded else [(["service_connection_box"], [3])])
 
 
+@pytest.mark.parametrize("quote", [
+    "Let me take pictures of where the scaffold would go.",
+    "I'll photograph that one closed.",
+    "I'm going to photograph the open cabinet.",
+    "Let me get a photo, so the number and the 1.8 reading are both on it.",
+    "Let me get a picture of the boiler... and the nameplate.",
+    "Perfect, I'll take a close-up of one later.",
+    "Je vais prendre une photo du compteur.",
+    "Ich fotografiere den Zählerschrank.",
+])
+def test_announcements_with_varied_wording_raise_missing_photo_questions(quote):
+    ctx = VisitContext.from_transcript_json(transcript(*INTRO, ("I", quote)), photos=[])
+    ctx.set_photo_categories({})
+    store = FactStore(ctx)
+    llm = FakeText(ROLES, [candidate(2, quote, ANNOUNCEMENT, "meter_cabinet_open", kind="announced")])
+    assert analyst.run(store, llm).summary()["facts"] == 1
+    assert any(q.reason == "announced_photo_missing" for q in store.open_questions("consultant"))
+
+
 @pytest.mark.parametrize(("speaker", "sentence", "quote"), [
     ("H", "I'll take a picture of the cabinet.", "I'll take a picture of the cabinet."),
     ("I", "I took a picture of the cabinet.", "I took a picture of the cabinet."),
@@ -36,6 +55,8 @@ def test_announcement_becomes_a_missing_photo_question_only_if_category_not_uplo
     ("I", "Could you take a picture of the cabinet?", "take a picture of the cabinet"),
     ("I", "I said last time I'll take a picture?", "I'll take a picture"),
     ("I", "I'll take a picture of that.", "I'll take a picture of that."),
+    ("I", "I'll photograph the cabinet if it opens.", "I'll photograph the cabinet"),
+    ("I", "Je vais prendre une photo du compteur si la porte s'ouvre.", "Je vais prendre une photo du compteur"),
 ])
 def test_noncommitment_cannot_become_an_announced_photo(speaker, sentence, quote):
     store = FactStore(VisitContext.from_transcript_json(transcript(*INTRO, (speaker, sentence))))

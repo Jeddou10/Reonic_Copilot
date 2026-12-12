@@ -1,6 +1,6 @@
 import { visitAreas as beckerAreas } from './visit-data.js';
 import { addVisit, findVisit, saveApi, saveFields, savePipeline, saveUploads } from './visit-store.js';
-import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf } from './checklist-model.js';
+import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf, describeField as describe } from './checklist-model.js';
 import { checklistLayout } from './checklist-layout.js';
 import { mountHouse } from './house-model.js';
 import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
@@ -217,7 +217,13 @@ function timestamp(seconds) {
 
 const clock = (date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+// Who said a line. An API visit uses the roles the copilot found in the transcript (Speaker 2 is not always
+// the homeowner); a recorded sample uses its own list, or the usual installer/homeowner pair.
+const ROLE_NAMES = { consultant: 'Installer', homeowner: 'Homeowner', other_present: 'Other person', media: 'Video' };
+let apiSpeakers = null;
+
 function speakerName(speaker) {
+  if (apiSpeakers) return ROLE_NAMES[apiSpeakers[speaker]] ?? speaker;
   return (visit?.speakers ?? { 'Speaker 1': 'Installer', 'Speaker 2': 'Homeowner' })[speaker] ?? speaker;
 }
 
@@ -452,12 +458,6 @@ function confidence(field) {
   if (field.status === 'Needs review') return 'Medium';
   const sources = (field.image ? 1 : 0) + (field.excerpts?.length ?? 0);
   return sources >= 2 ? 'High' : sources === 1 ? 'Medium' : 'Low';
-}
-
-function describe(field) {
-  const value = formatValue(field.value) || (field.image ? 'Photo' : '');
-  if (!field.status) return value || 'Answered';
-  return value ? `${field.status}: ${value}` : field.status;
 }
 
 function emptyText(entry) {
@@ -1291,6 +1291,7 @@ function knownExcerpts(state) {
 // Swap in an API result ({filled, costSafety}) without a reset, so the installer's history
 // ("Changes" and the AI drafts) stays. Returns the row keys that changed.
 function showResult(result) {
+  if (result.speakers && Object.keys(result.speakers).length) apiSpeakers = result.speakers;
   api.filled = result.filled;
   api.costSafety = result.costSafety ?? result.run?.costSafety ?? null;
   const next = fieldsFromRun(result.filled, template, { photoSrc: apiPhotoSrc() });
@@ -1361,7 +1362,7 @@ function sendEdit(edit) {
       showResult(response);
       const cost = api.costSafety && !api.costSafety.complete ? ` ${api.costSafety.message}` : '';
       const stored = files.length ? ` The copilot stored the photo as ${files.join(', ')}.` : '';
-      say(`${name}: saved by the copilot. ${refineSummaryText(response.refine)}${stored}${cost} ${model.actionable.length} issues left to resolve.`.replace(/\s+/g, ' ').trim());
+      say(`${name}: saved. ${refineSummaryText(response.refine)}${stored}${cost} ${model.actionable.length} issues left to resolve.`.replace(/\s+/g, ' ').trim());
     } catch (error) {
       // A twin may already be saved: then the API's latest answer is the truth.
       if (response) showResult(response);
@@ -2027,7 +2028,7 @@ async function sendSitePhotos(entries) {
     const response = await client.addPhotos(api.id, entries.map((entry) => entry.file));
     showResult(response);
     const cost = api.costSafety && !api.costSafety.complete ? ` ${api.costSafety.message}` : '';
-    say(`Photos saved by the copilot as ${response.files?.join(', ') ?? names}. ${refineSummaryText(response.refine)}${cost}`.trim());
+    say(`Photos saved as ${response.files?.join(', ') ?? names}. ${refineSummaryText(response.refine)}${cost}`.trim());
   } catch (error) {
     say(`Photos not saved. ${error.message}`);
   } finally {

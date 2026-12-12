@@ -57,13 +57,20 @@ HEDGE = re.compile(r"\b(?:i think|i guess|i believe|maybe|perhaps|probably|rough
 SUGGESTION = re.compile(r"\b(?:we would|we'd|i would|i'd|could|should|recommend\w*|suggest\w*|"
                         r"wir würden|würde ich|ich würde|könnten|sollten|empfehle\w*|schlage\w* vor|"
                         r"on pourrait|je propose|je conseille|nous pourrions|نقترح|ننصح)(?!\w)", re.IGNORECASE)
-PHOTO_INTENT = re.compile(
+PHOTO_GENERIC_OPEN = re.compile(
     r"\b(?:(?:i|we)(?:['’]ll| will)|let me)\s+(?:just\s+)?(?:take|snap)\s+(?:a|another|one more)\s+"
     r"(?:photo(?:graph)?|picture)\b|\b(?:ich|wir)\s+(?:mache[n]?|werde[n]?)\s+(?:noch\s+)?(?:ein|das)\s+foto\b",
     re.IGNORECASE,
 )
-PHOTO_UNCERTAIN = re.compile(r"\b(?:if|unless|maybe|perhaps|not|instead|wenn|falls|vielleicht|nicht|kein)\b|\?",
-                             re.IGNORECASE)
+PHOTO_UNCERTAIN = re.compile(
+    r"\b(?:if|unless|maybe|perhaps|not|instead|wenn|falls|vielleicht|nicht|kein\w*|si|peut[- ]être)\b|[?؟]",
+    re.IGNORECASE,
+)
+PHOTO_COMPLETED = re.compile(
+    r"\b(?:i|we)\s+(?:already\s+)?(?:took|got|snapped|shot|photographed)\s+"
+    r"(?:(?:a|some|the)\s+)?(?:photos?|pictures?|close-ups?)\b|\b(?:i|we)\s+photographed\b",
+    re.IGNORECASE,
+)
 PHOTO_GENERIC = re.compile(r"\s*(?:(?:of\s+(?:it|this|that|the spot)|davon)(?:\s+too)?)?[.!]?\s*", re.IGNORECASE)
 # A correction cue after the quoted number, followed by another number: the quoted number was corrected away.
 CORRECTED_AFTER = re.compile(r"(?:\b(?:correction|sorry|i mean|actually|make that|wait|ich meine|eigentlich|"
@@ -714,16 +721,21 @@ def _context_note(context: Turn | None, turn: Turn) -> str | None:
 
 
 def _photo_intent(text: str, offset: int, quote: str, *, has_context: bool) -> bool:
-    """The anchor must include the commitment; a question, a conditional or a negation is not a promise."""
-    intent = PHOTO_INTENT.search(quote)
-    if not intent or (not has_context and PHOTO_GENERIC.fullmatch(quote[intent.end():])):
+    """Keep the model's announcement reading unless the wording supplies a reason to withhold it.
+
+    Don't require a particular verb or language: commitments include "I'll photograph it" or "one close-up later".
+    Code still checks the speaker, quote, scope and category, and vetoes clear non-commitments.
+    """
+    generic_open = PHOTO_GENERIC_OPEN.search(quote)
+    if not has_context and generic_open and PHOTO_GENERIC.fullmatch(quote[generic_open.end():]):
         return False
     start = max(text.rfind(mark, 0, offset) for mark in ".!?") + 1
     stop = offset + len(quote)
     if quote[-1] not in ".!?":
         end = re.search(r"[.!?]", text[stop:])
         stop += end.end() if end else len(text) - stop
-    return not PHOTO_UNCERTAIN.search(text[start:stop])
+    statement = text[start:stop]
+    return not (PHOTO_UNCERTAIN.search(statement) or PHOTO_COMPLETED.search(statement))
 
 
 def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptReport:

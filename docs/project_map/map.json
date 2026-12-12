@@ -1747,19 +1747,21 @@
             },
             {
               "id": "fs.quotes",
-              "title": "Verbatim quote check on whole words",
+              "title": "One verbatim quote check, shared by the Fact Store verifier and grounding (whole words, whole numbers, contiguous segments, NFKC)",
               "status": "done",
               "task": "C0",
               "files": [
-                "backend/src/copilot/fusion/normalize.py",
-                "backend/src/copilot/fusion/verify.py"
+                "backend/src/copilot/fusion/quotes.py",
+                "backend/src/copilot/fusion/verify.py",
+                "backend/src/copilot/grounding/verifier.py",
+                "backend/tests/test_quotes.py"
               ],
               "detect": {
-                "grep": "def quote_in",
-                "path": "backend/src/copilot/fusion/normalize.py"
+                "grep": "def check_quote",
+                "path": "backend/src/copilot/fusion/quotes.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12"
             },
             {
               "id": "fs.speaker",
