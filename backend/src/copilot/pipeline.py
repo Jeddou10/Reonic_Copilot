@@ -43,7 +43,7 @@ from copilot.fusion import FactStore, VisitContext, crosscheck
 from copilot.grounding import GroundingReport
 from copilot.grounding import verify as ground
 from copilot.ingest import PHOTO_SUFFIXES, VisitInput, create_store, slug_visit_id  # noqa: F401  re-exported
-from copilot.llm import BudgetExceeded, LLMConfigError, Tracer, TranscriptionError
+from copilot.llm import BudgetExceeded, LLMConfigError, Tracer, TranscriptionError, check_max_usd, max_usd_arg
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
@@ -127,7 +127,10 @@ def _ingest_recordings(visit: VisitInput, ctx: VisitContext, llm: Any, run_dir: 
 # ------------------------------------------------------------------------------------------------ run
 
 def make_llm(mode: Mode, max_usd: float | None) -> Any:
-    """The LLM client from .env, with the machine budget lowered to what is already spent + `max_usd` when given."""
+    """The LLM client from .env, with the machine budget lowered to what is already spent + `max_usd` when given.
+    A NaN, infinite or negative `max_usd` raises ValueError (callers in code: API, eval, refine)."""
+    if max_usd is not None:
+        check_max_usd(max_usd)
     if mode == "offline":
         return None
     from copilot.llm import LLM, CostLog
@@ -243,6 +246,8 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
 
     With Langfuse keys in .env the visit is one trace (session = visit id): a span per stage, every model call a
     generation inside its stage, and a short summary of the result as the trace output (copilot.llm.tracing)."""
+    if max_usd is not None:
+        check_max_usd(max_usd)  # also with an injected llm: `max_usd == 0` decides cache-only stages
     problems = visit.problems()
     if problems:
         raise ValueError("visit input is not usable: " + "; ".join(problems))
@@ -469,7 +474,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", choices=["offline", "model", "cascade"], default="cascade")
     ap.add_argument("--no-double-check", action="store_true")
     ap.add_argument("--no-inspect", action="store_true", help="skip stage 4 (photo facts, strong model)")
-    ap.add_argument("--max-usd", type=float, default=0.0, help="new spend allowed; 0 = cached answers only")
+    ap.add_argument("--max-usd", type=max_usd_arg, default=0.0, help="new spend allowed; 0 = cached answers only")
     args = ap.parse_args(argv)
     if args.visit:
         if args.photos or args.transcript or args.checklist:

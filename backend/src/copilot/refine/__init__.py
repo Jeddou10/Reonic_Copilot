@@ -32,6 +32,7 @@ from typing import Any
 
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import crosscheck
+from copilot.llm.cost import max_usd_arg
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
@@ -394,7 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--edits", type=Path, help='JSON list of {"itemId", "author", "value" | "status", "note"}')
     ap.add_argument("--photo", type=Path, action="append", default=[], help="a photo to add (repeatable)")
     ap.add_argument("--mode", choices=["offline", "model", "cascade"], default="cascade")
-    ap.add_argument("--max-usd", type=float, default=0.0, help="new spend allowed; 0 = cached answers only")
+    ap.add_argument("--max-usd", type=max_usd_arg, default=0.0, help="new spend allowed; 0 = cached answers only")
     args = ap.parse_args(argv)
     edits = [Edit.from_dict(d) for d in json.loads(args.edits.read_text(encoding="utf-8"))] if args.edits else []
     first = run_visit(VisitInput.from_visit_json(args.visit), mode=args.mode, max_usd=args.max_usd, out_root=OUT_RUNS)
