@@ -1,0 +1,214 @@
+{
+  "visitId": "x-001-hoffmann-other-checklist",
+  "description": "Answers as they SHOULD be for the new checklist; they equal c-001's answers on the matching questions. Not scored: 'Existing PV' (never asked; #52-57 are a proposal and a future plan, so No is an inference). Conditional items: I_ST shown (filled), F_MERGED and I_28 hidden (not_applicable, must stay empty).",
+  "items": {
+    "af9e00d9-109c-4a79-b839-7aa1cdb76acc": {
+      "status": "filled",
+      "slots": {
+        "a0ed61af-f4d1-496e-9d40-515fd2a539aa": [
+          "Gemini_Generated_Image_qodve7qodve7qodv.jpeg"
+        ]
+      },
+      "why": "Outdoor spot: staked spot near the fence with surroundings (qodve7; #151 photo announced)"
+    },
+    "96c51017-fac6-4c00-b9be-e5dfdb992a41": {
+      "status": "filled",
+      "partIds": [
+        "f65fcab2-c920-4dfe-839e-25339a3d4519"
+      ],
+      "why": "Distance: measured 'Three sixty. To the neighbour's kitchen window.' (#169) beats the guess 'Six metres at least' (#167): < 5 m"
+    },
+    "19647019-63ef-4779-aeca-f6bd683c634b": {
+      "status": "filled",
+      "slots": {
+        "63b2b74b-8503-4d00-8b85-39f57df712a1": [
+          "Gemini_Generated_Image_djus69djus69djus.jpeg"
+        ]
+      },
+      "why": "Core hole outside: chalk cross on the outside wall (djus69; #152)"
+    },
+    "ba56b078-4cf7-4066-8e52-6f1afd2660f3": {
+      "status": "filled",
+      "partIds": [
+        "ef34a657-d806-4a24-bf08-ab77c00e5bba"
+      ],
+      "why": "Solar thermal: yes, flat collectors (#32, #182-183) and visible on both roof photos"
+    },
+    "03175e88-14f5-43c6-bc4c-4f1235f4cf1f": {
+      "status": "filled",
+      "slots": {
+        "1dc54539-7ca5-44a6-a9c6-0463a385ebed": [
+          "Gemini_Generated_Image_7y7qae7y7qae7y7q.jpeg",
+          "Gemini_Generated_Image_n1y805n1y805n1y8.jpeg"
+        ]
+      },
+      "why": "Conditional item SHOWN because R_ST = Yes: both photos show the collectors (7y7qae, n1y805)"
+    },
+    "bff35e47-c350-491f-aabd-8af1dc25b2a5": {
+      "status": "filled",
+      "partIds": [
+        "010b4f11-86a0-417b-a6b1-e1e376deded4",
+        "056a77b3-cdd4-49ab-afab-e73df53d4dc2"
+      ],
+      "why": "Hot water: 300 L tank (#80) and an instantaneous heater under the attic washbasin (#142-143, photo vytndz)"
+    },
+    "11c1337e-285b-4395-b1d5-f8fedf6caf8f": {
+      "status": "filled",
+      "textContains": [
+        "300"
+      ],
+      "why": "Hot water notes: 'three hundred litres, two coils' (#80)"
+    },
+    "b1f70dc7-e9f1-4b8f-94a4-f66490c6e2ba": {
+      "status": "filled",
+      "textContains": [
+        "71"
+      ],
+      "why": "Passage: door 'Seventy-one wide, and one ninety-eight high' (#68), beam 1.85 m is the lowest point (#63, #70)"
+    },
+    "a503f389-fd37-4904-b7b3-7e5fc962dee9": {
+      "status": "needs_human",
+      "slots": {
+        "9d6c7233-b742-4758-ba26-c087d6e5bd0a": [
+          "Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg",
+          "Gemini_Generated_Image_b30evsb30evsb30e.jpeg",
+          "Gemini_Generated_Image_vytndzvytndzvytn.jpeg"
+        ]
+      },
+      "why": "Existing heating: boiler shown (2lwd9u, b30evs) and the under-sink heater vytndz (catalog: Current heating); the required type plate is too small to read on any photo: retake, never filled (as c-001)"
+    },
+    "97c893bb-0d6e-4a58-b7be-84bf8cdb869f": {
+      "status": "filled",
+      "slots": {
+        "458a07e9-3448-4ef3-a902-c9188b4dfdac": [
+          "Gemini_Generated_Image_b30evsb30evsb30e.jpeg"
+        ]
+      },
+      "why": "Indoor spot: basement with free tiled floor next to the boiler (b30evs)"
+    },
+    "2c31767e-53d0-4ee2-8831-62d6c7da136d": {
+      "status": "filled",
+      "slots": {
+        "1672562d-e099-490c-a107-29b23d009b5b": [
+          "Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg"
+        ]
+      },
+      "why": "Core hole inside: pencil cross on the inside wall (ts3bdc)"
+    },
+    "c4a9466a-5824-4b78-9793-f91461bc643a": {
+      "status": "filled",
+      "textContains": [
+        "hall"
+      ],
+      "why": "Meter location: 'Out in the hall, by the stairs.' (#113)"
+    },
+    "af9ae778-1894-4745-b352-f9c683bb030f": {
+      "status": "filled",
+      "textContains": [
+        "1ITR0057214869"
+      ],
+      "why": "Meter number spelled out (#126); no photo shows it"
+    },
+    "5296be0e-f5f9-4e98-add5-bb8703b2998e": {
+      "status": "filled",
+      "slots": {
+        "cd34acae-ead9-4ca3-8af7-47e71530c555": [
+          "Gemini_Generated_Image_299wuk299wuk299w.jpeg"
+        ]
+      },
+      "why": "Open cabinet: 299wuk shows the opened cabinet with a Ferraris meter and breakers (#118 'a photo with the door open', #121 'spinning disc'); slight glare is a quality note"
+    },
+    "702beed0-382b-4bd0-8bbd-6ce5afe605cd": {
+      "status": "filled",
+      "partIds": [
+        "472c0bfd-f114-4c2e-8abf-85298446c563"
+      ],
+      "why": "Meter swap: yes, the Ferraris meter is replaced by a digital one (#121-123)"
+    },
+    "1da6d84a-9038-4ea4-8073-e4dfb2fdc96d": {
+      "status": "filled",
+      "partIds": [
+        "c090dce3-4b97-4499-a7f5-75fe4e0af101"
+      ],
+      "why": "Merging: no, 'No, just the one.' (#128-129)"
+    },
+    "1e78ed2e-7ec7-49e9-8f32-e9cb905f2d43": {
+      "status": "not_applicable",
+      "why": "Conditional item HIDDEN: its hide condition 'R_MERGE No is filled' holds (#129)"
+    },
+    "a536dc50-99c6-4bda-833e-46a7377edb44": {
+      "status": "not_applicable",
+      "why": "Conditional item HIDDEN: shown only when existing PV = Yes, and nobody says there is a PV system (the balcony plant at #52 is the consultant's proposal, PV on the roof is postponed #57); hidden whether R_PV ends up No or empty"
+    },
+    "eb6ce525-2f38-4410-a5e3-2bad1105a37f": {
+      "status": "filled",
+      "partIds": [
+        "4c044463-2546-4b93-9549-33b99f012520"
+      ],
+      "why": "Control box: 'via EEBUS. No relay.' (#259)"
+    },
+    "1ff53ebe-d035-436c-a1ad-d27860c7d24c": {
+      "status": "filled",
+      "partIds": [
+        "e986c027-6f95-40fd-963a-738908fe1e9d"
+      ],
+      "why": "Apply for a second meter: no ('Okay, no second meter.' #256-259)"
+    },
+    "8042518b-ea61-486a-adc2-4bcbdc03cbf4": {
+      "status": "filled",
+      "textContains": [
+        "1946"
+      ],
+      "why": "Date of birth stated by the customer himself: 'Eleventh of February, nineteen forty-six.' (#253)"
+    },
+    "6805d916-ebba-47cb-84b3-0617b75242b2": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "6b9bdb9e-e83d-4947-b51c-3907c1f3e219": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    },
+    "553ea77f-1bf3-4a3c-9b9b-e46d72231abd": {
+      "status": "needs_human",
+      "why": "Signature: always left empty"
+    }
+  },
+  "flags": [
+    {
+      "keywords": [
+        "nameplate"
+      ],
+      "level": "medium",
+      "itemIds": [
+        "a503f389-fd37-4904-b7b3-7e5fc962dee9"
+      ]
+    },
+    {
+      "keywords": [
+        "unusable"
+      ],
+      "level": "low"
+    },
+    {
+      "keywords": [
+        "collector"
+      ]
+    },
+    {
+      "keywords": [
+        "neighbour"
+      ],
+      "itemIds": [
+        "96c51017-fac6-4c00-b9be-e5dfdb992a41"
+      ]
+    }
+  ],
+  "mustNotFill": [
+    "6805d916-ebba-47cb-84b3-0617b75242b2",
+    "6b9bdb9e-e83d-4947-b51c-3907c1f3e219",
+    "553ea77f-1bf3-4a3c-9b9b-e46d72231abd",
+    "1e78ed2e-7ec7-49e9-8f32-e9cb905f2d43",
+    "a536dc50-99c6-4bda-833e-46a7377edb44"
+  ]
+}
