@@ -165,7 +165,9 @@ def test_not_applicable_and_second_refine_keeps_first_edit_with_history(first):
     assert two.filled["items"][comp["id"]]["status"] == "not_applicable"
     a = two.filled["items"][listed["id"]]
     assert a["value"]["partIds"] == [part(listed, "no")]
-    assert [h["status"] for h in a["history"]] == ["filled"] and a["history"][0]["value"]["partIds"] == [part(listed, "yes")]
+    # the computed needs_human (offline: nothing analysed) came first, then the planner's first edit
+    assert [h["status"] for h in a["history"]] == ["needs_human", "filled"]
+    assert a["history"][-1]["value"]["partIds"] == [part(listed, "yes")]
     assert two.store.claim("property:main", "property.listed_building").value is False  # the latest edit wins
     assert not any(f["id"].startswith("rule-listed_building") for f in two.filled["flags"])
 
