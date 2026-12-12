@@ -2,6 +2,14 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Extract prompt v3: a homeowner wish cites the turn it responds to (C2)
+
+- **Decided:** one sentence added to `transcript/prompts/extract.md` (version 2 → 3). A homeowner wish that answers or revises something cites as context the nearest turn it responds to, at most three turns back, not an earlier question the talk has moved on from. It gives no context if none is needed. Nothing else in the prompt changed.
+- **Why:** in c-002 and p-001 (transcript-1), turn 294 says "That's too soon. Realistically, beginning of next year. So four, five, six months from now." It responds to turn 293 ("End of August, actually."). The model cited the question at turn 287 instead, seven turns back with a change of subject in between, so grounding refused it (`context_out_of_reach`). The customer's timeline stayed "as soon as possible" (turn 12). No code rule can tell this case from a real change of subject (see the PR #84 entry).
+- **Expected:** with context 293 or none, grounding keeps the wish, and the later wish of the same speaker wins over turn 12. Tests cover both, through the real dialogue.
+- **Cost:** the prompt is part of every transcript cache key. Until a paid refill of the 10 visits (sol, about $7), a cache-only eval has no transcript facts. The refill is run by the cross-check session with the user's approval and cap, not by this PR.
+- Owner: C2 grounding.
+
 ## 2026-12-12 — A revised wish reaches its question through the direct answer it revises (C2)
 
 - **Decided:** a customer's revised wish whose question is 4–8 turns back, and whose earlier answer was never proposed as a fact, is kept only when the dialogue shows the chain:
