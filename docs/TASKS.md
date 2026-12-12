@@ -43,7 +43,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | D1 | Scaffold frontend (Vite + React + TypeScript), import types from `checklist.types.ts` and the output contract | todo |
 | D2 | Checklist view with status chips, evidence pane (photo and transcript highlight), flags panel | todo |
 | D3 | Refine UX: edit a field, add a photo, see updates and history | todo |
-| D4 | Build test visits: 3 composed, 3 perturbed, 2 synthetic, 1 adversarial, 1 other-checklist (see `build-test-case` skill). Built: `c-001-hoffmann-heatpump` (composed, transcript 3 + 12 photos) | doing |
+| D4 | Build test visits: 3 composed, 3 perturbed, 2 synthetic, 1 adversarial, 1 other-checklist (see `build-test-case` skill). Built: 3 composed visits `c-001-hoffmann-heatpump`, `c-002-becker-hp-pv`, `c-003-fischer-pv-battery-hp` (held out) | doing |
 | D5 | Demo video, pitch deck, final README | todo |
 | D6 | Project map: `docs/project_map/map.json` + `scripts/build_project_map.py` page with detect checks, skill `code-chart`, Stop hook that keeps it current | done |
 

@@ -1,0 +1,23 @@
+{
+  "visitId": "c-002-becker-hp-pv",
+  "kind": "composed",
+  "heldOut": false,
+  "description": "Heat pump + PV visit at the Becker house (transcript 1: detached 1950s house, gas boiler, old meter cabinet) with 11 catalog photos chosen to fit it. Traps: the homeowner says beaver tails, the consultant and the tile photo say Frankfurt pan; the homeowner says one active meter, then remembers the attic meter (the cabinet photo shows two meters); the timeline is corrected from 'as soon as possible' to 4-6 months; the date of birth is the wife's (contract holder); the meter photo is unreadable (glare); the boiler's nameplate is not readable.",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/raw/transcripts/transcript-1.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_6rqpx36rqpx36rqp.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ud0zlwud0zlwud0z.jpeg",
+    "data/raw/images/Gemini_Generated_Image_pg4729pg4729pg47.jpeg",
+    "data/raw/images/Gemini_Generated_Image_jjtt1yjjtt1yjjtt.jpeg",
+    "data/raw/images/Gemini_Generated_Image_dojgfxdojgfxdojg.jpeg",
+    "data/raw/images/Gemini_Generated_Image_z587n9z587n9z587.jpeg",
+    "data/raw/images/Gemini_Generated_Image_xue694xue694xue6.jpeg",
+    "data/raw/images/Gemini_Generated_Image_3pcwxa3pcwxa3pcw.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg",
+    "data/raw/images/Gemini_Generated_Image_djus69djus69djus.jpeg",
+    "data/raw/images/Gemini_Generated_Image_5cq8xi5cq8xi5cq8.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "None: provided transcript and provided photos, chosen by their catalog labels (data/catalog/photos.json) to match the transcript. No photo shows the spoken meter reading (37,906), so none was added."
+}

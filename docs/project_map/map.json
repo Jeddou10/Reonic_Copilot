@@ -2970,17 +2970,20 @@
             },
             {
               "id": "tc.composed",
-              "title": "3 composed visits (real transcript + real photos): 1 of 3 built (c-001 Hoffmann heat pump)",
-              "status": "partial",
+              "title": "3 composed visits (real transcript + real photos)",
+              "status": "done",
               "task": "D4",
-              "detail": "c-001-hoffmann-heatpump: transcript 3 + 12 matching catalog photos, 25 scored items, 4 expected flags, 9 must-not-fill items. Pipeline from the cache: 6 of 6 photo items right, nothing invented; transcript items wait for C2/C4/C5.",
+              "detail": "c-001-hoffmann-heatpump (transcript 3), c-002-becker-hp-pv (transcript 1), c-003-fischer-pv-battery-hp (transcript 2, held out); 11-12 catalog photos each, 25/39/34 scored items. Pipeline from the cache: photo items right, nothing invented; transcript items wait for C2/C4/C5.",
               "files": [
-                "data/testcases/c-001-hoffmann-heatpump/"
+                "data/testcases/c-001-hoffmann-heatpump/",
+                "data/testcases/c-002-becker-hp-pv/",
+                "data/testcases/c-003-fischer-pv-battery-hp/"
               ],
               "detect": {
                 "file": [
-                  "data/testcases/c-001-hoffmann-heatpump/visit.json",
-                  "data/testcases/c-001-hoffmann-heatpump/expected.json"
+                  "data/testcases/c-001-hoffmann-heatpump/expected.json",
+                  "data/testcases/c-002-becker-hp-pv/expected.json",
+                  "data/testcases/c-003-fischer-pv-battery-hp/expected.json"
                 ]
               },
               "updated": "2026-12-12"
