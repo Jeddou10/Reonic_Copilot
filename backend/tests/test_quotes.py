@@ -87,3 +87,22 @@ def test_exact_span_keeps_the_source_characters():
     assert find_verbatim("a Café roof", LINES[5]) == "a Café roof"
     assert find_verbatim("Café", LINES[5]) == "Café"  # the accent of the last letter stays in the span
     assert find_verbatim('"the meter" - the', LINES[6]) == "the meter” – the"  # edge quote marks are dropped
+
+
+def test_equal_text_always_matches_and_never_inside_one_character():
+    """Review: the quote is normalised like the source (Greek final sigma), and a match never splits one source
+    character's NFKC expansion (½ -> 1⁄2, ² -> 2)."""
+    assert find_verbatim("ΟΔΟΣ", "ΟΔΟΣ") == "ΟΔΟΣ"
+    assert find_verbatim("is 1", "It is ½ full") is None and find_verbatim("is ½", "It is ½ full") == "is ½"
+    assert find_verbatim("102 m", "about 10² m") is None
+    for line in LINES:  # every whole-word piece of a source line is found, as itself
+        words = line.split()
+        for i in range(len(words)):
+            for j in range(i + 1, len(words) + 1):
+                piece = " ".join(words[i:j])
+                if len(piece.strip(" .,!?;:\"'“”…–-")) >= 2:
+                    assert find_verbatim(piece, line) is not None, piece
+
+
+def test_segment_indices_must_be_a_list():
+    assert check_quote(ctx(), "transcript", "beaver tails", 0)[2] == "no segment indices"
