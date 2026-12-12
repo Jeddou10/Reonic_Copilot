@@ -1,5 +1,15 @@
 # Reonic Site Visit Copilot
 
+Turns everything from a site visit into a ready-to-plan Reonic checklist.
+
+- **Reads every source:** the conversation, photos, voice notes, WhatsApp and email
+- **Shows its proof:** every answer links to the exact quote or photo it came from
+- **Follows real talk:** corrections and changes of mind become the final answer
+- **Never guesses:** unclear points go to a human, and contradictions are flagged
+- **Keeps the planner in control:** edits update the checklist live
+
+**▶ [Watch the demo video: how it works on the laptop](https://drive.google.com/file/d/1-nLpp4d1jkGp7yCtPApPSj0gRi1kABOm/view?usp=sharing)**
+
 CSEE x OpenAI Hackathon Munich 2026, Reonic track.
 
 Installer capacity, not demand, is the bottleneck of the energy transition. Every hour of paperwork after a site
@@ -11,7 +21,7 @@ visit and fills the Reonic installer checklist. Every answer shows its evidence:
 transcript quote with its timestamp. What is missing, contradictory or easy to overlook becomes a flag for the
 planner or a follow-up question. When the evidence is not there, the item stays open. It is never guessed.
 
-- Demo video: link added at submission <!-- VIDEO_LINK -->
+- Demo video: [how it works on the laptop](https://drive.google.com/file/d/1-nLpp4d1jkGp7yCtPApPSj0gRi1kABOm/view?usp=sharing)
 - Pitch deck: [docs/submission/pitch_deck.pdf](docs/submission/pitch_deck.pdf)
 - Video script: [docs/submission/DEMO_VIDEO_SCRIPT.md](docs/submission/DEMO_VIDEO_SCRIPT.md)
 - Evaluation report quoted below: [docs/submission/eval_report.md](docs/submission/eval_report.md)
