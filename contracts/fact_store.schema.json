@@ -47,7 +47,7 @@
       "description": "One observation. Append-only: never edited, only superseded or rejected.",
       "required": ["id", "entity", "topic", "value", "kind", "evidence", "confidence", "status", "extractedBy"],
       "properties": {
-        "id": { "type": "string", "description": "Deterministic hash of topic, entity, value and evidence, so reruns produce the same ids" },
+        "id": { "type": "string", "description": "Deterministic hash of topic, entity, value, kind and evidence, so reruns produce the same ids" },
         "entity": { "type": "string" },
         "topic": { "type": "string" },
         "value": { "description": "Normalized per the topic's valueType; null only for kind absent_observed on non-bool topics" },
@@ -59,7 +59,7 @@
         "evidence": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Evidence" } },
         "photoQuality": { "type": "array", "items": { "enum": ["blur", "dark", "reflection", "finger", "obstructed", "partial_view", "overexposed", "ai_text_artifact"] } },
         "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
-        "supersedes": { "type": ["string", "null"], "description": "Id of the earlier fact this one corrects; must be earlier in time" },
+        "supersedes": { "type": ["string", "null"], "description": "Id of the earlier fact this one corrects; must be earlier in time, and for talk facts from the same speaker" },
         "status": { "enum": ["active", "superseded", "rejected"] },
         "verification": {
           "type": "object",

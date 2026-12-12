@@ -63,14 +63,14 @@ The only way into the store. It rejects, with a reason the agent sees:
 - unknown topic (except `other.<label>`, which is stored for review and never used for answers),
 - a value that does not fit the topic's type, enum or unit,
 - a kind not in the topic's `eligibleKinds` (e.g. a proposal on a wish topic),
-- a kind that does not fit its evidence: `observed` and `absent_observed` need photo or OCR evidence; `stated`, `estimated`, `hedged`, `wish`, `proposal` and `announced` need transcript, voice-note or email evidence (`measured` and `inferred` may come from any source),
+- a kind that does not fit its evidence: `observed` and `absent_observed` need photo or OCR evidence; `stated`, `estimated`, `hedged`, `wish`, `proposal` and `announced` need transcript, voice-note or email evidence, or a user correction (`measured` and `inferred` may come from any source),
 - evidence pointing to a photo or segment that does not exist in this visit,
 - a transcript fact without a quote, a photo fact without a file,
 - a voice-note fact whose audio file is not in the visit, or without the segment indices of its speech-to-text.
 
 Normalization happens here, in code: numbers in words ("seven forty" -> 7.40, "two oh two" -> 2.02, "sixty-six hundred" -> 6600), units, spelled IDs ("one E S Y, one one six one ..." -> `1ESY1161...`). Where a spelled character is ambiguous ("one" as 1 or I, "oh" as 0 or O) both versions go into `candidates`.
 
-Fact ids are a hash of entity, topic, value and evidence, so reruns produce identical ids and diffs between runs are meaningful.
+Fact ids are a hash of entity, topic, value, kind and evidence, so reruns produce identical ids and diffs between runs are meaningful.
 
 ## 5. Resolution: from facts to claims (code)
 
