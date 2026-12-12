@@ -516,7 +516,8 @@ class Visits:
                     "createdAt": now()}
             return self._queue_note(state, data, max_usd)
 
-    def add_text_note(self, state: VisitState, channel: str, text: str, max_usd: float) -> dict:
+    def add_text_note(self, state: VisitState, channel: str, text: str, max_usd: float,
+                      submission_id: str | None = None) -> dict:
         """A WhatsApp or email message's text, analysed like a voice note whose transcript is already there: the
         same extraction, grounding and Refine, evidence in `<channel>-<id>.txt`. The same text twice is one note."""
         data = text.encode("utf-8")
@@ -531,7 +532,7 @@ class Visits:
             notes.persist(folder / "transcript.json",
                           notes.text_transcript(channel, text).model_dump_json().encode())
             note = {"noteId": note_id, "visitId": state.visit_id, "file": file, "durationS": 0.0,
-                    "createdAt": now(), "channel": channel}
+                    "createdAt": now(), "channel": channel, "submissionId": submission_id}
             return self._queue_note(state, note, max_usd)
 
     def retry_note(self, state: VisitState, note_id: str, max_usd: float) -> dict | None:

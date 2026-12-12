@@ -9,7 +9,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - **Duplicates:** the same text twice is one note.
   - **Replay:** after a restart, the note is replayed from its saved evidence without a model call.
 - **Why:** before this, WhatsApp and email submissions only got a short side-panel summary (`/api/input`). They never reached the fact store or the checklist. The user asked for them to enter the system like the transcript (12 Dec, 22:30, after the feature freeze, by the user's decision).
-- **Spend:** a new message needs one text-model call. With no `maxUsd`, the server's voice-note allowance applies. That is 0 when API spending is off: the message is kept and marked `not_analysed`.
+- **Spend:** a new message needs one text-model call. With no `maxUsd` it spends $0, like `/voice-notes`: the message is kept and marked `not_analysed` unless its analysis is cached. Spending needs an explicit `maxUsd` (or a retry with one), within the server's note cap. The review of PR #140 caught that the first version defaulted to the server's allowance, which is open on a default `.env`.
 - **Limits:**
   - Like voice notes, a message's facts count as the consultant's. A customer's wish written in an email is therefore not recorded as the customer's wish.
   - A dedicated `whatsapp`/`email` evidence type is left for later. It would touch the gate, verify and quote checks.

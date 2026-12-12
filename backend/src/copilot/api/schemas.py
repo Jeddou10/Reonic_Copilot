@@ -78,7 +78,7 @@ class TextNoteIn(BaseModel):
     submissionId: str | None = Field(default=None, max_length=200)
     """The intake submission it came from (website, WhatsApp or email inbox); informational."""
     maxUsd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    """Most this note may spend; omitted = the server's voice-note allowance (0 when API spending is off)."""
+    """Most this note may spend; omitted = 0 (cached answers only), like a voice note."""
 
 
 def budget() -> dict[str, float]:

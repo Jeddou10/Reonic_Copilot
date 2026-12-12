@@ -33,10 +33,10 @@ def test_a_whatsapp_message_fills_the_checklist_like_a_voice_note(tmp_path, monk
 
     restarted = make()  # replayed from the saved evidence after a restart, no model call
     with TestClient(restarted) as client:
-        result = client.get(base + "/result")
+        client.get(base)
         restarted.state.visits.wait("house-a", timeout=10)
         pitch = client.get(base + "/result").json()["filled"]["items"]["roof-pitch"]
-        assert any(e.get("file") == note["file"] for e in pitch["evidence"]), result.text
+        assert any(e.get("file") == note["file"] for e in pitch["evidence"]), pitch
         assert calls == ["roles", "meeting", "voice_note"]
 
 
@@ -49,6 +49,19 @@ def test_a_message_with_no_spend_and_no_cache_is_kept_but_not_analysed(tmp_path,
         assert note["status"] == "not_analysed" and note["reason"], note
         assert calls == ["roles", "meeting"]
         assert client.get(f"{base}/voice-notes/{note['noteId']}/transcript").json()["segments"][0]["text"] == MESSAGE
+
+
+def test_no_max_usd_spends_nothing_even_when_the_server_allows_spending(tmp_path, monkeypatch):
+    """Review of PR #140: a forwarded message must not buy an analysis nobody asked for; a retry with maxUsd does."""
+    make, _llm, calls = fixtures(tmp_path, monkeypatch)  # the server allows $0.10 per note
+    api = make()
+    with TestClient(api) as client:
+        base = new_visit(client)
+        note = finish(client, api, base, send(client, base))
+        assert note["status"] == "not_analysed" and calls == ["roles", "meeting"], note
+        retry = client.post(f"{base}/voice-notes/{note['noteId']}/retry", json={"maxUsd": 0.1})
+        assert finish(client, api, base, retry)["status"] == "applied"
+        assert calls == ["roles", "meeting", "voice_note"]
 
 
 def test_bad_messages_are_refused(tmp_path, monkeypatch):
