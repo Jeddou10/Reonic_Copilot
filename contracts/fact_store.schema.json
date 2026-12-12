@@ -103,7 +103,7 @@
         "id": { "type": "string" },
         "entity": { "type": "string" },
         "topic": { "type": "string" },
-        "reason": { "enum": ["missing", "conflict", "low_quality", "announced_photo_missing", "ambiguous_id"] },
+        "reason": { "enum": ["missing", "conflict", "low_quality", "announced_photo_missing", "ambiguous_id", "not_given"] },
         "target": { "enum": ["inspector", "transcript", "consultant", "homeowner", "planner"] },
         "question": { "type": "string" },
         "allowedValues": { "type": "array" },

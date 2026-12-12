@@ -24,6 +24,106 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - Quoting the 669/669 evidence count from the 1515c22 run: main has moved on, so we re-ran the eval.
 - Owner: D5 demo and submission.
 
+## 2026-12-12 — Tricky dialogue resolves no wrong value (C2 transcript grounding, M3/M4/M5)
+
+- **Decided**, all in `transcript/analyst.py` after the model call (extract prompt and LLM cache unchanged, eval $0):
+  - **M3:** `CONTENT_STOP` gains the verbs and fillers of any answer (want, think, maybe, know, mean, guess, really, ...; German and French equivalents). "We would want ten" no longer reaches a far PV-size question through "want".
+  - **M4:** a quote inside a question (`_asked`: the sentence holding it ends in "?") links no correction and does not stand as a revised wish. "Actually, could you do it in two, three months?" no longer supersedes "As soon as possible"; the topic is held.
+  - **M5:** `_corrected_next` holds an id or number when one of the next 2 turns (within 3 segments) opens with a correction cue and talks digits, letters or numbers ("Wait, sorry, the last digit is an eight, not a seven"). The topic is held, so a human reads it. Exempt: a fact a verified correction link already supersedes, and a turn right after someone else's question (it answers that question).
+  - **Minors:** "the customer's" is the visited house (only "that/another/other/previous/last/one/a customer's" is another property). "Sorry, <id>" / "Sorry. <id>" re-reads the id when nothing but correction cues come before it.
+- **Rejected:**
+  - Refusing a far context whenever a question from someone else sits in between. On the cached eval it lost 3 true facts: the c-001 solar tank 300 L ("Twenty-two? That's a lot…" in between), and the c-002 and c-003 smart-energy answers ("Why not?").
+  - A bare "No" as a correction opener. "No two point eight point zero, obviously" means there is none; it lost the c-002 meter reading. Now "no" needs a pause mark, as `CORRECTION` already requires.
+  - Treating "No." after a question as a correction. It lost the c-002 distance of 14 m ("Is the noise going to be an issue?" / "No. … At fourteen metres …").
+- **After the adversarial review (PR #102):**
+  - **Fixed:** "Sorry, <id>. No wait, …" was accepted. Now the sentence after the cues must read back as exactly the id, and every later sentence with a cue, an opener or "not <number>" must only confirm the reading.
+  - **Fixed:** "Did you say seven?" / "No, eight." now corrects. A question that itself names numbers is not answered away.
+  - **Fixed:** "… an eight, not a seven" counts as a correction anywhere in the turn. "Hang on", "scratch that", "oops" and "my mistake" now count as cues.
+  - **Fixed:** a turn that is a question corrects nothing, and a bare "one" is no number ("which one", "one second").
+  - **Fixed:** a question after the quote anywhere in its turn counts as asking. A wish asked as a question next to the same speaker's other wish holds the topic (`asked_wish`).
+  - **Fixed:** "the customer's old/former/holiday … house" is another property.
+  - **Rejected again:** refusing a context when someone else's question sits right before the quote. It lost the true c-003 2.8.0 reading ("Does yours show a 2.8.0?" / "A what?" / "… one hundred twelve kWh").
+  - **Known gap:** M3 is fixed for common answer words only. A far context shared through another generic word ("roughly", "prefer") still reaches; a question-position rule costs true facts.
+  - **Not changed (pre-existing):** a number corrected later in the same turn by number words ("35 degrees. Wait, thirty.") still needs a digit after the cue (`CORRECTED_AFTER`).
+- **Evidence:** 44 regression tests in `backend/tests/test_transcript_grounding_tricky.py`, including the four real passages above. Cached eval on main 7e3039d before and after: 0 inventions, status right 235/307, fully right 209/307. The recorded transcript facts and the refusal counts are identical on all 10 visits.
+- Owner: C2 transcript grounding.
+
+## 2026-12-12 — The date of birth is read by code after the transcript analyst; asked but not given is `needs_human` (C2)
+
+- **Decided:** a deterministic reader, `copilot.transcript.personal`, runs right after the transcript analyst (it needs the speaker roles) and fills `person.date_of_birth`. This supersedes the gap "The date of birth has no topic, because personal-data topics are excluded" (entry "Transcript grounding keeps true facts ...", below): the model still never sees personal-data topics. The reader:
+  - finds a consultant turn that asks for a date of birth (generic cues: "date of birth", "birth date", "your birthday", "Geburtsdatum", "when were you born");
+  - reads the customer-side turns (homeowner, other present) in the next 6 segments, up to the consultant's next turn after the first answer (the read-back);
+  - takes only a full date (day, month, year). A two-digit year ("sixty-six") counts only when the read-back confirms day and month with a four-digit year. With more than one date in the exchange (the husband starts, the wife holds the contract), the last one is used only if the read-back confirms it, and the earlier one is named in the evidence note. Dates in a turn about someone else ("my husband's"), in a question, or hedged are set aside;
+  - records the answer only through `record_fact`: kind `stated`, the customer's verbatim turn as quote, the question and read-back in the evidence note, `extractedBy.stage = personal_data_reader`. Value in ISO form (1961-09-23), so the verifier's round trip (`parse_date(quote)`) and the resolver's personal-data rule pass.
+  - **Asked but not given** (or not usable): an open question with the new reason `not_given`, target homeowner, with the note "Asked at segment 80; not given in the conversation." `items.not_given` turns a `missing` draft into `needs_human` with that note and no value; the follow-up asks the planner to get it from the customer. A planner edit resolves the topic and answers the question.
+- **Why:** 10 scored date-of-birth items were wrong in every cached eval. Cached eval ($0), acc-baseline -> this branch: fully right 209 -> 219 of 287, status right 234 -> 244, Freetext match 23 -> 31 of 52, choice right 65/94 unchanged, inventions 0, evidence 672/672 -> 680/680. Only the date-of-birth items changed: c-001, p-002 (1946), c-002, p-001 (1966), s-001 (1961) filled; a-001 needs_human; c-003, p-003, s-002 (mustNotFill) needs_human instead of missing.
+- **Rejected:**
+  - showing personal-data topics to the model: the team decided against it, and a deterministic reader is checkable.
+  - the last date given without a read-back: a customer who gives their own date and then their spouse's would be filled with the wrong person.
+  - a two-digit year read as 19xx without a read-back: a guess at the century.
+  - a fact with no value or a new fact kind for "refused": a question with a reason is what the store already has for gaps.
+- **Open:** only English and a few German cues; a German spoken date ("siebzehnter März sechsundsechzig") is not read. The read-back must come as the consultant's next turn.
+- Owner: C2 (transcript facts).
+
+## 2026-12-12 — Answer accuracy: items that read every object of a kind (C4)
+
+- **Decided:** the error list of the cached eval (main 1515c22/dcd8b49) was grouped by root cause before any change: date of birth never extracted (10 items, personal-data topics are withheld from the model), items reading only `<type>:main` while the analyst puts facts on named objects (about 13), two analyst gate refusals (5), product scope overriding a settled answer (2), a photo distance guess outranking a spoken one (2), and facts the model never proposed (about 15: meter merging, both meter numbers, PV size wish, apply for a meter in c-002). Only the code-only groups are fixed here; prompts are unchanged, so the cache stays valid ($0).
+  - Four title hints get `entitySelector: "all <type>"`: "How is hot water supplied?" and "More information about the hot water" (`all hot_water`), the narrowest passage (`all hp_indoor_site`), the distance to the neighbours (`all hp_outdoor_site`).
+  - `select_claims` with `all`: visited-property entities only, `<type>:main` first, claims with no eligible fact left out unless nothing of that type is known.
+  - A Radio over several objects is filled only when every value seen on any object (resolved, or a weak one such as a photo's guess of the distance) picks the same option; otherwise it stays `needs_human`.
+  - On `aggregate: min` topics the Freetext shows the lowest point and names it ("passage height: 185 cm (beam)").
+  - Refine still records a planner's option edit on such an item, on the main entity; text over all objects (both meter numbers) stays out of the store as before.
+- **Why:** c-001's 300 l solar tank and attic instantaneous heater, c-003's boiler and solar tanks, the measured boiler-room door and the measured distances in c-001 and s-001 were in the store but on `hot_water:solar_tank`, `hp_indoor_site:boiler_room_door`, `hp_outdoor_site:side_passage`, and never reached the checklist.
+- **Result:** cache-only eval on main 7ac3337 with the C2 gate fixes below ($0): fully right 209 → 223 of 287, status right 234 → 242, choice right 65 → 75 of 94, Freetext match 23 → 27 of 52, 0 inventions, evidence 705/705, no item got worse.
+- **Rejected:**
+  - Keeping a settled answer when the customer declined the item's product ("Meter change needed?" sits in the PV block of a heat-pump-only visit, c-001/p-002). It filled s-002's heat-pump-block §14a item from the wallbox's "Module one", which the key marks must-not-fill: one invention. The two meter-change items stay `not_applicable`.
+  - Merging every `hp_outdoor_site` / `hp_indoor_site` entity into `main` in the store: a real second candidate site would be silently merged; the item-level rule keeps the objects apart and refuses when they disagree.
+  - Letting the consultant's "about fourteen metres" beat the photo's estimate of 8 m (c-002/p-001): they land in different options, so a person decides; resolver precedence is unchanged.
+  - Prompt changes for the facts the model never proposed: they need a paid refill and were not asked for.
+- Owner: C4 answer accuracy.
+
+## 2026-12-12 — Transcript grounding: a number repeated in its own turn, and grid facts without a key (C2)
+
+- **Decided:** two changes to the checks after the model call in `copilot/transcript/analyst.py`; prompts unchanged, so the cache stays valid ($0).
+  1. `_locally_supported`: a number may appear more than once in its turn ("Seventy-one. Seventy-one wide, and one ninety-eight high."). It is supported when the quote carries the value exactly once and every occurrence in the turn is a standing reading: the count with retracted readings (`roundtrip_readings(include_retracted=True)`) must equal the count without. Any negated or withdrawn reading of the value in the turn still refuses it ("Not seventy-one wide, seventy-two.", "Seventy-one wide? No, seventy-two. Well, seventy-one wide at the frame.").
+  2. `_ground`: a `grid` fact without an object key is about `grid:main` (new `KEYLESS_MAIN_ENTITIES = customer + grid`). A property has one grid connection; the §14a module, the control box and a new meter to apply for belong to it. Only the key default changes: the wish-revision paths (`_chained`, `_correction_targets`, the earlier-wish skip in `_commit`) keep `SINGLE_ENTITIES = {customer}`, so a grid fact is corrected only with a correction word and its old fact, like any object.
+- **Why:** c-001 #68 lost the measured width 71 (also p-002, x-001) because 71 is said twice; s-001 lost §14a = module 2, apply for a meter = yes and control box = relay (#139-141) because the model left the key empty. s-001's earlier "Module one sounds simpler." (#136) was never proposed as a fact, so no conflict arises; module 2 stands.
+- **Result:** cache-only eval on main 51388cb ($0): fully right 209 → 212 of 287, status right 234 → 237, choice right 65 → 68 of 94, Freetext match 23/52 unchanged, 0 inventions, evidence 677/677. Exactly six new facts across all visits (the three s-001 grid facts, the 71 cm width in c-001, p-002, x-001), no other fact changed. The c-001/p-002 passage item does not move yet: the width is on `hp_indoor_site:boiler_room_door` and the item reads `hp_indoor_site:main` (entity selection, fixed separately).
+- **Rejected:**
+  - Adding `property`, `visit` or `meter` to the keyless default: property and visit facts without a key and a second meter were real risks in an earlier review ("without a key" below).
+  - Adding `roof`, `heating_system`, `hot_water`, `meter_cabinet` or `service_connection_box`: a main and a garage roof, an old boiler next to a wood stove, a farmhouse with two connections are plausible; no eval case needs it.
+  - Adding `grid` to `SINGLE_ENTITIES`: that would also let a revision word ("Let's be realistic.") supersede an earlier grid fact, which is meant only for the customer's own wishes.
+  - Dropping the turn count altogether: a withdrawn reading elsewhere in the turn could then license the quote.
+- Owner: C2 grounding.
+
+## 2026-12-12 — VisitLens recovers API visits after a reload or an API restart (D3)
+
+- **Decided:** (1) after a reload the page rebuilds "Changes" and the AI drafts from the API result: an item with `user` evidence and a `history` shows "AI draft: <history[0]> → <now>", timed by the user evidence `at` (`run-adapter.js` `installerEdits`, tested). (2) An uploaded visit whose `GET /result` answers 409 `created` or `failed` starts its run once more when its page opens (cache only, $0); uploads have no "Run the copilot" button, so before this the page stayed empty for good. (3) The board loads the result of every uploaded visit the API lists as `done` **or `stored`** (`waitForResult` polls through the $0 rebuild), so cards leave "Processing" after an API restart. (4) A 404 from `/result` says the API no longer has the visit and that the answers shown are the tab's copy.
+- **Why:** live demo-path test on main a9b24da (all steps pass at $0, 65/65 cache hits) found these three gaps: a reload emptied "Changes" although the edit was kept, a board card stayed in Processing after an API restart, and the reviewer found no way out for an upload whose run did not finish.
+- **Rejected:** keeping "Changes" in sessionStorage (a second copy that can disagree with the API; the API already keeps the history); a "Run" button on uploads (one automatic retry is enough for the demo and needs no new UI).
+- **Not changed (minor, listed in the PR):** board counts for an uploaded custom checklist use the board's checklist; a retry after a failed run start reuses the visit created first; `server.mjs` listens on `localhost` only.
+- Owner: D3 frontend.
+
+## 2026-12-12 — Any checklist: every visible fillable item gets a status, nothing silently disappears (A2/C4)
+
+- **Decided:** a visible Radio, Checkbox, Freetext or Image item is never left out of `FilledChecklist.items`. Three places used to drop items: (1) Item Answering skipped items with no topic link and items whose sources were not analysed in this run; (2) `image_answers` covered only Image items with a slot, so a part with no category map entry, or a whole item, vanished; (3) assembly kept only answered items. Now (1) gives `needs_human`, no value, with the reason ("cannot read this question ..." or "the conversation was not analysed in this run"); (2) gives every Image item an answer: an item with no mapped part is `needs_human` with empty slots, a mapped item with a required unmapped part cannot be `filled` (it becomes `needs_human`), a declined item (all mapped parts `not_applicable`) stays `not_applicable` unless an unmapped part is required, and a planner photo for an unmapped part gets a slot (`apply_planner_photos(..., items)`) so it fills the part; (3) assembly is a safety net that lists any visible fillable item no stage answered as `needs_human` (`Assembly.unanswered`, `unanswered` in the stage summary; empty on all 10 test visits). A required item that is `needs_human` with no evidence and no value (nobody saw anything) gets the same consultant follow-up as a required `missing` item. The follow-up text no longer doubles a title's "?".
+- **Why `needs_human` and not `missing`:** `missing` means "looked for and not found" (OUTPUT_CONTRACT); for these items nobody looked, so `missing` would claim more than we know (AGENTS rule 1). Conditional items keep their undecided visibility: a `needs_human` controller decides nothing, so no dependent item is hidden or shown on a guess.
+- **Result (cache only, $0, 514/514 calls from cache):** x-001 24/24 scored items in the output (was 4), 0 inventions, status right 5/24 (was 4), 10 consultant follow-ups (was 0). The other 9 visits: no existing item changed status or value, flags and follow-ups identical; each now also lists the "Photo quality check" Checkbox items (no topic covers them) as `needs_human`. All visits: coverage 307/307 (was 287), status right 235 (was 234), inventions 0 of 170 answered at-risk items.
+- **Rejected:** `missing` for unlinked items (claims a search that never happened); one placeholder only in assembly (loses the reason per item); fuzzy title matching of photo slots or topics to answer x-001 (attached wrong slots in an earlier review; a topic proposer is a model call, not cached, so it needs the user's OK).
+- Owner: A2 checklist assembly / C4 Item Answerer.
+## 2026-12-12 — After a Refine edit, a warning the planner's answer contradicts is settled, also when the store cannot hold the edit (C5/stage 10)
+
+- **Decided:** `flags.rules.run` takes `planner_answers` (the planner's filled Refine answers; photo slots and not_applicable excluded). It applies only when every in-scope item that asks about a warning's topics has such an answer and no planner correction for those topics reached the Fact Store; otherwise the rules already ran on the planner's value. Then:
+  - the neighbour warning goes only for a band of 10 m or more ("10-20", "20-50", ">50"), and "<5" or "5-10" keep it;
+  - the passage rule drops only its "not measured" reminder, because "too narrow" stays and free text is not parsed;
+  - a generic conflict or a Fact Store question goes on any filled answer, because the planner chose;
+  - every other rule, including the safety rules (asbestos, listed building), only follows the store.
+- **Why:** the E2E fast check found that after the planner answered the neighbour distance "Detached (> 50 m)" on c-001, the "about 3 m" flag and its question stayed. A band, a two-topic Freetext or an "other" option is not a single store value, so refine writes no correction. This is the "corrections ripple" trap. Verified through the API at $0: "> 50 m" removes the flag and its question, and "< 5 m" keeps it.
+- **Rejected:**
+  - settling every warning whose items were all answered (the first version of #95). The review showed that an N/A answer dropped the listed-building safety flag, and that a "<5" band or "60 cm wide" removed warnings the planner had just confirmed.
+  - recording a band as a number, which invents a value.
+- **Open (pre-existing, minor):** a store correction from an earlier edit stays active when a later edit on the same item writes none (Checkbox ticked one option, then two), so its rule can still follow the earlier value.
+- Owner: C5 flags / stage 10 Refine.
 ## 2026-12-12 — Board "New visit" uploads the original files to the API; the API's visit list is the board's source for them (D3)
 
 - **Decided:** with `/api/health` answering, "New visit" asks for the homeowner, address, systems, photos, a **transcript JSON file** (Reonic format, checked as JSON in the browser; the free-text box stays for the simulated flow only), an optional checklist JSON (else the API uses the example checklist and warns) and an optional voice note. It sends the **original** photo files (the 960 px copy is only the thumbnail) to `POST /api/visits` with `meta` {name, address, systems, installer, date, visitEnd} and the id `<slug of the name>-<base36 time>` (the API's slug rule, fresh per upload), starts the run and opens `/visits/<id>`, which waits for the result like a test-case run. A 422 lists every problem and the warnings under the form. The board adds a card for every `source: upload` visit `GET /api/visits` lists (with its answers once done), and a visit page whose id the tab does not know asks the API, so an uploaded visit survives a new tab and an API restart. Nothing of an API visit's photos is kept in sessionStorage (the cover is the API photo URL).

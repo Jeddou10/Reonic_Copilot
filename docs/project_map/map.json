@@ -1566,7 +1566,7 @@
               "title": "Corrections linked with supersedes (same speaker)",
               "status": "partial",
               "task": "C2",
-              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
+              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; an id or number corrected in one of the next two turns (\"Wait, sorry, the last digit is an eight\") is held for a human; a question never links a correction or stands as a revised wish; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
               "detect": {
                 "grep": "def _correction_targets",
                 "path": "backend/src/copilot/transcript/analyst.py"
@@ -1574,7 +1574,8 @@
               "tests": [
                 "backend/tests/test_transcript_analyst.py",
                 "backend/tests/test_transcript_review_fixes.py",
-                "backend/tests/test_transcript_grounding_followups.py"
+                "backend/tests/test_transcript_grounding_followups.py",
+                "backend/tests/test_transcript_grounding_tricky.py"
               ],
               "updated": "2026-12-12"
             },
@@ -1603,7 +1604,7 @@
               "title": "Facts about other houses do not answer the visit",
               "status": "partial",
               "task": "C2",
-              "detail": "Non-visit scopes are withheld; other-property cues in English, German, French and Arabic, checked in the evidence and the context turn (neighbour-distance topics exempt, from the catalog). Full semantic scope accuracy not measured.",
+              "detail": "Non-visit scopes are withheld; other-property cues in English, German, French and Arabic, checked in the evidence and the context turn (neighbour-distance topics exempt, from the catalog); \"the customer's\" is the visited house, \"that/another customer's\" is not. Full semantic scope accuracy not measured.",
               "detect": {
                 "grep": "unverified_scope_or_object",
                 "path": "backend/src/copilot/transcript/analyst.py"
@@ -1647,6 +1648,17 @@
               "files": ["backend/src/copilot/fusion/localized.py", "backend/src/copilot/fusion/normalize.py"],
               "tests": ["backend/tests/test_localized_measurements.py", "backend/tests/test_transcript_analyst.py"],
               "detect": {"grep": "def measurement_text", "path": "backend/src/copilot/fusion/localized.py"},
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "tr.dob",
+              "title": "Date of birth read by code; asked but not given -> needs_human",
+              "status": "done",
+              "task": "C2",
+              "detail": "copilot.transcript.personal: a consultant's date-of-birth question, the customer-side answer within 6 segments, a full date only (a two-digit year only with the consultant's four-digit read-back; several dates only with a read-back of the last). Recorded as a stated fact with the verbatim turn. Asked but not given: open question `not_given` -> item needs_human. Cached eval: all 10 date-of-birth items right, nothing else changed.",
+              "files": ["backend/src/copilot/transcript/personal.py", "backend/src/copilot/fusion/items.py"],
+              "tests": ["backend/tests/test_personal_data_reader.py"],
+              "detect": {"grep": "def read_date", "path": "backend/src/copilot/transcript/personal.py"},
               "updated": "2026-12-12"
             }
           ]
@@ -2521,6 +2533,26 @@
               "detail": "Category presenceTopic (solar thermal, existing PV; not wallbox) -> slot not_applicable only when the planner or a clear statement says False and every claim of the topic is an undisputed False with nothing opposing and no speaker waiting. Photos that saw nothing keep the slot missing with a confirm note. On a copy, before the planner's photos (planner wins)."
             },
             {
+              "id": "ans.allobjects",
+              "title": "Items that read every object of a kind (hot water, narrowest passage, distance to the neighbours)",
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "backend/src/copilot/answering/answer.py",
+                "data/catalog/item_topic_hints.json"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer_objects.py"
+              ],
+              "detect": {
+                "grep": "def is_all_selector",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "Hint entitySelector 'all <type>': visited-property entities only, main first. Checkbox ticks every object (solar tank + attic heater); Freetext names the object; aggregate-min topics answer with the lowest point ('185 cm (beam)'); a Radio fills only when every value seen on any object picks the same option. Cached eval with the C2 gate fixes: fully right 209 -> 223/287, choice 65 -> 75/94, 0 inventions."
+            },
+            {
               "id": "ans.segment",
               "title": "Model call only to map reworded items to a title hint (cut for now)",
               "status": "todo",
@@ -2866,7 +2898,7 @@
               "id": "rf.module",
               "title": "Refine module implemented (not a stub)",
               "status": "done",
-              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; UI and API endpoint still to do (D3, A5).",
+              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; saves to out/runs/<slugged visit id>/<time>-refine, next to the pipeline runs of the visit (same slug as run_visit, never outside out_root); UI and API endpoint still to do (D3, A5).",
               "detect": {
                 "module": "backend/src/copilot/refine"
               }
@@ -3097,7 +3129,7 @@
               "title": "Langfuse: one trace per visit, a span per stage, every model call (photo, text, voice) a generation; off without keys",
               "status": "done",
               "task": "A1",
-              "detail": "run_visit opens one site-visit trace (session = visit id, environment from LANGFUSE_ENVIRONMENT, visit summary as input and checklist outcome as output); each stage is a span; vision_json, text_json (system/user messages) and transcribe_audio (no recording, no file name) are generations, cache hits too; thread pools keep the trace via context_map. Never breaks a run: SDK errors are logged once and ignored. Checked on c-001: 76 observations, 65 generations all nested in their stage.",
+              "detail": "run_visit opens one site-visit trace (session = visit id, environment from LANGFUSE_ENVIRONMENT, visit summary as input and checklist outcome as output); each stage is a span; vision_json, text_json (system/user messages) and transcribe_audio (no recording, no file name) are generations, cache hits too; thread pools keep the trace via context_map. Never breaks a run: SDK errors are logged once and ignored. Checked on c-001: 76 observations, 65 generations all nested in their stage. Content switches in .env: COPILOT_TRACE_IMAGES (photo or name only) and COPILOT_TRACE_TEXT (default 1; 0 for real customer data: text-call payloads and outputs, voice-note transcripts and contract-error comments become sizes only, tokens/cost/latency stay).",
               "files": [
                 "backend/src/copilot/llm/tracing.py",
                 "backend/tests/test_tracing.py"
@@ -3106,7 +3138,7 @@
                 "grep": "self.tracer.generation",
                 "path": "backend/src/copilot/llm/client.py"
               },
-              "updated": "2026-12-11"
+              "updated": "2026-12-12"
             },
             {
               "id": "llm.online-scores",
@@ -3196,7 +3228,7 @@
               "id": "orc.outputs",
               "title": "Every stage output saved under out/runs/<visit>/<time>",
               "status": "done",
-              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors).",
+              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors: the FilledChecklist and the fact_store.json snapshot, the latter prefixed `fact_store: `, in run_visit and refine).",
               "task": "A3",
               "files": [
                 "backend/src/copilot/pipeline.py"
