@@ -833,15 +833,26 @@
             {
               "id": "ingest.module",
               "title": "Ingest module implemented (not a stub)",
-              "status": "todo",
+              "status": "done",
+              "task": "A3",
+              "detail": "copilot.ingest: model (VisitInput), load (load_visit_json, load_paths, slug_visit_id), transcript (validate and normalise form only: BOM, bare list, start or hh:mm:ss times), checklist (blocks, ids, types, duplicate item or part ids, fillable items), store (create_store). Loaders never raise on user input; run_visit refuses all problems at once before any work; accepted changes go to run.json warnings.",
+              "files": ["backend/src/copilot/ingest/__init__.py", "backend/src/copilot/ingest/load.py", "backend/src/copilot/ingest/transcript.py", "backend/src/copilot/ingest/checklist.py"],
               "detect": {
                 "module": "backend/src/copilot/ingest"
-              }
+              },
+              "tests": ["backend/tests/test_ingest.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "ingest.visitinput",
               "title": "VisitInput model: photos, transcript segments, checklist, audio",
-              "status": "todo"
+              "status": "done",
+              "task": "A3",
+              "detail": "Moved from pipeline.py to copilot.ingest.model (pipeline re-exports it for refine, eval and tests). New defaulted fields: warnings, load_problems, photo_sources (for ingest PR 2). problems() lists load problems plus missing files, duplicate names and unsupported raw audio formats. Visit id slugged to [a-z0-9-], so the run folder stays inside out_root.",
+              "files": ["backend/src/copilot/ingest/model.py", "backend/src/copilot/pipeline.py"],
+              "detect": {"grep": "class VisitInput", "path": "backend/src/copilot/ingest/model.py"},
+              "tests": ["backend/tests/test_ingest.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "ingest.visitjson",
@@ -861,13 +872,24 @@
             {
               "id": "ingest.anyphotos",
               "title": "Accept any number of photos with random file names",
-              "status": "todo"
+              "status": "done",
+              "task": "A3",
+              "detail": "copilot.ingest.photos: photos checked by content (Pillow full load as JPEG/MPO/PNG/WebP + OpenCV decode), HEIC refused with an export-as-JPEG hint, folders read recursively (hidden files, Thumbs.db, desktop.ini skipped quietly), same path or byte-identical copies used once, at most MAX_PHOTOS = 200. Two-pass evidence names: safe, unique names are used in place; others get a safe unique name (_2, _3) and a byte-for-byte copy in out/visits/<id>/inputs/<load time>/photos/, listed in photo_sources and run.json warnings. load_folder classifies a visit folder by content; from_uploads writes uploads only inside its dest folder.",
+              "files": ["backend/src/copilot/ingest/photos.py", "backend/src/copilot/ingest/load.py"],
+              "detect": {"grep": "def evidence_names", "path": "backend/src/copilot/ingest/photos.py"},
+              "tests": ["backend/tests/test_ingest.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "ingest.store",
               "title": "Create the FactStore with required topics from the item map",
-              "status": "todo",
-              "detail": "ItemTopicMap.load().required_topics(...) is ready to use."
+              "status": "done",
+              "task": "A3",
+              "detail": "create_store(visit) -> Ingested(items, item_map, map_report, store): the item-topic map is built for THIS checklist at runtime (build_item_topic_map(flatten_checklist(...))), required topics = item_map.required_topics(items). Called by the inner ingest() of run_visit.",
+              "files": ["backend/src/copilot/ingest/store.py"],
+              "detect": {"grep": "def create_store", "path": "backend/src/copilot/ingest/store.py"},
+              "tests": ["backend/tests/test_ingest.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "ingest.audio",
@@ -1836,6 +1858,7 @@
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
               "updated": "2026-12-11"
             },
+            {"id": "fs.crosscheckstage", "title": "Stage 6 Cross-Check runs as its own pipeline step before the items are answered", "status": "done", "task": "C3", "detail": "fusion/crosscheck.run(store, stages): resolves every claim once photo and transcript facts are in, closes transcript questions as consultant follow-ups when the analyst read every window, and writes a summary (disputes and ties with entity, topic, kind, explanation, sides; open questions per target) to run.json crossCheck. Refine reruns it (code only). sides counts distinct values; an escalated follow-up closes when its claim resolves. The dispute rules live in the resolver.", "files": ["backend/src/copilot/fusion/crosscheck.py", "backend/src/copilot/pipeline.py", "backend/src/copilot/refine/__init__.py"], "tests": ["backend/tests/test_cross_check.py", "backend/tests/test_pipeline.py"], "detect": {"grep": "def transcript_read_fully", "path": "backend/src/copilot/fusion/crosscheck.py"}, "updated": "2026-12-12"},
             {
               "id": "fs.scope",
               "title": "Declined products: their checklist parts are suggested not applicable",
@@ -2477,6 +2500,25 @@
               },
               "updated": "2026-12-12",
               "detail": "missing with a note on who could answer, only when every source of the item's topics was analysed; otherwise the item is left out (cache-only runs without transcript facts)."
+            },
+            {
+              "id": "ans.slotrecheck",
+              "title": "Required photo slot for a system someone said is absent becomes not_applicable",
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/answering/slots_recheck.py",
+                "contracts/photo_categories.json"
+              ],
+              "tests": [
+                "backend/tests/test_slot_recheck.py"
+              ],
+              "detect": {
+                "grep": "def recheck_slots",
+                "path": "backend/src/copilot/answering/*.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "Category presenceTopic (solar thermal, existing PV; not wallbox) -> slot not_applicable only when the planner or a clear statement says False and every claim of the topic is an undisputed False with nothing opposing and no speaker waiting. Photos that saw nothing keep the slot missing with a confirm note. On a copy, before the planner's photos (planner wins)."
             },
             {
               "id": "ans.segment",

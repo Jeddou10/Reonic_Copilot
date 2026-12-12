@@ -35,13 +35,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 from copilot.answering import answer_items
+from copilot.answering.slots_recheck import recheck_slots
 from copilot.checklist import engine as checklist_engine
 from copilot.config import REPO_ROOT, settings
 from copilot.flags import rules as flag_rules
-from copilot.fusion import FactStore, VisitContext
-from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
+from copilot.fusion import FactStore, VisitContext, crosscheck
 from copilot.grounding import GroundingReport
 from copilot.grounding import verify as ground
+from copilot.ingest import PHOTO_SUFFIXES, VisitInput, create_store, slug_visit_id  # noqa: F401  re-exported
 from copilot.llm import BudgetExceeded, LLMConfigError, TranscriptionError
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
@@ -53,62 +54,7 @@ from copilot.transcript import analyst, voice_notes
 PIPELINE_VERSION = "0.2.0"
 OUT_RUNS = REPO_ROOT / "out" / "runs"
 SCHEMA_PATH = REPO_ROOT / "contracts" / "filled_checklist.schema.json"
-PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 Mode = Literal["offline", "model", "cascade"]
-
-# ------------------------------------------------------------------------------------------------ input
-
-@dataclass
-class VisitInput:
-    visit_id: str
-    checklist: dict
-    photos: list[Path]
-    transcript: Path | None = None
-    voice_notes: dict[Path, Path] = field(default_factory=dict)
-    """Audio file -> its speech-to-text JSON."""
-    raw_voice_notes: list[Path] = field(default_factory=list)
-    voice_languages: tuple[str, ...] = ()
-
-    @classmethod
-    def from_visit_json(cls, path: Path) -> VisitInput:
-        """A test-case visit.json (data/testcases/<id>/visit.json); its paths are relative to the repo."""
-        path = Path(path)
-        v = json.loads(path.read_text(encoding="utf-8"))
-        notes = {REPO_ROOT / n["audio"]: REPO_ROOT / n["transcript"] for n in v.get("voiceNotes", [])
-                 if isinstance(n, dict) and n.get("audio") and n.get("transcript")}
-        return cls(visit_id=v.get("visitId", path.parent.name),
-                   checklist=json.loads((REPO_ROOT / v["checklist"]).read_text(encoding="utf-8")),
-                   photos=[REPO_ROOT / p for p in v.get("photos", [])],
-                   transcript=REPO_ROOT / v["transcript"] if v.get("transcript") else None, voice_notes=notes)
-
-    @classmethod
-    def from_paths(cls, visit_id: str, checklist: Path | None, photos: list[Path],
-                   transcript: Path | None = None) -> VisitInput:
-        """Photos may be files or folders (every image inside, sorted by name)."""
-        files: list[Path] = []
-        for p in map(Path, photos):
-            files += sorted(f for f in p.iterdir() if f.suffix.lower() in PHOTO_SUFFIXES) if p.is_dir() else [p]
-        data = {"type": "transcript-only", "blocks": []}
-        if checklist is not None:
-            data = json.loads(Path(checklist).read_text(encoding="utf-8"))
-        return cls(visit_id=visit_id, checklist=data, photos=files, transcript=Path(transcript) if transcript else None)
-
-    def problems(self) -> list[str]:
-        out = [f"photo not found: {p}" for p in self.photos if not p.is_file()]
-        names = [p.name for p in self.photos]
-        out += [f"two photos share the file name {n}" for n in sorted({n for n in names if names.count(n) > 1})]
-        if self.transcript and not self.transcript.is_file():
-            out.append(f"transcript not found: {self.transcript}")
-        for audio, sidecar in self.voice_notes.items():
-            if not audio.is_file():
-                out.append(f"voice note not found: {audio}")
-            if not sidecar.is_file():
-                out.append(f"voice note transcript not found: {sidecar}")
-        out += [f"voice note not found: {path}" for path in self.raw_voice_notes if not path.is_file()]
-        names = [p.name for p in [*self.voice_notes, *self.raw_voice_notes]]
-        out += [f"two voice notes share the filename {n}" for n in sorted({n for n in names if names.count(n) > 1})]
-        return out
-
 
 # ------------------------------------------------------------------------------------------------ result
 
@@ -214,7 +160,7 @@ def apply_planner_photos(slot_results: list[slotmod.SlotResult],
             continue
         r.placements = [slotmod.Placement(f, "set by the planner", primary=True, usable="good",
                                           confirmed_by="strong_check") for f in files]
-        r.unusable, r.doubts = [], []
+        r.unusable, r.doubts, r.evidence = [], [], []
         r.notes = ["Set by the planner."] if files else ["Emptied by the planner."]
         slotmod._set_status(r)
     return out
@@ -223,17 +169,21 @@ def apply_planner_photos(slot_results: list[slotmod.SlotResult],
 def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store: FactStore,
                      analyses: list[PhotoAnalysis], slot_results: list[slotmod.SlotResult], timer: _Timer,
                      user_answers: dict[str, dict] | None = None, analysed: set[str] | None = None) -> Checked:
-    """Stages 7-9 on what the earlier stages produced: Image answers, Radio/Checkbox/Freetext answers from the Fact
+    """Stages 7-9 on what the earlier stages produced: Image answers (a required photo slot for a system someone said
+    is not there becomes not_applicable, copilot.answering.slots_recheck), Radio/Checkbox/Freetext answers from the Fact
     Store (copilot.answering; `analysed` = sources whose facts were extracted), photo flags, flag rules, the planner's answers
     (they replace computed ones; photo flags and follow-ups about an item the planner answered are dropped),
     grounding, assembly. Code only, no model calls: Refine (stage 10) reruns it after every edit."""
     user_answers = user_answers or {}
-    slot_results = apply_planner_photos(slot_results, user_answers)
+    # 7 slot re-check: a required photo slot for a system someone said the house does not have becomes
+    # not_applicable (on a copy; the planner's photos below still win). Photos that saw nothing never do.
+    rechecked = recheck_slots(slot_results, store)
+    slot_results = apply_planner_photos(rechecked.results, user_answers)
     answers = slotmod.image_answers(slot_results, items)
     flags, followups = slotmod.flags_and_followups(slot_results)
     # 7 item answering: Radio, Checkbox and Freetext items from the Fact Store's claims, with evidence
     answered = timer.stage("item_answering", lambda: answer_items(items, item_map, store, analysed))
-    timer.stages[-1].update(answered.report.summary())
+    timer.stages[-1].update({**answered.report.summary(), "slotsNotApplicable": len(rechecked.not_applicable)})
     answers += answered.answers
     followups += answered.followups
     flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
@@ -290,16 +240,16 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     if mode != "offline" and llm is None:
         llm = make_llm(mode, max_usd)
     log_before = len(llm.costs.records()) if llm is not None and hasattr(llm, "costs") else 0
-    run_dir = out_root / visit.visit_id / datetime.now().strftime("%Y%m%d-%H%M%S-%f") if out_root is not None else None
+    # the folder name is the slugged id, so the run folder always stays inside out_root
+    run_dir = (out_root / slug_visit_id(visit.visit_id) / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+               if out_root is not None else None)
 
     # 1 ingest: the item-topic map (and its product scopes) is built for this checklist, never read from the example
     def ingest():
-        items = flatten_checklist(visit.checklist)
-        item_map, report = build_item_topic_map(items)
-        ctx = VisitContext.from_files(visit.transcript, visit.photos, visit_id=visit.visit_id,
-                                      voice_notes=visit.voice_notes or None)
-        recordings = _ingest_recordings(visit, ctx, None if mode == "offline" else llm, run_dir, cache_only=max_usd == 0)
-        return items, item_map, report, FactStore(ctx, required_topics=item_map.required_topics(items)), recordings
+        ing = create_store(visit)  # copilot.ingest.store
+        recordings = _ingest_recordings(visit, ing.store.context, None if mode == "offline" else llm, run_dir,
+                                        cache_only=max_usd == 0)
+        return ing.items, ing.item_map, ing.map_report, ing.store, recordings
 
     items, item_map, map_report, store, recordings = timer.stage(
         "ingest", ingest, photos=len(visit.photos), transcript=visit.transcript.name if visit.transcript else None,
@@ -353,6 +303,9 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
                              "note": "offline mode" if mode == "offline" else "inspect=False"})
 
+    # 6 cross-check: photo vs. talk once both extractors wrote their facts (the rules live in the resolver)
+    cross = timer.stage("cross_check", lambda: crosscheck.run(store, timer.stages))
+    timer.stages[-1].update(crosscheck.stage_info(cross))
     analysed = sources_analysed(timer.stages)
     checked = answer_and_check(visit, items, item_map, store, analyses, slot_results, timer, analysed=analysed)
     assembly, grounding, flags, followups = checked.assembly, checked.grounding, checked.flags, checked.followups
@@ -369,7 +322,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     run = {
         "visitId": visit.visit_id, "pipelineVersion": PIPELINE_VERSION, "startedAt": filled["generatedAt"],
         "mode": mode, "doubleCheck": check is not None, "maxUsd": max_usd, "stages": timer.stages,
-        "warnings": (slot_warnings + [f"item-topic map: {p}" for p in map_report.problems]
+        "warnings": (visit.warnings + slot_warnings + [f"item-topic map: {p}" for p in map_report.problems]
                      + [f"Voice note {r['file']}: {r['reason']}" for r in recordings if r["status"] != "ready"]
                      + (["Transcript analysis was incomplete; see transcript_analysis.json."] if talk and talk.errors else [])),
         "voiceNotes": recordings,
@@ -377,6 +330,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         "answeredItems": len(assembly.items), "checklistItems": sum(i["type"] not in ("Title", "Description") for i in items),
         "photos": photo_counts(analyses),
         "photoFacts": report.summary() if report else None,
+        "crossCheck": cross,
         "grounding": grounding.summary(),
         "checklist": {**assembly.summary(), "segmentProgress": assembly.progress,
                       "hiddenItems": assembly.visibility.hidden, "undecidedItems": assembly.visibility.undecided},
@@ -473,8 +427,8 @@ def main(argv: list[str] | None = None) -> int:
         visit = VisitInput.from_paths(args.visit_id, checklist, args.photos or [], args.transcript)
     else:
         ap.error("give a visit.json, --photos, --transcript, or --voice-note")
-    visit.raw_voice_notes = args.voice_note
-    visit.voice_languages = tuple(args.language)
+    visit.raw_voice_notes = [*visit.raw_voice_notes, *args.voice_note]  # a visit.json may list recordings too
+    visit.voice_languages = tuple(args.language) or visit.voice_languages
     res = run_visit(visit, mode=args.mode, double_check=not args.no_double_check, inspect=not args.no_inspect,
                     max_usd=args.max_usd)
     r = res.run
