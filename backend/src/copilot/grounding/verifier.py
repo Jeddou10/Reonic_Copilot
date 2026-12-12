@@ -2,7 +2,7 @@
 
 For every `ItemAnswer` (contracts/filled_checklist.schema.json) and every flag:
 - **Evidence:** a photo must be a plain file name of this visit; transcript and voice-note evidence must cite valid, contiguous
-  segments and carry a quote found in them (whitespace, case, curly quotes and dashes ignored). An accepted quote is
+  segments and carry a quote found in them (the shared rule of `copilot.fusion.quotes`, also applied when a fact is written). An accepted quote is
   replaced by the exact text of the segments and `time` by the first segment's time, so the output is verbatim.
   A user correction needs an author. Email evidence cannot be checked yet (no email source is loaded) and is dropped.
   Evidence that fails is dropped and reported, never repaired by guessing.
@@ -36,7 +36,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from copilot.fusion.context import Segment, VisitContext
+from copilot.fusion.context import VisitContext
+from copilot.fusion.quotes import TALK, check_quote, find_verbatim  # noqa: F401  find_verbatim re-exported
 
 MIN_CONFIDENCE = 0.5
 """Same threshold as the Fact Store resolver (`min_confidence`): below it a filled answer goes to a human."""
@@ -47,11 +48,7 @@ PERSONAL_DATA = re.compile(
     r"identity card|id card|passport|personalausweis|reisepass", re.IGNORECASE)
 """Item titles that ask for personal data (AGENTS.md rule 5). Generic words, never item ids."""
 
-TALK = ("transcript", "voice_note")
 EXPLICIT = {"transcript", "voice_note", "email", "user"}
-_EDGE = " .,!?;:\"'“”‘’"
-_STRAIGHT = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
-_SAME = {"'": "['’‘]", '"': "[\"“”]", "-": "[-–—]"}
 
 
 @dataclass
@@ -80,37 +77,6 @@ class GroundingReport:
 
 # ------------------------------------------------------------------------------------------------ evidence
 
-def find_verbatim(quote: str, text: str) -> str | None:
-    """The span of `text` the quote stands for, or None. Whitespace, case, curly quotes and dashes are ignored, edge
-    punctuation of the quote too; whole words only ("no" never matches inside "know", "5 kWp" not inside "6,5 kWp")."""
-    if not isinstance(quote, str) or not isinstance(text, str):
-        return None
-    q = re.sub(r"\s+", " ", quote.translate(_STRAIGHT)).strip(_EDGE)
-    if len(q) < 2:
-        return None
-    pattern = "".join(r"\s+" if ch == " " else _SAME.get(ch, re.escape(ch)) for ch in q)
-    m = re.search(r"(?<![\w])(?<!\d[.,])" + pattern + r"(?![\w])", text, re.IGNORECASE)
-    return m.group(0) if m else None
-
-
-def _talk_segments(ev: dict, ctx: VisitContext) -> tuple[list[Segment] | None, str]:
-    idx = ev.get("segments") or []
-    if not idx or any(not isinstance(i, int) or isinstance(i, bool) for i in idx):
-        return None, "no segment indices"
-    idx = sorted(set(idx))
-    if idx != list(range(idx[0], idx[-1] + 1)):
-        return None, f"segments {idx} are not contiguous"
-    if ev["type"] == "transcript":
-        segs = [ctx.segment(i) for i in idx]
-    else:
-        if not ev.get("file") or ev["file"] not in ctx.voice_notes:
-            return None, f"voice note {ev.get('file')!r} is not in this visit"
-        segs = [ctx.voice_segment(ev["file"], i) for i in idx]
-    if any(s is None for s in segs):
-        return None, f"segments {idx} do not exist"
-    return segs, ""  # type: ignore[return-value]
-
-
 def check_evidence(ev: Any, ctx: VisitContext) -> tuple[dict | None, str]:
     """(verified evidence, '') or (None, reason). The returned entry is a copy; quotes and times come from the source."""
     if not isinstance(ev, dict):
@@ -126,12 +92,9 @@ def check_evidence(ev: Any, ctx: VisitContext) -> tuple[dict | None, str]:
             out.pop("region")  # a bad box is dropped, the photo stays
         return out, ""
     if kind in TALK:
-        segs, why = _talk_segments(ev, ctx)
-        if segs is None:
-            return None, why
-        exact = find_verbatim(ev.get("quote"), " ".join(s.text for s in segs))
+        exact, segs, why = check_quote(ctx, kind, ev.get("quote"), ev.get("segments"), ev.get("file"))
         if exact is None:
-            return None, f"quote {ev.get('quote')!r} is not in segments {[s.index for s in segs]}"
+            return None, why
         return {**ev, "segments": [s.index for s in segs], "quote": exact, "time": segs[0].time}, ""
     if kind == "user":
         return (dict(ev), "") if ev.get("author") else (None, "user correction without an author")

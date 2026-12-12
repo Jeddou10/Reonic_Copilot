@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from copilot.fusion.localized import LOCAL_CORRECTION, LOCAL_NOT_NUMBER, measurement_text, needs_quantity_review
+from copilot.fusion.quotes import quote_in  # noqa: F401  re-exported: the one quote check
 
 UNITS = {
     "zero": 0, "oh": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
@@ -396,15 +397,6 @@ def norm_text(s: str) -> str:
     s = s.replace("’", "'").replace("‘", "'").replace("“", '"').replace("”", '"')
     s = s.replace("–", "-").replace("—", "-").replace("…", "...")
     return re.sub(r"\s+", " ", s).strip().lower()
-
-
-def quote_in(quote: str, source: str) -> bool:
-    """True if the quote appears verbatim in the source text (after `norm_text`, edge punctuation ignored)."""
-    q = norm_text(quote).strip(" .,!?;:\"'")
-    if len(q) < 2:
-        return False
-    # whole words only: "no" must not match inside "I don't know"
-    return re.search(r"(?<![\w])" + re.escape(q) + r"(?![\w])", norm_text(source)) is not None
 
 
 def norm_enum(value: Any) -> str:

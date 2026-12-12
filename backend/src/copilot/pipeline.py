@@ -374,6 +374,7 @@ def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bo
             required_files=slotmod.required_files(slot_results)))
         timer.stages[-1].update(report.summary())
         slotmod.drop_unseen_registers(slot_results, report)  # a meter photo without a seen 2.8.0 register leaves that slot
+        slotmod.flag_unreadable_readings(slot_results, report)  # 1.8.0 photos nobody can read are asked again
     else:
         report = None
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
@@ -482,7 +483,8 @@ def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:
              "status": r.status, "checked": r.checked, "notes": r.notes,
              "unusable": [{"file": f, "problems": why} for f, why in r.unusable],
              "placements": [{"file": p.file, "reason": p.reason, "primary": p.primary, "usable": p.usable,
-                             "confirmedBy": p.confirmed_by, "retake": p.retake} for p in r.placements]}
+                             "confirmedBy": p.confirmed_by, "retake": p.retake, "retakeBy": p.retake_by if p.retake else None}
+                            for p in r.placements]}
             for r in results]
 
 

@@ -407,3 +407,44 @@ def test_a_declined_item_with_an_optional_unsorted_part_stays_not_applicable():
     assert a["status"] == "not_applicable" and "pick the photo" not in (a["note"] or "")
     item["parts"][1]["required"] = True  # a required part nobody sorted: a person decides
     assert S.image_answers([r], [item])[0]["status"] == "needs_human"
+
+
+def _reading_slots():
+    slots, _ = S.load_slots(ITEMS)
+    reading = [s for s in slots if "meter_reading" in s.categories and "1.8.0" in (s.verify or "")]
+    assert reading
+    return reading
+
+
+def test_1_8_0_photos_nobody_can_read_get_a_retake_flag_from_the_inspector():
+    """a-001: the glare photo and a too-small display both sit in 'Photo of meter 1.8.0', status needs_human, but
+    nobody asked for a new photo (the strong double-check skips optional slots)."""
+    results = S.assign([photo("glare.jpg", ["meter_reading"]), photo("small.jpg", ["meter_reading"])], _reading_slots())
+    before = [r.status for r in results]
+    S.flag_unreadable_readings(results, _Report(
+        _Rep("glare.jpg", [("meter.reading_1_8_0", "Strong glare obscures the display; no digits are legible.")]),
+        _Rep("small.jpg", [("meter.reading_1_8_0", "The display digits are too small.")])))
+    assert [r.status for r in results] == before and all(s == "needs_human" for s in before)
+    assert all(p.retake and p.retake_by == "inspector" for r in results for p in r.placements)
+    flags, followups = S.flags_and_followups(results)
+    retakes = [f for f in flags if f["id"].startswith("photo-retake-")]
+    assert len(retakes) == len(results) and followups
+    assert all("Photo inspector: Strong glare" in f["text"] and "Strong model" not in f["text"] for f in retakes)
+
+
+def test_no_1_8_0_retake_when_one_photo_is_readable_or_was_not_inspected():
+    for report in (_Report(_Rep("glare.jpg", [("meter.reading_1_8_0", "glare")]), _Rep("read.jpg")),
+                   _Report(_Rep("glare.jpg", [("meter.reading_1_8_0", "glare")]),
+                           _Rep("read.jpg", [("meter.reading_1_8_0", "x")], error="RuntimeError")),
+                   _Report(_Rep("glare.jpg", [("meter.reading_1_8_0", "glare")]))):
+        results = S.assign([photo("glare.jpg", ["meter_reading"]), photo("read.jpg", ["meter_reading"])],
+                           _reading_slots())
+        S.flag_unreadable_readings(results, report)
+        assert not any(p.retake for r in results for p in r.placements)
+        assert not [f for f in S.flags_and_followups(results)[0] if f["id"].startswith("photo-retake-")]
+
+
+def test_an_unreadable_meter_number_alone_raises_no_retake():
+    results = S.assign([photo("serial.jpg", ["meter_reading"])], _reading_slots())
+    S.flag_unreadable_readings(results, _Report(_Rep("serial.jpg", [("meter.number", "serial too small")])))
+    assert not any(p.retake for r in results for p in r.placements)

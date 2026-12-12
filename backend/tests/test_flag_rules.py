@@ -398,3 +398,55 @@ def test_a_safety_flag_no_item_asks_about_is_never_settled_by_an_edit():
     talk(s, "roof.asbestos_suspect", True, 4, "The roof is asbestos sheets.")
     flags, _ = after_edit(s, [answer(i) for i in ITEM_MAP.links])  # the planner answered every item
     assert "rule-asbestos" in flags
+
+
+# ------------------------------------------------------------------------------------------- existing systems and PV
+
+PV_LINES = [(0.0, "Speaker 1", "That's your son's balcony kit. Photo of that as well."),
+            (5.0, "Speaker 2", "So instead I just put a solar thermal system up there."),
+            (9.0, "Speaker 2", "Solar panels, no, not for us.")]
+
+
+def pv_store() -> FactStore:
+    s = FactStore(VisitContext(visit_id="pv", segments=[Segment(i, t, spk, x) for i, (t, spk, x) in
+                                                         enumerate(PV_LINES)], photos=set(PHOTOS)))
+    s.set_speaker("Speaker 1", "consultant")
+    s.set_speaker("Speaker 2", "homeowner")
+    return s
+
+
+def test_undocumented_pv_names_the_detail_that_was_said():
+    """c-003: "The existing PV system was mentioned" did not say it is the son's balcony kit."""
+    s = pv_store()
+    talk(s, "pv_existing.present", True, 0, "That's your son's balcony kit.")
+    talk(s, "pv_existing.detail", "balcony kit", 0, "That's your son's balcony kit.")
+    f = flags_of(s)["rule-existing_system_undocumented"]
+    assert "existing PV system (balcony kit)" in f["text"]
+    assert any(e.get("type") == "transcript" for e in f["evidence"])
+
+
+def test_undocumented_pv_without_detail_keeps_the_plain_wording():
+    s = pv_store()
+    talk(s, "pv_existing.present", True, 0, "That's your son's balcony kit.")
+    assert "The existing PV system was mentioned" in flags_of(s)["rule-existing_system_undocumented"]["text"]
+
+
+def test_solar_thermal_on_a_roof_that_gets_pv_must_be_decided():
+    """Transcript 2: the old solar thermal competes with the planned PV; its pipes must be capped if it comes off."""
+    s = pv_store()
+    photo(s, "solar_thermal.present", True, "roof1.jpg")
+    talk(s, "solar_thermal.present", True, 1, "So instead I just put a solar thermal system up there.")
+    f = flags_of(s)["rule-solar_thermal_with_pv"]
+    assert "solar thermal" in f["text"] and f["category"] == "overlooked"
+    solar_items = {i for i, link in ITEM_MAP.links.items() if "solar_thermal.present" in link.topics}
+    assert solar_items & set(f["itemIds"])
+
+
+def test_no_solar_thermal_flag_when_pv_is_declined_or_there_is_no_solar_thermal():
+    s = pv_store()
+    photo(s, "solar_thermal.present", False, "roof1.jpg", kind="absent_observed")
+    assert "rule-solar_thermal_with_pv" not in flags_of(s)
+    s = pv_store()
+    photo(s, "solar_thermal.present", True, "roof1.jpg")
+    talk(s, "customer.wants_pv", False, 2, "Solar panels, no, not for us.", kind="wish")
+    assert "rule-solar_thermal_with_pv" not in flags_of(s)

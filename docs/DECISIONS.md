@@ -2,6 +2,39 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — One verbatim quote check for the Fact Store and grounding (A4)
+
+- **Decided:** the fact-time check (`verify_fact`) and grounding (`check_evidence`) both call `copilot.fusion.quotes.check_quote`. The rule combines the strict parts of both old checks:
+  - the cited segments must exist and be contiguous;
+  - whole words and whole numbers only, on both ends ("5 kWp" never inside "6,5 kWp", "6" never the start of "6,5");
+  - NFKC applied per character cluster, to the quote and the source alike (non-breaking spaces, ligatures, "…", decomposed accents);
+  - superscripts and fractions are kept as they are, and a match never splits one source character ("102" never matches "10²", "is 1" never matches "is ½"); this comes from the auditor review.
+  - curly quotes and dash variants count as the same character; case, whitespace and the quote's edge punctuation are ignored.
+
+  Grounding still returns the exact source span. `normalize.quote_in` re-exports the shared check, so `speaker_labels` uses it too.
+- **Why:** the two checks differed. Fact time ignored unknown and non-contiguous segment indices and had no number boundary; grounding had no NFKC. Since #106 removes a flag whose evidence is all dropped, a quote accepted when the fact is written and dropped later would silently remove a real warning. This was the known risk logged with the hardening entry below.
+- **Measured before the change:** an instrumented cache-only eval ran 413 fact-time quote checks on the 10 test visits, and the two old checks agreed on all of them.
+- **Result:** cache-only eval ($0, 514 of 514 calls from cache) is identical to main. Evidence dropped, flags removed and contract errors are 0. `tests/test_quotes.py` runs every case through `check_quote`, `check_evidence` and `FactStore.record_fact`, and they must agree.
+- **Not changed (same as the old grounding check):** a space used as a thousands separator ("500 W" inside "6 500 W"), a minus sign before a number, and a combining mark with no precomposed form after the last letter. None of these occurs in our data.
+- **Rejected:**
+  - Keeping two checks with a shared test table: they would drift again.
+  - Loosening grounding to fact time's rules: non-contiguous segments let a quote bridge a gap between turns, and "5 kWp" inside "6,5 kWp" is a different number.
+- Owner: A4 grounding.
+## 2026-12-12 — Flag recall 25/40 -> 31/40 at $0: singleton entities, solar thermal + PV, balcony kit named, unreadable 1.8.0 retake (C5)
+
+- **Decided:**
+  - **One entity per singleton object.** An entity name that only repeats its type (`solar_thermal:solar_thermal`, `hp_outdoor_site:hp_outdoor`) means `<type>:main` (`fusion.store.type_repeat_main`, used by `canonical_entity` and by the transcript analyst where it builds the entity id, after the model call, so the cache stays valid). Real second objects (`meter:attic`, `pv_existing:balcony_kit`, `hp_indoor_site:beam`, `visit:solar_thermal`) are untouched.
+  - **The undocumented-PV flag names `pv_existing.detail`** ("The existing PV system (balcony kit) was mentioned but no photo shows it").
+  - **New rule `solar_thermal_with_pv`:** solar thermal confirmed present (settled, no source disagreeing) and PV in scope -> the offer must say whether it comes off (pipes capped and sealed) or stays (less PV area). Source: TRANSCRIPT_DIGESTS T2 overlooked issues; DOMAIN flag table extended.
+  - **Unreadable 1.8.0 retake** (`slots.flag_unreadable_readings`, pipeline and Refine): a 1.8.0 meter slot whose every placed photo the inspector found `meter.reading_1_8_0` not determinable gets a retake flag labelled "Photo inspector" (not "Strong model"). Keyed on the reading only; serial numbers are rarely legible and would flag every meter photo. Item statuses unchanged.
+- **Why (per miss, eval on main 1515c22/dcd8b49):** collector c-001/p-002 and the c-001 neighbour value: the fact was there but split across two entities (photo `solar_thermal:main`, talk `solar_thermal:solar_thermal`), so no dispute; in p-002 overlapping windows keyed the same "Three." as `main` and `solar_thermal` and the analyst refused it as a disputed object. c-003 balcony: the flag was on the right item but did not say "balcony kit". c-003/p-003 solar thermal: rule missing. a-001 meter: slots placed the glare photos (status `needs_human` right) but only the strong double-check sets retakes, and it skips optional slots.
+- **Results (cache only, $0, 514/514 calls from cache, 0 refused; main ceaf340 -> this branch, both pinned):** flag recall 25 -> 31/40 (held-out 12 -> 17/19); every item metric unchanged (status right 253/307, fully right 233, choice 75/101, Freetext 35/57; no item answer changed); evidence 100% (715 -> 759 entries); 0 inventions. Before #109 the singleton-entity change also turned c-001 "distance to neighbour" from `needs_human` into the right `< 5 m`; #109 (right objects) now gets that too. New flags only where the key or the visit description expects them; checked by hand, no false alarm. The 1.8.0 retake fires on a-001, c-002, p-001, c-003; not on c-001, p-002, s-001, s-002 (a readable reading photo is placed there).
+- **Re-measured after rebasing on main e925cd8 (11 visits incl. v-001, $0, 579/579 from cache):** flag recall 28/46 -> 35/46 (held-out 12 -> 17/19); every item metric identical (status right 275/333, fully right 253/333, choice 79/108, freetext 39/62); 0 inventions; evidence 782/782 -> 836/836. Independent review: no blocking findings (minors left open: two meters in one photo, disputed balcony detail wording, no "asked" check on the solar thermal rule).
+- **Known misses (9), not fixable at $0:** x-001 nameplate, collector, neighbour (the reworded checklist maps to 0 topics without the paid LLM proposer); c-002/p-001 ceiling (boiler-room ceiling "two oh two" never proposed by the model) and light well (no topic); c-003 side passage 60 cm (no outdoor-passage topic; the 76 x 185 cm door is within limits); p-003 balcony kit (not in p-003's cached transcript facts).
+- **Rejected:** loose keyword or synonym matching of x-001 titles to topics (attached wrong links before; AGENTS rule 8 asks for the block mapping); cue words in code for p-003's balcony ("plug-in thing on his balcony") or the light well (keyword gaming, invents facts the model did not read); a paid re-extraction or new topics for ceiling, light well and side passage (needs the user's OK, and new topics are out of scope this close to the freeze); editing expected.json.
+- Owner: C5 flag-recall session.
+
+
 ## 2026-12-12 — The API result names the speakers' roles; the API loads the pipeline at startup (D5 demo path)
 
 - **Decided:** `GET /api/visits/{id}/result` also returns `speakers: {label: role}` from the run's Fact Store, and the visit page names who said a quote from it ("Installer", "Homeowner", "Other person", "Video"; the label when the role is unknown). The API imports the pipeline in a background thread at startup, and the page waits up to 30 s for `/api/health`; a "New visit" dialog opened meanwhile switches to the API form when the health answer comes.

@@ -12,7 +12,8 @@ from the claim's value and status, never from raw model output:
 | access_too_narrow | hp_indoor.passage_width_cm / _height_cm | below MIN_PASSAGE_*; not measured -> low reminder |
 | outdoor_unit_close_to_neighbour | hp_outdoor.distance_to_neighbour_m | under 10 m (DOMAIN buckets "<5", "5-10") |
 | listed_building | property.listed_building | True |
-| existing_system_undocumented | pv_existing.present / solar_thermal.present | True, but no photo shows it |
+| existing_system_undocumented | pv_existing.present / solar_thermal.present | True, but no photo shows it (names pv_existing.detail, e.g. "balcony kit") |
+| solar_thermal_with_pv | solar_thermal.present | True (settled) and PV in scope: removal or keeping must be decided, old pipes capped |
 | (generic) conflict | any topic | sources disagree (`conflict` or `crossSourceDisagreement`) and no rule above covers it; a photo-vs-talk dispute on a topic no item links goes on the items of the same entity type |
 
 A rule only fires when this checklist asks about the topic (an item links it) and the customer has not declined that
@@ -287,9 +288,33 @@ def undocumented_system(c: Ctx) -> Hit | None:
     if not hits:
         return None
     names = " and ".join(n for n, _ in hits)
+    claims = tuple(cl for _, cl in hits)
+    detail = c.claim("pv_existing.detail")
+    kinds = [str(v) for v in _values(detail) if isinstance(v, str) and v.strip()]
+    if kinds and any(cl.topic == "pv_existing.present" for cl in claims):
+        # the planner sees which system was meant (c-003: the son's balcony kit, not a roof system)
+        names = names.replace("existing PV system", f"existing PV system ({'; '.join(kinds)})", 1)
+        claims = (*claims, detail)
     return Hit("medium", "missing", f"The {names} was mentioned but no photo shows it.",
-               "Ask for photos and details (size, age, where it is).", tuple(cl for _, cl in hits),
+               "Ask for photos and details (size, age, where it is).", claims,
                f"Could you send photos of the {names}?")
+
+
+PV_SCOPE = "customer.wants_pv"
+
+
+def solar_thermal_with_pv(c: Ctx) -> Hit | None:
+    """An existing solar thermal system on a roof that gets PV: the two compete for roof area, so the offer must say
+    whether it comes off (old collector pipes capped and sealed, glycol drained) or stays and shrinks the PV field
+    (TRANSCRIPT_DIGESTS T2 overlooked issues: "Old solar thermal piping ... must be capped and sealed")."""
+    claim = c.claim("solar_thermal.present")
+    if PV_SCOPE not in c.products or claim is None or claim.status not in SETTLED or claim.value is not True \
+            or claim.cross_source_disagreement:
+        return None
+    return Hit("medium", "overlooked", "Existing solar thermal system on the roof while PV is planned: decide whether "
+               "it is removed (pipes capped and sealed, fluid drained) or kept (less roof area for PV).",
+               "Agree with the customer on removing or keeping the solar thermal system and price the removal.",
+               (claim,), "Should the existing solar thermal system be removed for the PV, or kept?")
 
 
 RULES: list[tuple[str, tuple[str, ...], Rule]] = [
@@ -301,6 +326,7 @@ RULES: list[tuple[str, tuple[str, ...], Rule]] = [
     ("outdoor_unit_close_to_neighbour", ("hp_outdoor.distance_to_neighbour_m",), neighbour),
     ("listed_building", ("property.listed_building",), listed_building),
     ("existing_system_undocumented", ("pv_existing.present", "solar_thermal.present"), undocumented_system),
+    ("solar_thermal_with_pv", ("solar_thermal.present",), solar_thermal_with_pv),
 ]
 """(flag id, topics it covers, rule). Topics of a rule that fired get no extra generic conflict flag."""
 
@@ -470,8 +496,9 @@ def run(store: FactStore, item_map: ItemTopicMap,
 
     asked = {q["question"] for q in followups}
     for q in store.open_questions():
-        # "missing" questions are left out: while transcript facts are not extracted, "no evidence" only means
-        # "not analysed yet"; conflicts and low-quality evidence are real questions for a person
+        # "missing" questions are left out: an item nobody answered already shows status `missing` (and an empty
+        # photo slot its own flag), and one question per empty topic would bury the real ones; conflicts and
+        # low-quality evidence are questions for a person
         if q.target not in ("consultant", "homeowner") or q.reason == "missing" or q.topic in questioned \
                 or q.topic not in ctx.in_scope_topics or answered((q.topic,)) is not None:
             continue

@@ -84,3 +84,14 @@ def test_consultant_measurement_needs_no_measuring_word():
     store, report = _run([INSTALLER, OWNER, ("I", "The roof is 35 degrees.")], ROLES, [
         candidate(2, "35 degrees", value=35, kind="measured")])
     assert [f.kind for f in store.facts.values()] == ["measured"], report.dump()
+
+
+def test_an_object_key_that_repeats_the_type_is_the_main_object_not_a_dispute():
+    """p-002: one window keyed "Three." as solar_thermal 'main', another as 'solar_thermal'; both were refused as a
+    disputed object, so the 2-seen-vs-3-said collector flag disappeared."""
+    store, report = _run([INSTALLER, OWNER, ("H", "Three. Flat collectors.")], ROLES, [
+        candidate(2, "Three.", topic="solar_thermal.collector_count", value=3),
+        candidate(2, "Three.", topic="solar_thermal.collector_count", value=3, object_key="solar_thermal"),
+    ])
+    assert not report.refused.get("disputed_object"), report.dump()
+    assert [f.entity for f in store.facts.values()] == ["solar_thermal:main"]
