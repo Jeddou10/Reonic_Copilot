@@ -986,3 +986,120 @@ def test_cost_safety_says_the_budget_ran_out(monkeypatch):
     run = {"mode": "cascade", "maxUsd": None, "llm": {"calls": 3, "cacheHits": 1, "newSpendUsd": 0.0},
            "photos": {"modelFailed": ["a.jpg"]}, "stages": [], "voiceNotes": []}
     assert "the budget ran out ($15.00 of $15.00" in schemas.cost_safety(run)["message"]
+
+
+# ------------------------------------------------------------------------------------------------ instant photo check
+
+def png(pixels: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    Image.fromarray(pixels.astype(np.uint8)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def blurred_photo() -> bytes:
+    """A smooth gradient: no edges at all, so the Laplacian variance is far below the blur gate."""
+    row = np.linspace(80, 200, 160)
+    return png(np.repeat(np.tile(row, (120, 1))[:, :, None], 3, axis=2))
+
+
+def dark_photo() -> bytes:
+    """Sharp noise, but dark (mean brightness ~30)."""
+    return png(np.random.default_rng(3).integers(0, 60, (120, 160, 3)))
+
+
+class FakeClassifier:
+    """Stands in for the triage classifier: a fixed model answer, or an error (spending off: BudgetExceeded)."""
+
+    def __init__(self, *, error: Exception | None = None, subject: str = "full", issues=()):
+        self.error, self.subject, self.issues = error, subject, issues
+        self.factory_calls: list[tuple] = []
+        self.paths: list[Path] = []
+
+    def factory(self, mode, max_usd):
+        self.factory_calls.append((mode, max_usd))
+        return self
+
+    def __call__(self, path):
+        from copilot.photos.models import TriageVLM, VLMIssue
+        from copilot.photos.triage import Classification
+
+        self.paths.append(path)
+        if self.error is not None:
+            raise self.error
+        vlm = TriageVLM(primary_category="meter_reading", secondary_categories=[], description="An electricity meter.",
+                        subject_visible=self.subject, issues=[VLMIssue(type=i, affects_subject=True) for i in self.issues],
+                        usable="degraded" if self.issues else "good", confidence="high")
+        return Classification(vlm=vlm, model="fake", prompt_version="t", meta={"cacheHit": True, "usd": 0.0})
+
+
+def check(client, visit_id="e1", files=(), mode=None):
+    url = f"/api/visits/{visit_id}/photos/check" + (f"?mode={mode}" if mode else "")
+    return client.post(url, files=[("photos", (n, b, "image/png")) for n, b in files])
+
+
+def visit_files(tmp_path, visit_id="e1") -> list[str]:
+    return sorted(str(p.relative_to(tmp_path)) for p in (tmp_path / "out" / "visits" / visit_id).rglob("*"))
+
+
+def test_photo_check_code_mode_names_blur_and_dark(tmp_path, default_checklist):
+    fake = FakeClassifier()
+    c = make(tmp_path, default_checklist, photo_classifier=fake.factory)
+    assert c.post("/api/visits", data={"visitId": "e1"}).status_code == 201  # no result yet: a check still works
+    before = visit_files(tmp_path)
+    r = check(c, files=[("blur.png", blurred_photo()), ("dark.png", dark_photo()), ("ok.jpg", jpeg(4))], mode="code")
+    assert r.status_code == 200, r.text
+    blur, dark, ok = r.json()["photos"]
+    assert blur["name"] == "blur.png" and blur["usable"] == "unusable" and "blur" in blur["issues"]
+    assert "The photo is blurred." in blur["problems"] and any("Hold the phone still" in t for t in blur["tips"])
+    assert dark["usable"] == "degraded" and dark["issues"] == ["dark"] and dark["problems"] == ["The photo is too dark."]
+    assert ok["usable"] == "good" and ok["problems"] == [] and ok["checkedBy"] == "code" and ok["costSafety"] is None
+    assert fake.factory_calls == []  # code mode never builds a model client
+    assert visit_files(tmp_path) == before  # nothing is written to the visit
+    assert c.get("/api/visits/e1").json()["status"] == "created"  # no run started
+    assert all(not p.exists() for p in fake.paths)
+
+
+def test_photo_check_full_mode_uses_the_model_and_falls_back_to_code(tmp_path, default_checklist):
+    fake = FakeClassifier(subject="partial", issues=["reflection"])
+    c = make(tmp_path, default_checklist, photo_classifier=fake.factory, spend_allowed_usd=None)
+    c.post("/api/visits", data={"visitId": "e1"})
+    r = check(c, files=[("meter.jpg", jpeg(5))])
+    assert r.status_code == 200, r.text
+    (p,) = r.json()["photos"]
+    assert p["checkedBy"] == "model" and p["shows"] and p["subjectVisible"] == "partial"
+    assert p["usable"] == "degraded" and "reflection" in p["issues"]
+    assert "Strong glare or reflection." in p["problems"] and "Part of the subject is cut off." in p["problems"]
+    assert p["costSafety"] == {"maxUsd": None, "cacheHit": True, "newSpendUsd": 0.0}
+    assert fake.factory_calls == [("offline", None)]  # the server's mode and spend allowance (open here)
+
+    from copilot.llm import BudgetExceeded
+
+    off = FakeClassifier(error=BudgetExceeded("No cached answer; spending is off"))
+    c2 = make(tmp_path / "off", default_checklist, photo_classifier=off.factory, spend_allowed_usd=0)
+    c2.post("/api/visits", data={"visitId": "e1"})
+    (q,) = check(c2, files=[("blur.png", blurred_photo())]).json()["photos"]
+    assert q["checkedBy"] == "code" and q["usable"] == "unusable" and "blur" in q["issues"]
+    assert any("BudgetExceeded" in n for n in q["notes"]) and off.factory_calls == [("offline", 0)]
+
+
+def test_photo_check_refusals(tmp_path, default_checklist):
+    c = make(tmp_path, default_checklist, photo_classifier=FakeClassifier().factory)
+    assert check(c, "nope", files=[("a.jpg", jpeg(1))]).status_code == 404
+    c.post("/api/visits", data={"visitId": "e1"})
+    assert check(c, files=[]).status_code == 422
+    bad = check(c, files=[("notes.jpg", b"text, not a photo")])
+    assert bad.status_code == 422 and "notes.jpg" in " ".join(bad.json()["detail"]["problems"])
+    assert check(c, files=[("a.jpg", jpeg(1))], mode="fast").status_code == 422
+    small = make(tmp_path / "small", default_checklist, max_file_mb=1)
+    small.post("/api/visits", data={"visitId": "s"})
+    assert check(small, "s", files=[("big.jpg", b"x" * (2 * 1024 * 1024))]).status_code == 413
+
+
+def test_every_photo_issue_has_a_plain_sentence_and_tip():
+    from typing import get_args
+
+    from copilot.api.photo_check import PROBLEMS
+    from copilot.fusion.models import PhotoIssue
+
+    assert set(get_args(PhotoIssue)) <= set(PROBLEMS)
+    assert all(p and t and "_" not in p + t for p, t in PROBLEMS.values())

@@ -14,6 +14,7 @@ Start it from backend/ as ONE process (no `--workers`: each worker would have it
 | POST /api/visits/{id}/run?wait=false | JSON `{maxUsd, mode}` (both optional; no maxUsd = the server's allowance) -> 202 `{visitId, status}`; with `wait=true` 200 VisitSummary when the run ended | 404, 409 run queued or running, 403 spending is off, 422 maxUsd above the switch or nothing to analyse yet |
 | POST /api/visits/{id}/inputs | multipart: `photos` (files), `transcript` (file, only when the visit has none), `voiceNotes` (audio files), `author` (default Installer) -> 202 `{visitId, status: "queued", added: {photos, transcript, voiceNotes}, warnings}`; adds the files and reruns the copilot on all inputs (cache only, like /run with no body; planner edits replayed). A byte-identical copy of a photo or voice note already in the visit is skipped with a warning | 404, 409 run queued or running or a second transcript, 413, 422 nothing uploaded or every problem at once |
 | GET  /api/visits/{id}/result | `{visitId, status, filled: FilledChecklist, run: RunSummary, costSafety, speakers: {label: role}}` | 404, 409 no result yet |
+| POST /api/visits/{id}/photos/check?mode=full | multipart `photos` (1..n): instant feedback while the installer is on site; stores nothing, starts no run, works before the first result. `mode=code`: code metrics and gates only ($0, fast); `full` (default): the triage stage's own analysis with the run's classifier and spend allowance (cached, so the later run is a cache hit); a photo the model cannot answer falls back to code. -> 200 `{photos: [{name, usable, issues, problems, tips, shows, description, subjectVisible, checkedBy: code/model, costSafety, notes}]}` | 404, 413, 422 not a photo |
 | GET  /api/visits/{id}/photos/{name} | the photo bytes, only for a photo name of this visit (uploaded or added) | 404 |
 | GET  /api/visits/{id}/checklist, /transcript | the checklist JSON the visit uses; its (normalised) transcript JSON | 404 |
 | PATCH /api/visits/{id}/items/{itemId} | JSON copilot.refine Edit `{author, value, status, note, maxUsd}` -> 200 `{visitId, status, filled, run, costSafety, item, refine}` | 404 visit or item, 409 no result or run in progress, 422 `{rejected: [{itemId, reason}]}`, 403/422 spend |
@@ -46,6 +47,7 @@ import json
 import math
 import re
 import shutil
+import tempfile
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -58,6 +60,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
+from copilot.api import photo_check
 from copilot.api.schemas import EditIn, RunIn
 from copilot.api.state import Busy, HasTranscript, NoResult, RefineFn, RunFn, Visits, stamp
 from copilot.config import REPO_ROOT, settings
@@ -116,6 +119,17 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
+def _photo_classifier(mode: str, max_usd: float | None):
+    """The triage classifier run_visit builds for this mode and spend cap (None offline)."""
+    from copilot.photos.vision import cascade_classifier, model_classifier
+    from copilot.pipeline import make_llm
+
+    llm = make_llm(mode, max_usd)
+    if llm is None:
+        return None
+    return cascade_classifier(llm) if mode == "cascade" else model_classifier(llm)
+
+
 def _refine(prev, edits, new_photos, *, mode, max_usd, out_root):
     from copilot.refine import refine
 
@@ -133,9 +147,11 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
                spend_allowed_usd: float | None | str = "settings", cors_origins: list[str] | None = None,
                max_file_mb: float | None = None, max_upload_mb: float | None = None,
                default_checklist: Path | None = EXAMPLE_CHECKLIST, testcases: Path | None = None,
-               refine_fn: RefineFn | None = None) -> FastAPI:
+               refine_fn: RefineFn | None = None,
+               photo_classifier: photo_check.ClassifierFactory | None = None) -> FastAPI:
     """The API app. Every argument defaults to the settings (.env); tests pass `out_root=tmp_path` and
-    `mode="offline"` or a fake `run_fn(visit, *, mode, max_usd, out_root)` / `refine_fn`. `spend_allowed_usd`:
+    `mode="offline"` or a fake `run_fn(visit, *, mode, max_usd, out_root)` / `refine_fn` / `photo_classifier(mode,
+    max_usd)`. `spend_allowed_usd`:
     "settings" (COPILOT_API_MAX_USD), None = open, a number = the cap (0 = off)."""
     out_root = Path(out_root) if out_root is not None else REPO_ROOT / "out"
     spend = settings.copilot_api_max_usd if spend_allowed_usd == "settings" else spend_allowed_usd
@@ -143,6 +159,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         raise TypeError(f"spend_allowed_usd must be a number, None (open) or 'settings', got {spend!r}")
     file_cap = int((max_file_mb or settings.copilot_api_max_file_mb) * MB)
     testcases = Path(testcases) if testcases is not None else settings.testcases
+    make_classifier = photo_classifier or _photo_classifier
     visits = Visits(out_root / "visits", out_root / "runs", run_fn or _run_visit, mode, refine_fn or _refine)
 
     @asynccontextmanager
@@ -428,6 +445,40 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
                 "costSafety": summary["run"]["costSafety"], "speakers": speaker_roles(res)}
 
     # ---------------------------------------------------------------------------------------------- photos
+
+    @app.post("/api/visits/{visit_id}/photos/check")
+    async def check_photos(visit_id: str, photos: Annotated[list[UploadFile] | None, File()] = None,
+                           check: Annotated[str, Query(alias="mode", pattern="^(code|full)$")] = "full",
+                           ) -> dict[str, Any]:
+        known(visit_id, rebuild=False)  # a check needs no result and must not start the rebuild
+        uploads = [await read(f) for f in photos or []]
+        if not uploads:
+            raise refuse(["no photo uploaded (field 'photos')"], [])
+        checked = [(name, data, *check_bytes(data, name or "photo")) for name, data in uploads]
+        if problems := [why for *_rest, why in checked if why]:
+            raise refuse(problems, [])
+
+        def work() -> list[dict[str, Any]]:
+            with tempfile.TemporaryDirectory(prefix="copilot-photo-check-") as tmp:
+                names = photo_check.temp_names([(data, fmt) for _n, data, fmt, _w in checked])
+                files = []
+                for temp, (name, data, _fmt, _why) in zip(names, checked, strict=True):
+                    (Path(tmp) / temp).write_bytes(data)
+                    files.append((name or "photo", Path(tmp) / temp))
+                if check == "code":
+                    return [photo_check.code_check(n, p) for n, p in files]
+                try:
+                    classifier = make_classifier(mode, spend)
+                except Exception as exc:  # noqa: BLE001 - no model settings: code feedback, never a failed request
+                    classifier, why = None, f"{type(exc).__name__}: {exc}"[:160]
+                else:
+                    why = "offline server" if classifier is None else None
+                if classifier is None:
+                    return [photo_check.code_check(n, p, note=f"checked by code only: no photo model ({why})")
+                            for n, p in files]
+                return photo_check.full_check(files, classifier, spend)
+
+        return {"photos": await run_in_threadpool(work)}
 
     @app.get("/api/visits/{visit_id}/photos/{name}")
     def photo(visit_id: str, name: str) -> FileResponse:
