@@ -107,7 +107,14 @@ def _disputed(claim: Claim | None) -> bool:
 
 
 def _number(store: FactStore, claim: Claim | None) -> float | None:
-    vals = [v for v in [*_values(claim), *_said(store, claim)] if isinstance(v, int | float) and not isinstance(v, bool)]
+    """The number a flag talks about: the claim's value when it is settled and undisputed (a tape measure of 6.20 m
+    beats a guess of 3 m, so the flag says 6.2); otherwise the smallest value anyone gave (the safe side for distances
+    and passages, worded "not confirmed")."""
+    def num(v: object) -> bool:
+        return isinstance(v, int | float) and not isinstance(v, bool)
+    if claim is not None and not _disputed(claim) and num(claim.value):
+        return float(claim.value)
+    vals = [v for v in [*_values(claim), *_said(store, claim)] if num(v)]
     return min(vals) if vals else None
 
 

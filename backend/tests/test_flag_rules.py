@@ -22,7 +22,9 @@ LINES = [(0.0, "Speaker 2", "The heat pump, yes, we want that."),
          (15.0, "Speaker 2", "The roof is asbestos sheets."),
          (18.0, "Speaker 2", "We have a tank somewhere I think."),
          (21.0, "Speaker 2", "And we want a wallbox for the car."),
-         (24.0, "Speaker 2", "Solar panels, no, not for us.")]
+         (24.0, "Speaker 2", "Solar panels, no, not for us."),
+         (27.0, "Speaker 2", "Three metres to the neighbour, I guess."),
+         (30.0, "Speaker 1", "Six twenty to the neighbour, I measured it.")]
 
 
 def store() -> FactStore:
@@ -97,6 +99,29 @@ def test_outdoor_unit_close_to_neighbours():
     s2 = store()
     photo(s2, "hp_outdoor.distance_to_neighbour_m", 15, "garden.jpg")
     assert "rule-outdoor_unit_close_to_neighbour" not in flags_of(s2)
+
+
+def test_neighbour_distance_uses_the_winning_measurement_not_a_losing_guess():
+    """p-002: the homeowner guesses 3 m, the consultant measures 6.20 m. The claim is 6.2 (measured beats a guess),
+    so the flag must say 6.2, not the smallest value anyone gave."""
+    s = store()
+    talk(s, "hp_outdoor.distance_to_neighbour_m", 3, 8, "Three metres to the neighbour, I guess.", kind="estimated")
+    talk(s, "hp_outdoor.distance_to_neighbour_m", 6.2, 9, "Six twenty to the neighbour, I measured it.",
+         kind="measured")
+    claim = s.claim("hp_outdoor_site:main", "hp_outdoor.distance_to_neighbour_m")
+    assert claim.status == "resolved" and claim.value == 6.2 and not claim.cross_source_disagreement
+    f = flags_of(s)["rule-outdoor_unit_close_to_neighbour"]
+    assert "about 6.2 m" in f["text"] and "about 3 m" not in f["text"] and "not confirmed" not in f["text"]
+
+
+def test_disputed_distance_keeps_the_safe_smallest_value():
+    s = store()
+    photo(s, "hp_outdoor.distance_to_neighbour_m", 3, "garden.jpg")
+    talk(s, "hp_outdoor.distance_to_neighbour_m", 6.2, 9, "Six twenty to the neighbour, I measured it.",
+         kind="measured")
+    claim = s.claim("hp_outdoor_site:main", "hp_outdoor.distance_to_neighbour_m")
+    assert R._disputed(claim)  # an observed photo distance against a measurement: photo vs talk
+    assert "about 3 m (not confirmed)" in flags_of(s)["rule-outdoor_unit_close_to_neighbour"]["text"]
 
 
 def test_asbestos_is_a_high_safety_flag():
