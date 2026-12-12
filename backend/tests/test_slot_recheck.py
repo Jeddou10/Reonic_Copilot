@@ -51,6 +51,12 @@ def test_presence_topics_exist_and_are_presence_topics():
     assert {c.id for c in load_categories()} >= set(topics)
 
 
+def test_presence_topics_are_the_topics_whose_absence_is_local():
+    """photo_categories.json `presenceTopic` and topics.json `absenceIsLocal` name the same systems: keep in step."""
+    local = {t.key for t in default_catalog().topics.values() if t.absence_is_local}
+    assert set(presence_topics().values()) == local
+
+
 def test_not_seen_on_two_photos_makes_the_slot_a_suggested_not_applicable_with_a_follow_up():
     s = store()
     not_seen(s)
@@ -71,7 +77,7 @@ def test_not_seen_on_two_photos_makes_the_slot_a_suggested_not_applicable_with_a
 def test_a_non_photo_source_needs_no_follow_up():
     s = store()
     not_seen(s)
-    talk(s, TOPIC, False, 4, "Solar panels, no, not for us.", kind="stated")
+    talk(s, TOPIC, False, 11, "There is no solar thermal system on the house.", kind="stated")
     if claim(s).status != "resolved" or claim(s).value is not False or claim(s).cross_source_disagreement:
         pytest.skip("the resolver does not settle this case as an undisputed False")
     out = recheck_slots(results(), s)
@@ -79,15 +85,16 @@ def test_a_non_photo_source_needs_no_follow_up():
     assert out.followups == []
 
 
-@pytest.mark.parametrize("case", ["nothing", "present", "disputed"])
+@pytest.mark.parametrize("case", ["nothing", "present", "talk_says_yes"])
 def test_the_slot_stays_missing_unless_the_claim_is_an_undisputed_false(case):
     s = store()
     if case == "present":
         photo(s, TOPIC, True, "roof1.jpg")
-    elif case == "disputed":
+    elif case == "talk_says_yes":  # a clear statement against two roof photos that did not see it
         not_seen(s)
-        talk(s, TOPIC, True, 0, "They're beaver tails, I think.")
-        assert claim(s).status != "resolved" or claim(s).cross_source_disagreement
+        talk(s, TOPIC, True, 10, "We have solar thermal collectors on the back roof.", kind="stated")
+        c = claim(s)
+        assert not (c.status == "resolved" and c.value is False and not c.cross_source_disagreement)
     out = recheck_slots(results(), s)
     assert solar(out.results).status == "missing"
     assert out.followups == [] and out.not_applicable == []
