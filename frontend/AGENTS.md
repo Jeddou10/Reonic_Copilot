@@ -56,7 +56,8 @@ cd frontend && npm start                                                     # t
 
 The API reads the model names from `.env` (the cache key contains them). In a worktree without `.env`, pass the
 non-secret model settings as environment variables (copy the values from the shared `.env`, no key): otherwise every
-photo and the transcript are "not analysed" at $0 and the page stays nearly empty.
+photo and the transcript are "not analysed" at $0 and the page stays nearly empty (the costSafety message names the
+empty settings).
 
 After a reload, "Changes" is rebuilt from the API result (an edited item's `history[0]` is the copilot's draft). An
 uploaded visit whose run never finished (`/result` answers 409 `created` or `failed`) is started once more when its

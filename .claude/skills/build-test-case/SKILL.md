@@ -19,6 +19,7 @@ Read `docs/EVALUATION.md` and `data/testcases/README.md` first.
 - **Perturbed:** copy a transcript into the test folder and change one fact or delete the answering segments. Record exactly what changed in `visit.json`.
 - **Synthetic:** write a fact sheet first, then generate the transcript (LLM) and photos (image model) from it. Commit the fact sheet and prompts; media go to `data/generated/` (gitignored) or are small enough to keep in the test folder.
 - **Adversarial:** only bad photos, hedged answers, misleading small talk.
+- **Voice (`v-`, kind `voice`):** a visit plus a recorded or synthesised memo listed in `voiceNotes` (raw audio, fictional content only). The speech-to-text and the memo extraction cost money once (ask first), then the eval runs from the cache. Expect what the memo adds or contradicts by the documented Fact Store rules.
 - **Other checklist:** a small checklist JSON from the same blocks with `conditionalAction` and different item ids.
 
 ## Keep a held-out set

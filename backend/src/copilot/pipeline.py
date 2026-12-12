@@ -413,6 +413,7 @@ def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bo
         "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                 "newSpendUsd": filled["stats"]["costUsd"]},
         "contractErrors": contract_errors(filled) + fact_store_errors(store),
+        **({"modelNamesMissing": missing} if (missing := missing_model_names(llm)) else {}),
         **({"trace": trace_ref} if trace_ref else {}),
     }
     if run_dir is not None:
@@ -431,6 +432,19 @@ def sources_analysed(stages: list[dict]) -> set[str]:
 
 def _count(analyses: list[PhotoAnalysis], usable: str) -> int:
     return sum(a.quality.usable == usable for a in analyses)
+
+
+MODEL_NAME_SETTINGS = {"COPILOT_VISION_MODEL": "copilot_vision_model", "COPILOT_TEXT_MODEL": "copilot_text_model",
+                       "COPILOT_STT_MODEL": "copilot_stt_model"}
+
+
+def missing_model_names(llm: Any) -> list[str]:
+    """The model-name settings that are empty for this run's LLM. Without one, every call of that kind fails before the
+    cache is read (the cache key contains the model name), whatever maxUsd is: cost_safety names them as the cause."""
+    cfg = getattr(llm, "cfg", None)
+    if cfg is None:
+        return []
+    return [env for env, attr in MODEL_NAME_SETTINGS.items() if hasattr(cfg, attr) and not getattr(cfg, attr)]
 
 
 def photo_counts(analyses: list[PhotoAnalysis]) -> dict[str, Any]:

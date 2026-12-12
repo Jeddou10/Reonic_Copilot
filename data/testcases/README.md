@@ -10,4 +10,4 @@ One folder per visit: `data/testcases/<id>/`. Copy `_template/` to start. How to
   photos/         optional: our own photos (else visit.json lists provided ones by file name)
 ```
 
-Ids: `c-` composed, `p-` perturbed, `s-` synthetic, `a-` adversarial, `x-` other checklist. Example: `c-001-becker-roof`.
+Ids: `c-` composed, `p-` perturbed, `s-` synthetic, `a-` adversarial, `x-` other checklist, `v-` voice note (a recording run through speech-to-text; kind `voice`). Example: `c-001-becker-roof`.
