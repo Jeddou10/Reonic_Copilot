@@ -102,14 +102,13 @@ _METER_AFTER_NUMBER_WORD = re.compile(
 
 
 # Spelled-out unit words anywhere in a text, number or not -> canonical unit (bare letters m, w, l left out: "I'm").
-_LOOSE_UNIT_WORDS: list[tuple[re.Pattern, str]] = [
-    (re.compile(r"\b(?:" + p + r")\b"), u) for p, u in [
-        (r"kilowatt[ -]?hours?|kwh", "kwh"), (r"megawatt[ -]?hours?|mwh", "mwh"), (r"watt[ -]?hours?|wh", "wh"),
-        (r"kilowatt[ -]?peak|kwp", "kwp"), (r"watt[ -]?peak|wp", "wp"), (r"kilowatts?|kw", "kw"), (r"watts?", "w"),
-        (r"centimet(?:re|er)s?|cm", "cm"), (r"millimet(?:re|er)s?|mm", "mm"), (r"met(?:re|er)s?", "m"),
-        (r"lit(?:re|er)s?", "l"), (r"degrees?|deg", "deg"),
-    ]
+_LOOSE_UNITS: list[tuple[str, str]] = [
+    (r"kilowatt[ -]?hours?|kwh", "kwh"), (r"megawatt[ -]?hours?|mwh", "mwh"), (r"watt[ -]?hours?|wh", "wh"),
+    (r"kilowatt[ -]?peak|kwp", "kwp"), (r"watt[ -]?peak|wp", "wp"), (r"kilowatts?|kw", "kw"), (r"watts?", "w"),
+    (r"centimet(?:re|er)s?|cm", "cm"), (r"millimet(?:re|er)s?|mm", "mm"), (r"met(?:re|er)s?", "m"),
+    (r"lit(?:re|er)s?", "l"), (r"degrees?|deg", "deg"),
 ]
+_LOOSE_UNIT_WORDS: list[tuple[re.Pattern, str]] = [(re.compile(r"\b(?:" + p + r")\b"), u) for p, u in _LOOSE_UNITS]
 
 
 def units_mentioned(text: str) -> set[str]:
@@ -121,6 +120,18 @@ def units_mentioned(text: str) -> set[str]:
             found.add(unit)
             t = pattern.sub(" ", t)  # 'kilowatt hours' must not also count as 'kilowatt'
     return found
+
+
+_NUMBER_START = r"(?:\d|\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True)) + r")\b)"
+_UNIT_THEN_NUMBER = re.compile(r"\b(?:" + "|".join(p for p, _ in _LOOSE_UNITS) + r")\b[\s,-]+" + _NUMBER_START)
+
+
+def unit_then_number(text: str) -> bool:
+    """True when a unit word is directly followed by another number: "a metre twenty" (1.20 m), "metre ninety",
+    "a kilowatt twenty". The number before the unit and the one after it form one value, so neither may be read
+    alone."""
+    t = norm_text(str(text)).replace("°", " deg ")
+    return bool(_UNIT_THEN_NUMBER.search(t))
 
 
 def stray_unit_word(text: str) -> str | None:
@@ -144,6 +155,16 @@ def unit_factor(given: str | None, topic_unit: str | None) -> float | None:
     if not given or not topic_unit or given.lower() == topic_unit.lower():
         return 1.0
     return UNIT_FACTORS.get((given.lower(), topic_unit.lower()))
+
+
+def quote_conversion_factors(quote: str, topic_unit: str | None) -> set[float]:
+    """Factors the round-trip check may apply for this quote: 1, plus the conversion of each unit the quote names into
+    the topic's unit. A quote that names no unit falls back to every conversion into the topic's unit (the extractor
+    may have declared the unit in the `unit` field, which the stored fact does not keep)."""
+    named = units_mentioned(quote)
+    if not named:
+        return conversion_factors(topic_unit)
+    return {1.0} | {f for u in named if (f := unit_factor(u, topic_unit)) is not None}
 
 
 def conversion_factors(topic_unit: str | None) -> set[float]:

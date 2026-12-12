@@ -477,3 +477,37 @@ def test_a_stray_unit_at_the_topics_own_scale_is_kept():
     assert store.fact(fid).value == 14
     res = store.record_fact(said("hp_indoor.passage_height_cm", "Two. Metres.", "measured", 2, lines[2][1]))
     assert not res.ok and "unclear" in " ".join(res.reasons)
+
+
+def test_a_unit_followed_by_another_number_is_one_value_and_is_refused():
+    """Fast check on PR #29 (blocker 1): the same-scale exception let "a metre twenty" on an m topic through as 20 m
+    (the neighbour-distance flag was lost); also "metre ninety", "a kilowatt twenty"."""
+    lines = [("Speaker 1", "To the neighbour's wall it's a metre twenty, no more."), ("Speaker 1", "Metre ninety."),
+             ("Speaker 1", "A kilowatt twenty.")]
+    store = store_with(lines, {"Speaker 1": "consultant"})
+    for seg, (topic, value) in enumerate([("hp_outdoor.distance_to_neighbour_m", "a metre twenty"),
+                                          ("hp_outdoor.distance_to_neighbour_m", "metre ninety"),
+                                          ("heating.power_kw", "a kilowatt twenty")]):
+        res = store.record_fact(said(topic, value, "measured", seg, lines[seg][1]))
+        assert not res.ok and "unclear" in " ".join(res.reasons), value
+    # known gap, as before: the round-trip cannot derive 1.2 from "a metre twenty" either, so the item stays open
+
+
+def test_round_trip_rescales_only_by_the_units_the_quote_names():
+    """Fast check on PR #29 (blocker 2): with MWh and Wh conversions every kWh quote also verified a value 1000x off
+    ("Ten kilowatt hours." as 10000). A quote that names its unit allows only that unit's factor."""
+    lines = [("Speaker 2", "Sixty-six hundred. Kilowatt hours."), ("Speaker 2", "Ten kilowatt hours."),
+             ("Speaker 1", "Seven metres."), ("Speaker 1", "Seventy centimetres."), ("Speaker 1", "4.8 MWh")]
+    store = store_with(lines, {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    for topic, value, kind, seg in [("meter.reading_1_8_0", 6600000, "stated", 0), ("meter.reading_1_8_0", 6.6, "stated", 0),
+                                    ("customer.battery_wish", 10000, "wish", 1),
+                                    ("hp_outdoor.distance_to_neighbour_m", 700, "measured", 2)]:
+        res = store.record_fact(said(topic, value, kind, seg, lines[seg][1]))
+        assert not res.ok and "cannot be derived" in " ".join(res.reasons), (topic, value)
+    assert store.fact(ok(store, said("meter.reading_1_8_0", 6600, "stated", 0, lines[0][1]))).value == 6600
+    assert store.fact(ok(store, said("hp_outdoor.distance_to_neighbour_m", 0.7, "measured", 3, lines[3][1]))).value == 0.7
+    assert store.fact(ok(store, said("meter.reading_1_8_0", 4800, "stated", 4, lines[4][1]))).value == 4800
+    # a quote without a unit word keeps every conversion: the extractor may have declared the unit in `unit`
+    store2 = store_with([("Speaker 1", "Seventy.")], {"Speaker 1": "consultant"})
+    fid = ok(store2, said("hp_outdoor.distance_to_neighbour_m", "seventy", "measured", 0, "Seventy.", unit="cm"))
+    assert store2.fact(fid).value == 0.7
