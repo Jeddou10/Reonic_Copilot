@@ -123,7 +123,21 @@ def test_disputed_distance_keeps_the_safe_smallest_value():
          kind="measured")
     claim = s.claim("hp_outdoor_site:main", "hp_outdoor.distance_to_neighbour_m")
     assert R._disputed(claim)  # an observed photo distance against a measurement: photo vs talk
-    assert "about 3 m (not confirmed)" in flags_of(s)["rule-outdoor_unit_close_to_neighbour"]["text"]
+    text = flags_of(s)["rule-outdoor_unit_close_to_neighbour"]["text"]
+    # both values with their source, so the number never contradicts the quote shown next to it (c-002: 8 vs 14)
+    assert "3 m seen on a photo vs 6.2 m measured in the conversation (not confirmed)" in text
+
+
+def test_settled_distance_keeps_one_number():
+    s = store()
+    talk(s, "hp_outdoor.distance_to_neighbour_m", 6.2, 10, "Six twenty to the neighbour, I measured it.",
+         kind="measured")
+    assert "about 6.2 m. Noise" in flags_of(s)["rule-outdoor_unit_close_to_neighbour"]["text"]
+
+
+def test_rule_questions_use_unit_free_labels():
+    assert R._label("hot_water.tank_volume_l") == "tank volume"
+    assert R._label("hp_indoor.passage_width_cm") == "passage width"
 
 
 def test_asbestos_is_a_high_safety_flag():
@@ -219,7 +233,7 @@ def test_disputed_distances_still_warn_about_the_closer_one():
     photo(s, "hp_outdoor.distance_to_neighbour_m", 3, "garden.jpg", kind="estimated")
     photo(s, "hp_outdoor.distance_to_neighbour_m", 15, "roof1.jpg", kind="estimated")
     f = flags_of(s)["rule-outdoor_unit_close_to_neighbour"]
-    assert "about 3 m" in f["text"]
+    assert "3 m estimated on a photo vs 15 m estimated on a photo" in f["text"]
 
 
 def test_main_fuse_readings_that_disagree_are_named():
@@ -450,3 +464,20 @@ def test_no_solar_thermal_flag_when_pv_is_declined_or_there_is_no_solar_thermal(
     photo(s, "solar_thermal.present", True, "roof1.jpg")
     talk(s, "customer.wants_pv", False, 2, "Solar panels, no, not for us.", kind="wish")
     assert "rule-solar_thermal_with_pv" not in flags_of(s)
+
+
+def test_same_text_flags_and_questions_are_merged_once():
+    from copilot.pipeline import dedupe_followups, merge_same_text
+    flags = merge_same_text([{"id": "a", "text": "Retake meter photo", "itemIds": ["i1"], "evidence": [{"file": "x"}]},
+                             {"id": "b", "text": "Retake meter photo", "itemIds": ["i2"], "evidence": [{"file": "x"}]},
+                             {"id": "c", "text": "Other", "itemIds": ["i3"], "evidence": []}], "text")
+    assert [f["id"] for f in flags] == ["a", "c"] and flags[0]["itemIds"] == ["i1", "i2"]
+    assert flags[0]["evidence"] == [{"file": "x"}]
+    qs = dedupe_followups([
+        {"itemIds": ["y"], "audience": "consultant", "question": "Please confirm the build year: 1959 (not confirmed)."},
+        {"itemIds": ["y"], "audience": "consultant",
+         "question": "Please confirm the build year: the evidence is weak (a poor photo or a hedged statement)."},
+        {"itemIds": ["z"], "audience": "consultant",
+         "question": "Please confirm the build year: the evidence is weak (a poor photo or a hedged statement)."}])
+    assert [q["question"].split(":")[1].strip()[:4] for q in qs] == ["1959", "the "]
+    assert qs[1]["itemIds"] == ["z"]

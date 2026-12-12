@@ -2,6 +2,14 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Flag and follow-up text a planner can trust: disputed numbers name every side, one line per question (C5)
+
+- **Decided:** (1) the neighbour-distance flag on a disputed claim lists every value with its source, smallest first ("8 m estimated on a photo vs 14 m guessed in the conversation (not confirmed)"); a settled distance keeps "about X m". When it fires is unchanged (smallest value under 10 m). (2) Flag rules word topics with the answers' `label()` (no unit suffix: "tank volume", not "tank volume l"). (3) Before assembly, flags and follow-ups with the exact same text are merged into one entry naming all their items (two checklist items titled "Photo of meter 1.8.0"), and only one "Please confirm the <label>: ..." question per item and label is kept: the answer's own question (it names the unsure value) wins over the Fact Store's generic "the evidence is weak".
+- **Why:** reported by the e2e demo test on c-002 (the demo's main visit): the flag said "about 8 m" next to its own quote "About fourteen metres"; build year and tank volume were asked twice; "Please confirm the tank volume l:".
+- **Result (cache only, $0, 581/581 from cache, main 7882958):** flag recall 37/46 unchanged, every item metric unchanged (status right 277/333, fully right 256/333), 0 inventions, evidence 100% (837 entries, 844 before: merged flags no longer repeat the same evidence).
+- **Rejected:** showing only the transcript value (hides the photo side of a real photo-vs-talk dispute); fuzzy de-duplication of similar questions (exact text and exact "Please confirm the <label>:" prefix only).
+- Owner: C5 flag-recall session.
+
 ## 2026-12-12 — A settled conflict keeps its sides in history; "Changes" lists them (D3/stage 10)
 
 - **Decided:**

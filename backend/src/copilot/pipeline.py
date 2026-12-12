@@ -246,6 +246,7 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     timer.stages[-1].update(grounding.summary())
     # 9 assembly: conditions (hidden items -> not_applicable), Signature items, follow-ups for required items still
     # missing, required-task progress per segment
+    flags, followups = merge_same_text(flags, "text"), dedupe_followups(followups)
     assembly = timer.stage("assembly", lambda: checklist_engine.assemble(visit.checklist, answers, flags, followups))
     timer.stages[-1].update(assembly.summary())
     return Checked(answers, assembly.flags, assembly.followups, grounding, assembly, slot_results)
@@ -476,6 +477,39 @@ def fact_store_errors(store: FactStore) -> list[str]:
         return [f"fact_store: {e}"[:300] for e in _schema_errors(store.snapshot(), FACT_STORE_SCHEMA_PATH)]
     except Exception as exc:  # noqa: BLE001 - the check must never crash a run
         return [f"fact_store: snapshot could not be validated ({type(exc).__name__}: {exc})"[:300]]
+
+
+def merge_same_text(entries: list[dict], key: str) -> list[dict]:
+    """One entry per exact text: two items with the same title (c-002's two "Photo of meter 1.8.0" items) give one
+    flag or question that names both items, not the same line twice. Order, ids and the first entry's other fields
+    stay; item ids and evidence are joined."""
+    out: dict[str, dict] = {}
+    for e in entries:
+        first = out.get(e.get(key) or "")
+        if first is None or not e.get(key):
+            out[e.get(key) or f"\0{len(out)}"] = e
+            continue
+        first["itemIds"] = list(dict.fromkeys([*(first.get("itemIds") or []), *(e.get("itemIds") or [])]))
+        if "evidence" in first:
+            first["evidence"] = first["evidence"] + [x for x in e.get("evidence") or [] if x not in first["evidence"]]
+    return list(out.values())
+
+
+def dedupe_followups(followups: list[dict]) -> list[dict]:
+    """Same question text once; and one "Please confirm the <label>: ..." per item and label. The answer's own
+    question (it names the unsure value) comes first and stays; the Fact Store's generic "the evidence is weak"
+    question for the same thing is dropped (c-002 asked for the build year twice)."""
+    seen: set[tuple] = set()
+    kept = []
+    for q in followups:
+        text = q.get("question") or ""
+        if text.startswith("Please confirm the ") and ":" in text:
+            key = (tuple(sorted(q.get("itemIds") or [])), text.split(":", 1)[0])
+            if key in seen:
+                continue
+            seen.add(key)
+        kept.append(q)
+    return merge_same_text(kept, "question")
 
 
 def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:
