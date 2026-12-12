@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,7 +26,8 @@ from copilot.transcript.sources import WINDOW_CHARS, Turn, locate, turns, window
 PROMPTS = Path(__file__).with_name("prompts")
 MODEL_ERRORS = (BudgetExceeded, LLMConfigError, LLMTextError)
 OBJECT_KEY = re.compile(r"[a-z][a-z0-9_-]{0,39}")
-CORRECTION = re.compile(r"\b(?:correction|sorry|i mean|not|instead|actually|nein|nicht|korrig\w*)\b|\bno[,!.]|"
+CORRECTION = re.compile(r"\b(?:correction|sorry|i mean|not|instead|actually|wait|hang on|hold on|scratch that|oops|"
+                        r"my mistake|nein|nicht|korrig\w*)\b|\bno[,!.]|"
                         + LOCAL_CORRECTION,
                         re.IGNORECASE)
 LINK_CUE = re.compile(r"\b(?:correction|sorry|i mean|instead|actually)\b|\bno[,!.]|" + LOCAL_CORRECTION,
@@ -38,7 +40,11 @@ _POINT_TERMS = {
 POINT = re.compile(r"\b(?:" + "|".join(f"(?P<{k}>{v})" for k, v in _POINT_TERMS.items()) + r")\b", re.IGNORECASE)
 POINT_QUALIFIER = re.compile(r"\b(?:front|back|left|right|first|second|vorder\w*|hinter\w*|link\w*|recht\w*|"
                              r"erst\w*|zweit\w*|gauche|droite)\b", re.IGNORECASE)
-OTHER_PROPERTY = re.compile(r"\b(?:neighbou?r|brother|sister|friend|customer)(?:'s|’s)\b|"
+# "the customer's roof" in an installer memo is the visited house; "that/another customer's" is not
+OTHER_PROPERTY = re.compile(r"\b(?:neighbou?r|brother|sister|friend|"
+                            r"(?:that|another|other|previous|last|one|a)\s+customer)(?:'s|’s)\b|"
+                            r"\bcustomer(?:'s|’s)\s+(?:\w+\s+){0,2}?(?:old|other|former|previous|second|holiday|"
+                            r"parents)\b|"
                             r"\b(?:nachbar\w*|bruders?|schwester|voisin\w*|chez (?:mon|ma|mes|le|la|les)|"
                             r"الجار|جاري|جارنا|جيران\w*)\b", re.IGNORECASE)
 # Hedge words near the quote: a "stated"/"measured" label on a guess would resolve at full confidence.
@@ -63,7 +69,12 @@ CONTEXT_FAR_SEGMENTS = 8
 cabinet?" ... "And the service connection box?" ... "That has to be replaced")."""
 CONTENT_STOP = {"that", "this", "there", "then", "they", "them", "with", "from", "have", "here", "what", "when",
                 "where", "which", "just", "okay", "yeah", "well", "also", "still", "your", "would", "could", "should",
-                "about", "into", "only", "some", "like", "does", "doesn", "isn", "sure", "right", "good", "need"}
+                "about", "into", "only", "some", "like", "does", "doesn", "isn", "sure", "right", "good", "need",
+                # verbs and fillers of any answer: "We would want ten" shares "want" with any wish question
+                "want", "wants", "wanted", "think", "maybe", "know", "mean", "guess", "really", "much", "many", "more",
+                "very", "thing", "things", "something", "kind", "going", "will", "were", "been", "said", "other",
+                "wollen", "möchte", "möchten", "denke", "glaube", "vielleicht", "weiß", "wissen", "veux", "voulez",
+                "pense", "peut"}
 MEASURE_CUE = re.compile(r"\b(?:measur\w*|laser|tape|ruler|gemessen|messe\w*|mess\w*|zollstock|maßband|massband|"
                          r"mesur\w*|mètre ruban|قياس|قست|قسنا|بالمتر)", re.IGNORECASE)
 METER_ID_CUE = re.compile(r"\b(?:meter\s+(?:cabinet\s+)?(?:number|id)|zählernummer|zählerschranknummer)\b",
@@ -85,6 +96,24 @@ photos."""
 DIGIT_WORDS = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7",
                "eight": "8", "nine": "9", "null": "0", "eins": "1", "zwei": "2", "drei": "3", "vier": "4",
                "fünf": "5", "sechs": "6", "sieben": "7", "acht": "8", "neun": "9"}
+CORRECTION_OPENS = re.compile(r"^\W*(?:(?:oh|ah|uh|um|hm+|okay|ok)\W+)?(?:(?:wait|sorry|correction|nope|i mean|"
+                              r"actually|make that|hold on|hang on|scratch that|oops|my mistake|moment|entschuldigung|"
+                              r"korrektur|ich meine|pardon|attends)\b|"
+                              r"(?:no|nein|non)\s*[,!.:;])", re.IGNORECASE)
+"""A turn that opens with a correction; a bare "No two point eight point zero" says there is none."""
+NUMBER_TALK = re.compile(r"\d|\b(?:" + "|".join(w for w in DIGIT_WORDS if w not in {"one", "eins"}) + r"|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+                         r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
+                         r"hundred|zehn|elf|zwölf|zwanzig|dreißig|vierzig|fünfzig|hundert|digits?|numbers?|letters?|"
+                         r"ziffer\w*|zahl\w*|nummer\w*|buchstabe\w*|chiffre\w*|lettre\w*)\b", re.IGNORECASE)
+"""Digits and numbers in a turn; a bare "one" is a word ("which one", "one more thing")."""
+NUMBER_TALK_LETTER = re.compile(r"\b[B-HJ-Z]\b")
+"""A single capital letter is talk about an id ("the Y is a Z"); 'A' and 'I' are words."""
+NOT_NUMBER = re.compile(r"\b(?i:not)\s+(?i:an?\s+|the\s+)?(?:\d|[B-HJ-Z]\b|(?i:" + "|".join(DIGIT_WORDS)
+                        + r"|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b)")
+"""A correction anywhere in the turn: "The last digit is actually an eight, not a seven."."""
+CORRECTION_REACH = 2
+"""How many following turns may correct an id or a number ("... three seven." / "Wait, sorry, the last digit is an
+eight, not a seven.")."""
 LIGHTING = re.compile(r"\b(?:beleuchtung\w*|leuchten?|lighting|lux|éclairage|إضاءة|الإضاءة|لوكس)\b", re.IGNORECASE)
 
 
@@ -233,7 +262,9 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
 
 def _context_out_of_reach(context: Turn, turn: Turn, quote: str) -> bool:
     """A context turn 4-8 segments away is in reach only when the quote names the same thing ("And the tank next to
-    it" ... "And the tank, three hundred litres"): in between, anyone may have changed the subject."""
+    it" ... "And the tank, three hundred litres"): in between, anyone may have changed the subject. Verbs and fillers
+    of any answer (CONTENT_STOP: "want", "think") name nothing. A question in between is no sign of a new subject: a
+    clarifying one ("Twenty-two?", "A what?") is answered by the same thread (DECISIONS 2026-12-12)."""
     distance = abs(context.index - turn.index)
     return distance > CONTEXT_FAR_SEGMENTS or (distance > CONTEXT_MAX_SEGMENTS
                                                and not _content_words(quote) & _content_words(context.text))
@@ -277,6 +308,13 @@ def _answer_revised(g: Grounded) -> bool:
     return (question.text.rstrip().endswith("?") and question.speaker != answer.speaker
             and answer.index == question.index + 1 and "?" not in text
             and bool(REVISION_CUE.search(text)) and not HEDGE.search(text))
+
+
+def _asked(g: Grounded) -> bool:
+    """The quoted words come before a question in their turn: the speaker asks, they do not decide ("Actually, could
+    you do it in two, three months?", "Actually, two, three months. Would that work?" change no wish, whatever
+    correction word they carry)."""
+    return bool(re.search(r"[?؟]", g.turn.text[g.offset:]))
 
 
 def _content_words(text: str) -> set[str]:
@@ -339,8 +377,24 @@ def _id_not_corrected(text: str, value: str) -> bool:
         return False
     sentences = re.split(r"(?<=[.!?])\s+", text)
     at = next(i for i, part in enumerate(sentences) if value in spoken_ids(part) or value in part.upper())
-    return not any(CORRECTION.search(part) for part in sentences[:at + 1]) and all(
-        ID_CONFIRMED.match(part) for part in sentences[at + 1:] if CORRECTION.search(part))
+    return all(_only_cue_then_id(part, value) for part in sentences[:at + 1] if CORRECTION.search(part)) and all(
+        ID_CONFIRMED.match(part) for part in sentences[at + 1:]
+        if CORRECTION.search(part) or CORRECTION_OPENS.search(part) or NOT_NUMBER.search(part))
+
+
+ID_LEAD = re.compile(r"^\W*(?:(?:sorry|correction|i mean|actually|wait|make that|no|nein|korrektur|ich meine|"
+                     r"entschuldigung|pardon)\b\W*)+", re.IGNORECASE)
+
+
+def _only_cue_then_id(sentence: str, value: str) -> bool:
+    """A sentence up to the id with nothing but correction cues before it: "Sorry.", "Sorry, 1ESY1161204938." re-reads
+    the id: after the cues, the sentence reads back as exactly the id, or nothing. Any other word ("Sorry, not ...",
+    "Sorry, the Y is a Z.", "Sorry, <id>, nine.") keeps it refused."""
+    lead = ID_LEAD.match(sentence)
+    if lead is None:
+        return False
+    words = re.findall(r"[^\W_]+", sentence[lead.end():])
+    return "".join(DIGIT_WORDS.get(w.lower(), w.upper()) for w in words) in {"", value}
 
 
 def _about_neighbours(topic) -> bool:
@@ -415,6 +469,7 @@ def _correction_targets(correction: Grounded, old: Grounded, store: FactStore) -
     assert turn.ref == old.turn.ref
     support = correction.candidate.replaces.quote
     if (turn.speaker != correction.turn.speaker or (turn.index, turn.start) >= (correction.turn.index, correction.turn.start)
+            or _asked(correction)
             or not (LINK_CUE.search(correction.turn.text)
                     or (store.catalog.topics[correction.candidate.topic].entity in SINGLE_ENTITIES
                         and REVISION_CUE.search(correction.turn.text) and not HEDGE.search(correction.turn.text)))
@@ -430,7 +485,7 @@ def _correction_targets(correction: Grounded, old: Grounded, store: FactStore) -
 
 
 def _commit(source: str | None, facts: list[Grounded], store: FactStore, report: TranscriptReport,
-            version: str) -> None:
+            version: str, turns_in_order: Sequence[Turn] = ()) -> None:
     # Different interpretations of one occurrence are not independent witnesses. Withhold disputed ones.
     groups: dict[tuple, dict[tuple, list[Grounded]]] = defaultdict(lambda: defaultdict(list))
     held: set[tuple[str, str]] = set()
@@ -493,7 +548,7 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             olds = mentions[(g.old[0].ref, g.entity, c.topic)]
             customer = store.catalog.topics[c.topic].entity in SINGLE_ENTITIES
             if (not olds and customer and g.old[0].speaker == g.turn.speaker and g.old[0].index < g.turn.index
-                    and (not g.chained or _answer_revised(g))):
+                    and not _asked(g) and (not g.chained or _answer_revised(g))):
                 # the same customer's earlier wish is no fact here: nothing to supersede, the later wish stands as said
                 continue
             if not olds and _remeasured(g) and not any(o is not g and o.entity == g.entity
@@ -505,6 +560,21 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
                 report.refused["unverified_correction"] += 1
             else:
                 replacements[id(g)] = matches[0]
+
+    for g in selected:  # a wish asked as a question next to the same person's other wish settles nothing
+        if (g.candidate.kind == "wish" and _asked(g) and (g.entity, g.candidate.topic) not in held
+                and any(o is not g and o.entity == g.entity and o.candidate.topic == g.candidate.topic
+                        and o.turn.speaker == g.turn.speaker for o in selected)):
+            held.add((g.entity, g.candidate.topic))
+            report.refused["asked_wish"] += 1
+
+    corrected = {id(old) for old in replacements.values()}  # a verified correction link already settles these
+    for g in selected:
+        if (id(g) not in corrected and (g.entity, g.candidate.topic) not in held
+                and store.catalog.topics[g.candidate.topic].value_type in {"number", "id"}
+                and _corrected_next(g, turns_in_order)):
+            held.add((g.entity, g.candidate.topic))
+            report.refused["corrected_next_turn"] += 1
 
     accepted: dict[int, str] = {}
     for g in selected:
@@ -529,6 +599,29 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
                 report.recorded.append(result.fact_id)
         else:
             report.refused["fact_store_rejected" if result.fact_id else "fact_store_refused"] += 1
+
+
+def _corrected_next(g: Grounded, source: Sequence[Turn]) -> bool:
+    """One of the next turns opens with a correction and talks digits, letters or numbers: it may fix this id or
+    number ("Wait, sorry, the last digit is an eight, not a seven."), which then needs a human; so does "not <a number>"
+    anywhere in it. A turn right after someone else's question without numbers answers it ("Is the noise an issue?" /
+    "No. ... At fourteen metres ..."); a turn that is itself a question corrects nothing. Within one turn,
+    CORRECTED_AFTER and `_id_not_corrected` decide."""
+    at = next((i for i, t in enumerate(source) if t.ref == g.turn.ref), None)
+    if at is None:
+        return False
+    for i in range(at + 1, min(at + 1 + CORRECTION_REACH, len(source))):
+        t, before = source[i], source[i - 1]
+        if t.index - g.turn.index > CONTEXT_MAX_SEGMENTS:
+            break
+        if t.text.rstrip().endswith(("?", "؟")):
+            continue  # "Sorry, which one is the main one?" asks, it corrects nothing
+        answers = (before.speaker != t.speaker and before.text.rstrip().endswith(("?", "؟"))
+                   and not NUMBER_TALK.search(before.text))  # "Did you say seven?" / "No, eight." still corrects
+        opens = CORRECTION_OPENS.search(t.text) and (NUMBER_TALK.search(t.text) or NUMBER_TALK_LETTER.search(t.text))
+        if NOT_NUMBER.search(t.text) or (opens and not answers):
+            return True
+    return False
 
 
 def _context_note(context: Turn | None, turn: Turn) -> str | None:
@@ -578,5 +671,5 @@ def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptRe
                 fact = _ground(candidate, allowed, roles, topic_catalog, batch.model, report)
                 if fact:
                     rows.append(fact)
-        _commit(file, rows, store, report, prompt.version)
+        _commit(file, rows, store, report, prompt.version, source)
     return report
