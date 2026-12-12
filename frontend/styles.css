@@ -312,6 +312,16 @@ h1 { font-size: clamp(28px, 3vw, 38px); line-height: 1.1; font-weight: 600; lett
 .is-open > .disclosure-panel { grid-template-rows: 1fr; visibility: visible; }
 .disclosure-inner { display: grid; gap: 10px; min-height: 0; overflow: hidden; }
 
+/* summary first: one short line, "More" opens the rest in place (summary-disclosure.js) */
+.summary-text { min-width: 0; }
+.summary-toggle { display: inline-flex; align-items: center; gap: 2px; min-height: 24px; padding: 0 4px; margin-left: -2px; border-radius: 6px; color: var(--accent-ink); font: inherit; font-size: max(12.5px, .9em); font-weight: 600; line-height: 1; white-space: nowrap; vertical-align: baseline; }
+.summary-toggle:hover { background: var(--accent-wash, #eef2ff); }
+.summary-toggle .disclosure-chevron { width: 1.05em; height: 1.05em; color: currentColor; }
+.summary-toggle .disclosure-chevron svg { width: 100%; height: 100%; }
+.summary-text.is-open .summary-toggle .disclosure-chevron { transform: rotate(180deg); }
+.summary-details { display: grid; gap: 3px; margin: 0; padding: 6px 0 2px 1.1em; color: var(--ink-2); font-size: .95em; font-weight: 400; line-height: 1.45; list-style: disc; }
+.summary-details li::marker { color: var(--line-strong); }
+
 /* flags: one list per level, a row per flag */
 .flag-list { display: grid; padding: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--card-border); border-radius: 12px; list-style: none; }
 .flag { position: relative; min-width: 0; }
@@ -499,7 +509,7 @@ h2 { font-size: 31px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02
 .issue-row-conflicting > .icon { color: var(--red); }
 .issue-row-text { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; }
 .issue-row-text strong { margin-right: 8px; font-weight: 600; }
-.issue-row-note { color: var(--ink-2); }
+.issue-row-note, .issue-row-text .summary-lead { color: var(--ink-2); }
 .issue-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 1100px) {
   .hero-body { grid-template-columns: minmax(0, 1fr); }
@@ -910,6 +920,9 @@ dialog::backdrop { background: #0f172aa6; }
 .assistant-item-label { color: var(--ink-2); font-size: 12px; font-weight: 500; }
 .assistant-item-title { font-size: 13.5px; font-weight: 600; line-height: 1.35; }
 .assistant-item-action { color: var(--ink-2); font-size: 13px; line-height: 1.4; }
+.assistant-item-more:not(.is-open) .assistant-item-title .summary-lead { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.assistant-item-more > .summary-toggle { justify-self: start; margin-top: 2px; font-size: 12.5px; }
+.assistant-item-more .summary-details { font-size: 13px; }
 .assistant-tools { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: -6px; }
 .assistant-tools .assistant-later { margin-left: auto; }
 .assistant-open-set { display: inline-flex; align-items: center; gap: 1px; height: 30px; padding: 0 2px 0 8px; border-radius: 999px; background: var(--paper); color: var(--ink-2); }

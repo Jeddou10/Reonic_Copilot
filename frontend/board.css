@@ -82,9 +82,52 @@
 .card-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
 .tag { padding: 0 8px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line); color: var(--ink-2); font-size: 12px; font-weight: 500; line-height: 20px; }
 
+/* marked ready on the board with issues still open */
+.card-marked { justify-self: start; padding: 0 8px; border-radius: 999px; background: var(--amber-wash); border: 1px solid #fde68a; color: var(--amber); font-size: 12px; font-weight: 600; line-height: 20px; }
+
+/* ---------- card actions: the "more" button and its menu ---------- */
+.card-shell { position: relative; min-width: 0; }
+.card-more { position: absolute; top: 14px; right: 14px; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 999px; background: #ffffffeb; color: var(--ink); box-shadow: 0 0 0 1px #0f172a14, 0 4px 12px -6px #0f172a59; cursor: pointer; transition: background-color .15s, box-shadow .15s; }
+.card-more:hover, .card-more[aria-expanded="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong), 0 6px 16px -8px #0f172a66; }
+.card-more .icon { width: 18px; height: 18px; }
+.card-menu { position: fixed; z-index: 30; width: max-content; min-width: 236px; max-width: min(300px, calc(100vw - 16px)); padding: 6px; border: 1px solid var(--card-border); border-radius: 12px; background: var(--surface); box-shadow: 0 18px 48px -20px #0f172a59, 0 2px 6px -2px #0f172a1f; animation: fade-in .12s ease-out; }
+.card-menu[hidden], .card-menu-backdrop[hidden] { display: none; }
+.card-menu-title { overflow: hidden; padding: 6px 10px 6px; color: var(--ink-2); font-size: 12.5px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.menu-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 38px; padding: 9px 10px; border-radius: 8px; color: var(--ink); font-size: 14px; font-weight: 500; line-height: 1.3; text-align: left; cursor: pointer; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--paper); }
+.menu-item:focus-visible { outline-offset: -2px; }
+.menu-item .icon { width: 18px; height: 18px; color: var(--ink-2); }
+.menu-item-text { display: grid; gap: 1px; min-width: 0; }
+.menu-item-hint { color: var(--ink-2); font-size: 12.5px; font-weight: 400; }
+.menu-item[aria-disabled="true"] { color: var(--ink-2); cursor: not-allowed; }
+.menu-item[aria-disabled="true"]:hover { background: none; }
+.menu-item[aria-disabled="true"] .icon { opacity: .55; }
+.menu-item.is-danger, .menu-item.is-danger .icon { color: var(--red); }
+.menu-item.is-danger:hover, .menu-item.is-danger:focus-visible { background: #fef2f2; }
+.menu-separator { height: 1px; margin: 4px 6px; background: var(--line); }
+.card-menu-backdrop { position: fixed; inset: 0; z-index: 29; background: #0f172a40; animation: fade-in .15s ease-out; }
+
+/* ---------- confirm dialog ---------- */
+.confirm-dialog { width: min(440px, calc(100% - 24px)); padding: 0; border: 0; border-radius: 16px; background: var(--surface); color: var(--ink); box-shadow: 0 30px 80px -30px #0f172a66; }
+.confirm-dialog::backdrop { background: #0f172a40; }
+.confirm-dialog[open] { animation: fade-in .18s ease-out; }
+.confirm-form { display: grid; gap: 10px; padding: 22px 24px 20px; }
+.confirm-form h2 { font-size: 18px; font-weight: 600; line-height: 1.3; }
+.confirm-text { font-size: 14.5px; line-height: 1.5; }
+.confirm-note { color: var(--ink-2); font-size: 13.5px; }
+.confirm-error { color: var(--red); font-size: 13.5px; font-weight: 500; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.button-danger { background: var(--red); color: var(--surface); }
+.button-danger:hover { background: #991b1b; }
+.confirm-actions .button:disabled { opacity: .6; cursor: progress; }
+
 /* ---------- toast ---------- */
 .board-toast { position: fixed; left: 50%; bottom: 24px; z-index: 20; max-width: min(460px, calc(100% - 32px)); padding: 11px 16px; border-radius: 10px; background: var(--ink); color: var(--surface); font-size: 14px; opacity: 0; transform: translate(-50%, 8px); pointer-events: none; transition: opacity .2s, transform .2s; }
 .board-toast.is-shown { opacity: 1; transform: translate(-50%, 0); }
+.board-toast.has-action { display: flex; align-items: center; gap: 16px; }
+.board-toast.has-action.is-shown { pointer-events: auto; }
+.toast-action { flex: none; margin: -4px -6px -4px auto; padding: 4px 8px; border-radius: 6px; color: #c7d2fe; font-size: 14px; font-weight: 600; cursor: pointer; }
+.toast-action:hover { background: #ffffff1a; color: var(--surface); }
 
 /* ---------- new visit dialog ---------- */
 .new-visit-dialog { width: min(560px, calc(100% - 24px)); max-height: calc(100vh - 32px); padding: 0; border: 0; border-radius: 16px; background: var(--surface); color: var(--ink); box-shadow: 0 30px 80px -30px #0f172a66; }
@@ -145,9 +188,18 @@
   .form-row { grid-template-columns: 1fr; }
   .new-visit-form { padding: 18px 16px 16px; }
 }
+/* phones: the actions menu is a bottom sheet with bigger rows */
+@media (max-width: 560px) {
+  .card-more { width: 36px; height: 36px; }
+  .card-menu.is-sheet { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-width: none; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); border-radius: 16px; animation: sheet-up .2s ease-out; }
+  .card-menu.is-sheet .menu-item { min-height: 48px; padding: 12px; font-size: 15px; }
+  .confirm-form { padding: 20px 18px 16px; }
+  .confirm-actions .button { flex: 1; }
+}
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .processing-dot, .visit-card.is-new, .new-visit-dialog[open] { animation: none; }
-  .board-toast, .column, .visit-card { transition: none; }
+  .processing-dot, .visit-card.is-new, .new-visit-dialog[open], .confirm-dialog[open], .card-menu, .card-menu-backdrop { animation: none !important; }
+  .board-toast, .column, .visit-card, .card-more { transition: none; }
 }
 
 /* Unassigned emails (email intake) */

@@ -183,7 +183,8 @@ export function checklistStats(model) {
 }
 
 // The visit's place on the board. A visit is processing until the pipeline has finished;
-// after that its open issues decide, and "sent" is only possible with none left.
+// after that its open issues decide, and "sent" is only possible with none left, unless the
+// installer marked it ready anyway on the board (`readyAt`).
 export const STAGES = [
   { id: 'processing', name: 'Processing' },
   { id: 'review', name: 'Needs review' },
@@ -191,8 +192,9 @@ export const STAGES = [
   { id: 'sent', name: 'Sent to planner' },
 ];
 
-export function visitStage({ pipeline, sentAt }, model) {
+// `readyAt`: marked ready for the planner on the board although issues are still open.
+export function visitStage({ pipeline, sentAt, readyAt }, model) {
   if (pipeline !== 'done') return 'processing';
-  if (model.actionable.length) return 'review';
+  if (model.actionable.length && !readyAt) return 'review';
   return sentAt ? 'sent' : 'ready';
 }

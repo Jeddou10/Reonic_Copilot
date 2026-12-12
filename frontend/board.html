@@ -105,6 +105,19 @@
       </form>
     </dialog>
 
+    <dialog class="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <form method="dialog" class="confirm-form">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-text" class="confirm-text"></p>
+        <p class="confirm-note" hidden></p>
+        <p class="confirm-error" role="alert" hidden></p>
+        <footer class="confirm-actions">
+          <button type="button" class="button button-quiet" data-cancel>Cancel</button>
+          <button type="submit" class="button button-primary" data-confirm>Confirm</button>
+        </footer>
+      </form>
+    </dialog>
+
     <p class="board-toast" role="status" aria-live="polite"></p>
   </body>
 </html>
