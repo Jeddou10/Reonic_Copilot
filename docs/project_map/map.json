@@ -1633,9 +1633,9 @@
               "title": "Voice note: speech-to-text into the transcript format",
               "status": "partial",
               "task": "C6",
-              "detail": "A completed consultant memo becomes a sidecar with original wording and optional detectedLanguages, no invented quote times. C2 ingests it alongside meetings; live recognition quality is pending.",
-              "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
-              "tests": ["backend/tests/test_voice_notes.py", "backend/tests/test_recording_pipeline.py"],
+              "detail": "A completed consultant memo becomes a sidecar with original wording, one segment per sentence and optional detectedLanguages. Sentence times are approximate, from pauses in the audio (0.0 if it cannot be decoded). C2 ingests it alongside meetings; live recognition quality is pending.",
+              "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/voice_timing.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
+              "tests": ["backend/tests/test_voice_notes.py", "backend/tests/test_voice_timing.py", "backend/tests/test_recording_pipeline.py"],
               "detect": {"grep": "def transcribe_voice_note", "path": "backend/src/copilot/transcript/voice_notes.py"},
               "updated": "2026-12-12"
             },
