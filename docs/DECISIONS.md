@@ -21,6 +21,44 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - Loosening grounding to fact time's rules: non-contiguous segments let a quote bridge a gap between turns, and "5 kWp" inside "6,5 kWp" is a different number.
 - Owner: A4 grounding.
 
+## 2026-12-12 — costSafety names missing model settings instead of blaming spending (A5)
+
+- **Decided:** `run_visit` records `run.json.modelNamesMissing` (the empty ones of `COPILOT_VISION_MODEL`, `COPILOT_TEXT_MODEL`, `COPILOT_STT_MODEL` for the run's LLM; the key is left out when none is missing, so normal runs are unchanged). Refine records its own when it made an LLM. `cost_safety` then says "…not analysed because the model names are not set (… empty in .env), so no model answer could be read, not even from the cache" instead of "because spending is off (maxUsd 0)".
+- **Why:** without a model name every call fails before the cache is read (the cache key contains the model), so an API started without `.env` returned an empty run and blamed spending. Found by the D3 live test, which lost time on it. Checked live on c-001 at $0: without names 0 calls and the new sentence; with the names only (no key) 65/65 from the cache, "Complete", no new key in run.json.
+- **Rejected:** reading the settings when the result is shown (a rebuilt visit must report what its run had, as `cost_safety` reads run.json only); parsing the `LLMConfigError` text out of the photo notes (fragile).
+- Owner: A5 API.
+
+## 2026-12-12 — Voice notes: one segment per sentence, approximate times from audio pauses (C6)
+
+- **Decided:** replaces the handoff of "Voice notes produce the existing transcript JSON (C6)". `transcribe_voice_note` splits the recognizer text with the analyst's sentence rule (`sources._SENTENCE_BREAK`, so a correction stays with the sentence it corrects); each segment is an exact, stripped substring of the text. Each sentence start is estimated locally (`copilot.transcript.voice_timing`): decode once with PyAV (mono, 8 kHz), 25 ms frame energy, silence = 20 dB under the recording's own 90th-percentile level, pauses ≥ 0.25 s; place the sentence by its character share across the speech span and snap to the nearest pause end (or the speech onset) within 1.5 s that is later than the previous sentence; without one, keep the estimate. Times are non-decreasing, first = speech onset, rounded to 0.1 s; any decoding problem gives 0.0 (the transcript is never lost). Computed after the cached STT call, so the cache key is unchanged.
+- **Why:** one segment at 0 made every voice-memo fact cite time 0, so the UI could not seek inside a memo. `gpt-transcribe` returns no timestamps.
+- **Accuracy:** on the v-001 memo (TTS, 38 s) 8 of 9 sentence starts are within 0.2 s of the synthesiser's own word positions, the worst 1.3 s early (it snapped to the pause after the short sentence before). A breath pause can attract a sentence start up to 1.5 s off; noise less than 20 dB under the speech leaves times proportional to the text. Times are for seeking, not evidence.
+- **Consequences:** a memo is now one turn per sentence for the analyst, so its distance rules (context reach, `_remeasured`, `_chained`, `_id_cued`, ambiguous occurrences) work per sentence in a memo as they do per speaker turn in a meeting. `fact_time` breaks ties between voice-note sentences by segment index (their order never contradicts the index), so when timing falls back to 0.0 a later correction still counts as later.
+- **Test case `v-001-hoffmann-voice-memo`** (kind `voice`, new id prefix `v-`): c-001 plus a fictional 38 s consultant memo synthesised offline with Windows SAPI (script in the folder). It fills § 14a Module 1 from the memo only, fills the passage with the memo's narrower 68 cm stair (the lowest point wins over the meeting's 71 cm door; 'Access too narrow' flag) and makes the control box a conflict (memo relay vs meeting EEBUS, equal consultant statements) with a flag. **Free-text notes no longer dispute each other:** `_resolve_multi` skipped no topic in its 'sources share no value' check, so any spoken note next to a photo description (`hp_indoor.note`) made 'Anything else noticeable' a conflict; two notes never share a value, so text topics are left out (enum topics like the hot water system keep the check). First paid run of v-001: $0.058 (speech-to-text + one extraction window; 65 calls from cache). Cache-only eval on main ceaf340: 0 inventions of 180, evidence 790/790, the 10 earlier visits score as on main; v-001 23/26 fully right. `eval/run_eval.py` now checks voice-note evidence against every voice note the run registered (also raw recordings transcribed in the run), and reports `voiceNotesNotTranscribed` (a cache-only run refuses uncached speech-to-text before the budget counter sees it).
+- **Rejected:** whisper-1 for word timestamps (deprecated, second paid call); a second model call or forced alignment dependency; inventing times without the audio.
+- Owner: workstream C (C6).
+
+## 2026-12-12 — Submission package: public README, HTML deck exported to PDF, video script, committed eval report (D5)
+
+- **Decided:**
+  - `README.md` becomes the public README: pitch, results, pipeline, how we tested, setup, limitations, images. The long developer sections move unchanged to `docs/DEVELOPER.md`.
+  - Deliverables live in `docs/submission/`:
+    - `pitch_deck.html`, a self-contained 16:9 HTML deck exported to `pitch_deck.pdf` with headless Edge;
+    - `DEMO_VIDEO_SCRIPT.md`;
+    - `img/`, real VisitLens screenshots captured with Playwright driving the installed Edge;
+    - `eval_report.md`.
+  - Every number quoted comes from one cache-only eval on main 79741e9 ($0, 514/514 calls from cache), whose report is committed as `docs/submission/eval_report.md` because `eval/results/` is gitignored. Results: 0 inventions in 170 answered at-risk items, evidence 715/715, all 307 scored items answered, status right 253/307, fully right 233/307, conflicts 2/2, flags 25/40 (71 raised), other checklist 24/24 answered but 5/24 right. The first package used a9b24da; main gained #102/#106/#109 meanwhile, so we re-ran the eval and replaced every number.
+  - Business-impact figures that we did not measure are labelled as assumptions on the deck. The model cost per visit (about $1 uncached) comes from the cache fills ($3.12 photos + $6.69 transcripts for the 10 test visits).
+  - Public images used: none. Every photo is an organizer image.
+- **Why:**
+  - An HTML deck sits in the repo and can be diffed, reviewed and regenerated without PowerPoint.
+  - A dead link to an ignored report would break the "real numbers" promise.
+  - The jury judges what it sees, so numbers must be reproducible.
+- **Rejected:**
+  - PPTX: binary and not reviewable in a PR.
+  - Committing the whole eval run folder: large, and it duplicates pipeline output.
+  - Quoting older counts (669/669 on 1515c22, 672/672 on a9b24da): main moved on, so the eval was re-run on the final main.
+- Owner: D5 demo and submission.
 ## 2026-12-12 — Hardening and privacy before the freeze (#99, #100, #101, #103, #105, #106)
 
 Six small fixes so the pipeline is safe to demo and to hand over. Each was a separate PR with its own test.

@@ -50,13 +50,18 @@ def test_sidecar_preserves_original_text_and_loads_alongside_meeting(audio, tmp_
     sidecar = tmp_path / "note.json"
     sidecar.write_text(result.model_dump_json(by_alias=True, exclude_none=True), encoding="utf-8")
     assert json.loads(sidecar.read_text(encoding="utf-8")) == {
-        "meetingName": "visit", "segments": [{"timeSeconds": 0.0, "speaker": "Consultant", "text": NOTE}],
+        "meetingName": "visit", "segments": [  # a steady tone has no pauses: times follow the text, not quotes
+            {"timeSeconds": 0.0, "speaker": "Consultant", "text": "Die Tür ist 70, nein, 68 cm breit."},
+            {"timeSeconds": 0.4, "speaker": "Consultant", "text": "I couldn't see the main fuse."},
+            {"timeSeconds": 0.7, "speaker": "Consultant", "text": "Der Zähler lautet 1ESY0078."},
+        ],
     }
     meeting = tmp_path / "meeting.json"
     meeting.write_text(json.dumps({"segments": [{"speaker": "Speaker 1", "timeSeconds": 3, "text": "Unrelated."}]}))
     ctx = VisitContext.from_files(meeting, voice_notes={audio: sidecar})
     assert ctx.segment(0).text == "Unrelated."
-    assert ctx.voice_segment(audio.name, 0).text == NOTE
+    assert ctx.voice_segment(audio.name, 0).text == "Die Tür ist 70, nein, 68 cm breit."
+    assert ctx.voice_segment(audio.name, 2).time == 0.7
     result = FactStore(ctx).record_fact({
         "topic": "hp_indoor.passage_width_cm", "kind": "measured", "value": 68,
         "extractedBy": {"stage": "test"},
@@ -92,7 +97,9 @@ def test_original_scripts_and_detected_languages_are_saved_not_inferred(audio, t
     result = voice_notes.transcribe_voice_note(audio, llm=llm, languages=("de", "fr", "ar", "en"))
     data = json.loads(result.model_dump_json(by_alias=True, exclude_none=True))
     assert data["detectedLanguages"] == ["de", "fr", "ar"]  # request hints are not detections
-    assert data["segments"][0]["text"] == original
+    texts = [segment["text"] for segment in data["segments"]]
+    assert texts == ["Die Kellertür: 70 cm. Nein, elle fait 68 centimètres.", "العرض الصافي ٦٨ سنتيمترًا."]
+    assert " ".join(texts) == original
     assert voice_notes.transcribe_voice_note(audio, llm=llm, languages=("de", "fr", "ar", "en"), cache_only=True) == result
 
 
@@ -150,7 +157,7 @@ def test_cli_writes_utf8_sidecar_but_does_not_overwrite(audio, tmp_path, monkeyp
     args = [str(audio), "--out", str(sidecar)]
     assert voice_notes.main(args) == 0
     original = sidecar.read_text(encoding="utf-8")
-    assert NOTE in original
+    assert " ".join(segment["text"] for segment in json.loads(original)["segments"]) == NOTE
     assert voice_notes.main(args) == 1
     assert "already exists" in capsys.readouterr().err and len(calls) == 1
     assert sidecar.read_text(encoding="utf-8") == original

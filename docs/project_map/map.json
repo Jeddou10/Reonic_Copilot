@@ -1633,9 +1633,9 @@
               "title": "Voice note: speech-to-text into the transcript format",
               "status": "partial",
               "task": "C6",
-              "detail": "A completed consultant memo becomes a sidecar with original wording and optional detectedLanguages, no invented quote times. C2 ingests it alongside meetings; live recognition quality is pending.",
-              "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
-              "tests": ["backend/tests/test_voice_notes.py", "backend/tests/test_recording_pipeline.py"],
+              "detail": "A completed consultant memo becomes a sidecar with original wording, one segment per sentence and optional detectedLanguages. Sentence times are approximate, from pauses in the audio (0.0 if it cannot be decoded). C2 ingests it alongside meetings; live recognition quality is pending.",
+              "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/voice_timing.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
+              "tests": ["backend/tests/test_voice_notes.py", "backend/tests/test_voice_timing.py", "backend/tests/test_recording_pipeline.py"],
               "detect": {"grep": "def transcribe_voice_note", "path": "backend/src/copilot/transcript/voice_notes.py"},
               "updated": "2026-12-12"
             },
@@ -3937,43 +3937,67 @@
             "D5"
           ],
           "description": "What the jury receives.",
-          "paths": [],
+          "paths": ["docs/submission"],
           "points": [
             {
               "id": "sub.e2e",
               "title": "Working demo end to end",
-              "status": "todo",
-              "task": "D5"
+              "status": "done",
+              "detail": "Tested live at $0 (API + VisitLens, cache only): New visit upload (s-002 Brandl), Run the copilot (Becker), evidence clicks, flags, planner edit through refine, add photo, reload keeps edits. Screenshots in docs/submission/img/.",
+              "files": ["docs/submission/img/02-checklist-filled.png"],
+              "detect": {"file": "docs/submission/img/07-planner-edit.png"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.video",
               "title": "Demo video (~5 min), also as a fallback",
-              "status": "todo",
-              "task": "D5"
+              "status": "partial",
+              "detail": "Shooting script with exact clicks and narration done (docs/submission/DEMO_VIDEO_SCRIPT.md); the recording is made by a human and its link goes into README.",
+              "files": ["docs/submission/DEMO_VIDEO_SCRIPT.md"],
+              "detect": {"file": "docs/submission/DEMO_VIDEO_SCRIPT.md"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.readme",
               "title": "Final README: setup, design, tests, limits",
-              "status": "todo",
-              "task": "D5"
+              "status": "done",
+              "detail": "Public README: pitch, results, pipeline, how we tested, setup, limitations, public images (none). Developer sections moved to docs/DEVELOPER.md.",
+              "files": ["README.md", "docs/DEVELOPER.md"],
+              "detect": {"grep": "Public images used", "path": "README.md"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.deck",
               "title": "Pitch deck (6-8 slides)",
-              "status": "todo",
-              "task": "D5"
+              "status": "done",
+              "detail": "8-slide HTML deck exported to PDF with headless Edge.",
+              "files": ["docs/submission/pitch_deck.html", "docs/submission/pitch_deck.pdf"],
+              "detect": {"file": "docs/submission/pitch_deck.pdf"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.impact",
               "title": "Business impact estimate (minutes saved, revisits avoided)",
-              "status": "todo",
-              "task": "D5"
+              "status": "partial",
+              "detail": "Deck slide 7: cost per visit estimated from measured cache fills; time saved labelled as assumptions, to confirm with Reonic.",
+              "files": ["docs/submission/pitch_deck.html"],
+              "detect": {"grep": "ssumption", "path": "docs/submission/pitch_deck.html"},
+              "task": "D5",
+              "updated": "2026-12-12"
             },
             {
               "id": "sub.numbers",
               "title": "Real eval numbers on a slide",
-              "status": "todo",
-              "task": "D5"
+              "status": "done",
+              "detail": "Cache-only eval on main 79741e9 ($0): 0/170 inventions, evidence 715/715, status right 253/307, conflicts 2/2, flags 25/40. Report committed as docs/submission/eval_report.md.",
+              "files": ["docs/submission/eval_report.md"],
+              "detect": {"file": "docs/submission/eval_report.md"},
+              "task": "D5",
+              "updated": "2026-12-12"
             }
           ]
         }

@@ -66,7 +66,7 @@ data/
   testcases/               our hand-built test visits with expected answers
   generated/               synthetic photos, transcripts, voice notes (media gitignored)
 backend/                   Python pipeline + FastAPI service (see backend/AGENTS.md)
-frontend/                  React + TypeScript UI (see frontend/AGENTS.md)
+frontend/                  VisitLens UI, plain ES-module pages and a small Node server (see frontend/AGENTS.md)
 eval/                      evaluation runner, metrics, reports (see eval/AGENTS.md)
 scripts/                   setup and maintenance scripts
 .claude/skills/            task playbooks, readable by any agent as plain Markdown
@@ -75,7 +75,7 @@ scripts/                   setup and maintenance scripts
 
 ## 5. The pipeline at a glance
 
-`ingest -> photo triage (quality + category) -> slot assignment -> photo facts | transcript facts -> fusion & cross-check -> grounding verifier -> checklist assembly (conditions, required) -> flags -> UI with evidence -> user correction -> incremental recompute`
+`ingest -> transcript facts -> photo triage (quality + category) -> slot assignment -> photo facts -> fusion & cross-check -> item answering -> flag rules -> grounding verifier -> checklist assembly (conditions, required) -> UI with evidence -> user correction (refine) -> incremental recompute`
 
 Details, owners and interfaces: `docs/ARCHITECTURE.md`.
 

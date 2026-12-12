@@ -584,6 +584,26 @@ def test_cost_safety_reports_refused_photos_and_keeps_the_transcript_state():
     assert "spending is off" in cs["message"] and "1 photo" in cs["message"]
 
 
+def test_cost_safety_names_missing_model_settings_instead_of_spending():
+    from copilot.api.schemas import cost_safety
+
+    run = {"mode": "cascade", "maxUsd": 0.0, "llm": {"calls": 0, "cacheHits": 0, "newSpendUsd": 0.0},
+           "photos": {"modelFailed": ["a.jpg", "b.jpg"]}, "photoFacts": None, "voiceNotes": [],
+           "stages": [{"stage": "transcript_facts", "status": "partial", "errors": 4}],
+           "modelNamesMissing": ["COPILOT_VISION_MODEL", "COPILOT_TEXT_MODEL"]}
+    cs = cost_safety(run)
+    assert cs["complete"] is False
+    assert "COPILOT_VISION_MODEL, COPILOT_TEXT_MODEL empty in .env" in cs["message"]
+    assert "spending is off" not in cs["message"] and "2 photo(s), the transcript" in cs["message"]
+
+
+def test_missing_model_names_reads_the_run_llm_settings():
+    cfg = SimpleNamespace(copilot_vision_model="", copilot_text_model="m-text", copilot_stt_model=None)
+    assert pipeline.missing_model_names(SimpleNamespace(cfg=cfg)) == ["COPILOT_VISION_MODEL", "COPILOT_STT_MODEL"]
+    assert pipeline.missing_model_names(None) == []  # offline: no LLM, nothing to report
+    assert pipeline.missing_model_names(SimpleNamespace()) == []  # a test fake without settings
+
+
 @needs_raw
 def test_c001_listed_building_edit_adds_a_flag(tmp_path):
     c = make(tmp_path)

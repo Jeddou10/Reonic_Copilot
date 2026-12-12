@@ -76,6 +76,21 @@ def test_photo_and_talk_naming_different_hot_water_systems_is_a_disagreement():
     assert {a["source"]: a["value"] for a in draft.alternatives} == {"photo": ["storage_tank"], "talk": ["instantaneous_heater"]}
 
 
+def test_free_text_notes_from_a_voice_note_and_a_photo_add_up_without_a_dispute():
+    """v-001: a memo sentence and a photo description of the boiler room never share a value; both are notes."""
+    memo = {"segments": [{"timeSeconds": 16.2, "text": "The narrowest point is the stair, not the door."}]}
+    store = make_store(voice={"memo.m4a": memo})
+    ok(store, {"topic": "hp_indoor.note", "value": ["The narrowest point is the stair, not the door."],
+               "kind": "stated", "extractedBy": {"stage": "transcript_analyst"},
+               "evidence": [{"type": "voice_note", "file": "memo.m4a", "segments": [0],
+                             "quote": "The narrowest point is the stair, not the door."}]})
+    ok(store, photo("hp_indoor.note", ["Basement utility room with open tiled floor."], "tank.jpeg"))
+    claim = store.claim("hp_indoor_site:main", "hp_indoor.note")
+    assert claim.status == "resolved" and len(claim.value) == 2
+    assert not claim.cross_source_disagreement
+    assert not [q for q in store.open_questions("consultant") if q.topic == "hp_indoor.note"]
+
+
 def test_overlapping_hot_water_sources_are_not_a_disagreement():
     store = make_store([(10.0, "Speaker 2", "The tank in the basement, and a little heater in the attic shower.")])
     ok(store, talk("hot_water.system", ["storage_tank", "instantaneous_heater"], "stated", 0,

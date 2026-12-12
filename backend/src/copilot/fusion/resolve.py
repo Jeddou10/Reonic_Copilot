@@ -400,11 +400,12 @@ def _resolve_multi(
         notes.append(f"Equally strong sources disagree on: {', '.join(map(str, tied))}.")
     # Distinct sources name different values and share none ("a small heater under the sink" vs a photo of a tank).
     # Both may be true, so the union stays the suggested answer, but the planner has to confirm it.
+    # Free-text notes never share a value (two sources describing a room differently add up), so they are left out.
     by_source: dict[str, set] = {}
     for f in eligible:
         if f.kind != "absent_observed" and not low(f):
             by_source.setdefault(_disagreement_source(f), set()).update(v for v in values_of(f) if v in present)
-    disjoint = sorted(
+    disjoint = [] if topic.value_type == "text" else sorted(
         (a, b) for a in by_source for b in by_source if a < b and by_source[a] and by_source[b]
         and not by_source[a] & by_source[b]
     )

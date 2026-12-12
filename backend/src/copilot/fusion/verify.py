@@ -177,6 +177,9 @@ def fact_time(fact: Fact, ctx: VisitContext) -> float | None:
             text, q = norm_text(seg.text), norm_text(ev.quote or "").strip(" .,!?;:\"'")
             pos = text.find(q) if q else -1
             if pos >= 0 or n == len(segs) - 1:
-                times.append(seg.time + (max(pos, 0) / max(len(text), 1)) * 1e-3)
+                t = seg.time + (max(pos, 0) / max(len(text), 1)) * 1e-3
+                # voice-note sentences carry estimated times that can tie (all 0.0 when timing failed); their order
+                # never contradicts the index, so the index breaks ties and a later correction stays later
+                times.append(t + seg.index * 2e-3 if seg.speaker.startswith(VOICE_PREFIX) else t)
                 break
     return min(times) if times else None
