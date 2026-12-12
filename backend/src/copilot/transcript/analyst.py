@@ -58,14 +58,23 @@ HEDGE = re.compile(r"\b(?:i think|i guess|i believe|maybe|perhaps|probably|rough
 SUGGESTION = re.compile(r"\b(?:we would|we'd|i would|i'd|could|should|recommend\w*|suggest\w*|"
                         r"wir würden|würde ich|ich würde|könnten|sollten|empfehle\w*|schlage\w* vor|"
                         r"on pourrait|je propose|je conseille|nous pourrions|نقترح|ننصح)(?!\w)", re.IGNORECASE)
-PHOTO_INTENT = re.compile(
+PHOTO_GENERIC_OPEN = re.compile(
     r"\b(?:(?:i|we)(?:['’]ll| will)|let me)\s+(?:just\s+)?(?:take|snap)\s+(?:a|another|one more)\s+"
     r"(?:photo(?:graph)?|picture)\b|\b(?:ich|wir)\s+(?:mache[n]?|werde[n]?)\s+(?:noch\s+)?(?:ein|das)\s+foto\b",
     re.IGNORECASE,
 )
-PHOTO_UNCERTAIN = re.compile(r"\b(?:if|unless|maybe|perhaps|not|instead|wenn|falls|vielleicht|nicht|kein)\b|\?",
-                             re.IGNORECASE)
-PHOTO_GENERIC = re.compile(r"\s*(?:(?:of\s+(?:it|this|that|the spot)|davon)(?:\s+too)?)?[.!]?\s*", re.IGNORECASE)
+PHOTO_UNCERTAIN = re.compile(
+    r"\b(?:if|unless|maybe|perhaps|not|instead|wenn|falls|vielleicht|nicht|kein\w*|si|peut[- ]être)\b|[?؟]",
+    re.IGNORECASE,
+)
+PHOTO_COMPLETED = re.compile(
+    r"\b(?:i|we)\s+(?:already\s+)?(?:took|got|snapped|shot|photographed)\s+"
+    r"(?:(?:a|some|the)\s+)?(?:photos?|pictures?|close-ups?)\b|\b(?:i|we)\s+photographed\b",
+    re.IGNORECASE,
+)
+PHOTO_GENERIC = re.compile(r"\s*(?:(?:of\s+(?:it|this|that|these|those|them|the spot)|davon)(?:\s+too)?)?[.!]?\s*",
+                           re.IGNORECASE)
+PHOTO_GENERIC_LEAD_IN = {"alright", "anyway", "fine", "good", "great", "okay", "perfect", "thanks", "well"}
 # A correction cue after the quoted number, followed by another number: the quoted number was corrected away.
 CORRECTED_AFTER = re.compile(r"(?:\b(?:correction|sorry|i mean|actually|make that|wait|ich meine|eigentlich|"
                              r"je veux dire|plutôt)\b|\bno[,!.]|" + LOCAL_CORRECTION + r").*?\d",
@@ -231,8 +240,8 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
     topic = topics.get(c.topic)
     if topic and c.object_key and c.object_key.startswith(f"{topic['entity']}:"):
         c = c.model_copy(update={"object_key": c.object_key.split(":", 1)[1]})
-    if c.topic == "evidence.photo_announced" and not c.object_key:
-        c = c.model_copy(update={"object_key": "main"})  # an announcement is about this visit, not its object
+    if c.topic == "evidence.photo_announced" and (not c.object_key or OBJECT_KEY.fullmatch(c.object_key)):
+        c = c.model_copy(update={"object_key": "main"})  # the category identifies the photo; there is only one visit
     if topic is not None and not c.object_key and c.scope == "visited_property" and topic["entity"] in KEYLESS_MAIN_ENTITIES:
         c = c.model_copy(update={"object_key": "main"})  # the customer, the grid connection: there is only one
     if topic is None:
@@ -720,16 +729,24 @@ def _context_note(context: Turn | None, turn: Turn) -> str | None:
 
 
 def _photo_intent(text: str, offset: int, quote: str, *, has_context: bool) -> bool:
-    """The anchor must include the commitment; a question, a conditional or a negation is not a promise."""
-    intent = PHOTO_INTENT.search(quote)
-    if not intent or (not has_context and PHOTO_GENERIC.fullmatch(quote[intent.end():])):
-        return False
+    """Keep the model's announcement reading unless the wording supplies a reason to withhold it.
+
+    Don't require a particular verb or language: commitments include "I'll photograph it" or "one close-up later".
+    Code still checks the speaker, quote, scope and category, and vetoes clear non-commitments.
+    """
+    generic_open = PHOTO_GENERIC_OPEN.search(quote)
+    if not has_context and generic_open and PHOTO_GENERIC.fullmatch(quote[generic_open.end():]):
+        # A deictic phrase can refer to the subject already named earlier in the same quote.
+        lead_in = quote[:generic_open.start()]
+        if not (_content_words(lead_in) - PHOTO_GENERIC_LEAD_IN):
+            return False
     start = max(text.rfind(mark, 0, offset) for mark in ".!?") + 1
     stop = offset + len(quote)
     if quote[-1] not in ".!?":
         end = re.search(r"[.!?]", text[stop:])
         stop += end.end() if end else len(text) - stop
-    return not PHOTO_UNCERTAIN.search(text[start:stop])
+    statement = text[start:stop]
+    return not (PHOTO_UNCERTAIN.search(statement) or PHOTO_COMPLETED.search(statement))
 
 
 def _search_missing(store: FactStore, llm: LLM, meeting: list[Turn], topics: dict, report: TranscriptReport,
@@ -739,6 +756,7 @@ def _search_missing(store: FactStore, llm: LLM, meeting: list[Turn], topics: dic
                  and q.topic not in attempted_topics
                  and not any(f.source == "talk" and f.status == "active" for f in store.facts_for(q.entity, q.topic))]
     prompt = load_prompt(PROMPTS / "search.md")
+    corrections = _last_search_corrections(meeting)
     recovered = []
     for window, targets in search_windows(meeting, questions, report.roles):
         subset = {topic: topics[topic] for _, topic in sorted(targets)}
@@ -760,8 +778,29 @@ def _search_missing(store: FactStore, llm: LLM, meeting: list[Turn], topics: dic
                 continue
             row = _ground(candidate, allowed, report.roles, subset, batch.model, report)
             if row and (row.entity, candidate.topic) in targets:
+                if (subset[candidate.topic]["type"] in {"number", "id"}
+                        and (row.turn.index, row.turn.start) < corrections.get(row.turn.speaker, (-1, -1))):
+                    report.refused["search_later_correction"] += 1
+                    continue
                 recovered.append(row)
     _commit(None, recovered, store, report, f"search@{prompt.version}", meeting)
+
+
+def _last_search_corrections(meeting: Sequence[Turn]) -> dict[str, tuple[int, int]]:
+    """For partial-window recovery only: a later same-speaker correction can invalidate a number or ID.
+
+    Check the whole meeting. When the correction does not clearly identify what it revises, prefer leaving the
+    recovered value blank to guessing that it was about a different topic. Questions aren't corrections.
+    """
+    latest: dict[str, tuple[int, int]] = {}
+    for turn in meeting:
+        text = turn.text.rstrip()
+        if text.endswith(("?", "؟")):
+            continue
+        if NOT_NUMBER.search(text) or ((CORRECTION_OPENS.search(text) or INLINE_CORRECTION_CUE.search(text))
+                                       and (NUMBER_TALK.search(text) or NUMBER_TALK_LETTER.search(text))):
+            latest[turn.speaker] = (turn.index, turn.start)
+    return latest
 
 
 def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptReport:

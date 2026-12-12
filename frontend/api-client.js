@@ -201,7 +201,8 @@ export function createClient({ fetchFn = (...args) => fetch(...args), wait = sle
   const visitPath = (apiId) => `/api/visits/${enc(apiId)}`;
 
   return {
-    health: () => call('/api/health', { signal: globalThis.AbortSignal?.timeout?.(3000) }),
+    // 30 s: a cold API start loads the pipeline first; a stopped API answers at once (502 from server.mjs).
+    health: () => call('/api/health', { signal: globalThis.AbortSignal?.timeout?.(30000) }),
     fromTestcase: (caseId, apiId) => call(`/api/visits/from-testcase/${enc(caseId)}?visitId=${enc(apiId)}`, { method: 'POST' }),
     // An empty body: a cache-only run. Never maxUsd.
     run: (apiId) => call(`${visitPath(apiId)}/run`, json('POST', {})),

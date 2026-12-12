@@ -131,7 +131,7 @@ function visitCard(card) {
   link.append(
     element('span', 'card-images', model, photo),
     element('span', 'card-body',
-      element('span', 'card-title', element('strong', 'card-name', visit.name), visit.recorded ? element('span', 'sample-badge', 'Recorded sample') : null),
+      element('span', 'card-title', element('strong', 'card-name', visit.name), visit.recorded && !visit.apiId ? element('span', 'sample-badge', 'Recorded sample') : null),
       element('span', 'card-address', visit.address),
       meta,
       progress(card),
@@ -512,6 +512,8 @@ try {
   template = await response.json();
   render();
   apiUp = await health;
+  // "New visit" opened while the API was still starting: switch it to the API form (unless it is sending).
+  if (dialog.open && !sending) setDialogMode();
   if (apiUp) await syncApiVisits();
 } catch (error) {
   console.error(error);

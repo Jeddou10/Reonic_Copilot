@@ -364,6 +364,22 @@ def test_real_upload_of_c001_matches_the_offline_pipeline(tmp_path):
            {k: (v["status"], v.get("value")) for k, v in want.items()}
 
 
+def test_result_names_the_speaker_roles_from_the_fact_store():
+    roles = {"Speaker 1": SimpleNamespace(role="consultant"), "Speaker 2": SimpleNamespace(role="homeowner")}
+    assert api_mod.speaker_roles(SimpleNamespace(store=SimpleNamespace(speakers=roles))) == \
+        {"Speaker 1": "consultant", "Speaker 2": "homeowner"}
+    assert api_mod.speaker_roles(SimpleNamespace(filled={})) == {}  # a fake run without a store
+
+
+def test_result_carries_a_speakers_map(tmp_path):
+    c = make(tmp_path)
+    upload(c, "v1")
+    assert c.post("/api/visits/v1/run?wait=true", json={}).json()["status"] == "done"
+    speakers = c.get("/api/visits/v1/result").json()["speakers"]
+    assert isinstance(speakers, dict)
+    assert set(speakers.values()) <= {"consultant", "homeowner", "other_present", "media", "unknown"}
+
+
 # ------------------------------------------------------------------------------------------------ PR 2: refine
 
 class GatedRun:

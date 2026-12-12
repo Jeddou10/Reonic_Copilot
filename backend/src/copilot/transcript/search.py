@@ -15,6 +15,8 @@ def search_windows(meeting: list[Turn], questions: list[OpenQuestion], roles: di
     """Rank windows by cited segment first, then distinctive words in the topic key.
 
     Keyword matches only decide what gets another read; they never license an answer.
+    Generic words such as ``location`` do not count. A topic with no distinctive matching words needs a cited
+    segment hint to be selected.
     """
     if not questions:
         return

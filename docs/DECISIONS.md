@@ -6,6 +6,75 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 
 - Keep the extraction prompt and request inputs identical to main in the grounding PR so existing v3 cache entries can be replayed. Keep main's next-turn correction, remeasurement and object rules alongside the inline correction and spelling-cue checks.
 - Defer the announcement prompt addition and second model pass to a stacked draft. The draft keeps the v3 homeowner-context rule and needs a fresh extraction cache after its prompt is final. No refill was approved or attempted.
+- Re-review: the original verb whitelist suppressed valid consultant commitments. Keep the grounded model's announcement unless the wording is clearly conditional, uncertain, completed, or explicitly generic without context. Do not change the v3 prompt to fix this.
+
+## 2026-12-12 — All submission screenshots re-captured on main d542e24 (D5)
+
+- **Decided:**
+  - All 12 screenshots in `docs/submission/img/` are re-taken from main d542e24, after #122 (plain photo notes, no API visit id, no sample badge after a live run) and #120 (plain-word conflict values, neighbour flag naming both sides, one question per item). They were captured live, cache only, $0, with every visible image loaded before the shot.
+  - The quoted numbers are re-checked with a new eval. Only two changed: evidence is 837/837 (merged flags carry fewer pieces) and 84 flags are raised. Everything else, including flag recall 37/46, is the same.
+  - The video script uses Becker's new flag counts: 10 flags, then 9 after the tile edit.
+- **Why:** the jury sees these screens; they must match what the live demo shows.
+- **Open (user decision):** "(roof.tile_type)" still appears in the conflict flag. Dropping it needs the v-001 expected keyword `control_box` changed to "control box" (an answer-key edit), so it waits for the user's OK.
+- Owner: D5 demo and submission.
+
+## 2026-12-12 — Flag and follow-up text a planner can trust: disputed numbers name every side, one line per question (C5)
+
+- **Decided:** (1) the neighbour-distance flag on a disputed claim lists every value with its source, smallest first ("8 m estimated on a photo vs 14 m guessed in the conversation (not confirmed)"); a settled distance keeps "about X m". When it fires is unchanged (smallest value under 10 m). (2) Flag rules word topics with the answers' `label()` (no unit suffix: "tank volume", not "tank volume l"). (3) Before assembly, flags and follow-ups with the exact same text are merged into one entry naming all their items (two checklist items titled "Photo of meter 1.8.0"), and only one "Please confirm the <label>: ..." question per item and label is kept: the answer's own question (it names the unsure value) wins over the Fact Store's generic "the evidence is weak".
+- **Why:** reported by the e2e demo test on c-002 (the demo's main visit): the flag said "about 8 m" next to its own quote "About fourteen metres"; build year and tank volume were asked twice; "Please confirm the tank volume l:".
+- **Result (cache only, $0, 581/581 from cache, main 7882958):** flag recall 37/46 unchanged, every item metric unchanged (status right 277/333, fully right 256/333), 0 inventions, evidence 100% (837 entries, 844 before: merged flags no longer repeat the same evidence).
+- **Rejected:** showing only the transcript value (hides the photo side of a real photo-vs-talk dispute); fuzzy de-duplication of similar questions (exact text and exact "Please confirm the <label>:" prefix only).
+- Owner: C5 flag-recall session.
+
+## 2026-12-12 — Submission numbers refreshed on main 7882958; the demo drops "Add photo" (D5)
+
+- **Decided:**
+  - All quoted numbers come from a new cache-only eval on main 7882958 ($0, 581/581 calls from cache, 11 visits with the new voice-memo visit v-001): 0/180 inventions, evidence 844/844, 333/333 answered, status right 277/333, fully right 256/333, conflicts 3/3, flags 37/46 (88 raised). The report is committed as `docs/submission/eval_report.md`. The "no voice-note test case" limitation becomes "one voice-memo test visit only".
+  - The video script follows an independent e2e test by another session: Brandl shows 10 issues; Becker goes from 27/45 to 28/45 after the tile edit and from 11 to 10 flags. It adds a warm-up step (`/api/health`, and check that New visit shows "Send to the copilot"). It drops the reload warning, which #107 and #116 made obsolete.
+  - The optional "Add nameplate photo" step is removed. The photo set has no nameplate photo, and an unrelated cached photo creates a new gas-vs-oil conflict.
+  - Screenshots 02, 05, 06 and 07b are re-captured; 06 now shows one button per value (#117).
+- **Why:** main gained #108 (flag recall), #110 (voice notes end to end, v-001) and #117 (demo path fixes) after the first package.
+- **Rejected:** keeping the add-photo step with a cached boiler photo, because the new conflict it creates would confuse the jury.
+- Owner: D5 demo and submission.
+## 2026-12-12 — Quoted wishes read cleanly on screen (C4)
+
+- **Decided:** several quoted texts of one text topic are joined with "; " after dropping their own end punctuation. A quoted text that ends in a bare number with no unit or noun ("I'd hoped for forty", English number words or digits; "one" excluded, "keep the old one" is a clause) leaves the Freetext and goes to the note with the turn it answers ("reply to: ... around sixty-two thousand."); it stays cited in the evidence, and stays in the text when it is all the item has.
+- **Why:** the demo visit c-002 showed "Other wish: The cooker we'd like to keep., I'd hoped for forty" (independent e2e demo test on main ceaf340). Cached eval on main 7882958 unchanged ($0, display only): fully right 253/333, 0 inventions, evidence 836/836.
+- **Rejected:** dropping the fragment (the planner would lose a budget remark); writing "forty thousand euros" (a guess at the unit); a model rewording (Freetext stays code-written).
+- Owner: C4 answer accuracy.
+
+## 2026-12-12 — A settled conflict keeps its sides in history; "Changes" lists them (D3/stage 10)
+
+- **Decided:**
+  - `copilot.refine.user_answer` adds `alternatives` to the history entry when the replaced answer had them. This is additive: the schema's history items are plain objects, and `docs/OUTPUT_CONTRACT.md` is updated.
+  - The page's `installerEdits` restores them into the rebuilt draft.
+  - A conflict without a chosen value is described by its distinct sides joined with "vs" (`describeField` in `frontend/checklist-model.js`), the same wording as the conflict flags.
+- **Why:**
+  - Before, "Changes" said "AI draft: Conflicting: Photo", and the demo video shows that line.
+  - After a reload the sides were lost, because history kept only status, value, evidence and note.
+- **Rejected:**
+  - Deriving the sides from the history evidence in the browser: the evidence does not say which side each piece supports.
+  - Labelling the draft "Conflicting" alone: it hides what the planner chose between.
+- **Known:** edits saved before this change have no `alternatives` in history. After a reload they show the old wording, with no crash.
+- Owner: D3 frontend wiring and stage 10 Refine.
+## 2026-12-12 — One verbatim quote check for the Fact Store and grounding (A4)
+
+- **Decided:** the fact-time check (`verify_fact`) and grounding (`check_evidence`) both call `copilot.fusion.quotes.check_quote`. The rule combines the strict parts of both old checks:
+  - the cited segments must exist and be contiguous;
+  - whole words and whole numbers only, on both ends ("5 kWp" never inside "6,5 kWp", "6" never the start of "6,5");
+  - NFKC applied per character cluster, to the quote and the source alike (non-breaking spaces, ligatures, "…", decomposed accents);
+  - superscripts and fractions are kept as they are, and a match never splits one source character ("102" never matches "10²", "is 1" never matches "is ½"); this comes from the auditor review.
+  - curly quotes and dash variants count as the same character; case, whitespace and the quote's edge punctuation are ignored.
+
+  Grounding still returns the exact source span. `normalize.quote_in` re-exports the shared check, so `speaker_labels` uses it too.
+- **Why:** the two checks differed. Fact time ignored unknown and non-contiguous segment indices and had no number boundary; grounding had no NFKC. Since #106 removes a flag whose evidence is all dropped, a quote accepted when the fact is written and dropped later would silently remove a real warning. This was the known risk logged with the hardening entry below.
+- **Measured before the change:** an instrumented cache-only eval ran 413 fact-time quote checks on the 10 test visits, and the two old checks agreed on all of them.
+- **Result:** cache-only eval ($0, 514 of 514 calls from cache) is identical to main. Evidence dropped, flags removed and contract errors are 0. `tests/test_quotes.py` runs every case through `check_quote`, `check_evidence` and `FactStore.record_fact`, and they must agree.
+- **Not changed (same as the old grounding check):** a space used as a thousands separator ("500 W" inside "6 500 W"), a minus sign before a number, and a combining mark with no precomposed form after the last letter. None of these occurs in our data.
+- **Rejected:**
+  - Keeping two checks with a shared test table: they would drift again.
+  - Loosening grounding to fact time's rules: non-contiguous segments let a quote bridge a gap between turns, and "5 kWp" inside "6,5 kWp" is a different number.
+- Owner: A4 grounding.
 
 ## 2026-12-12 — Flag recall 25/40 -> 31/40 at $0: singleton entities, solar thermal + PV, balcony kit named, unreadable 1.8.0 retake (C5)
 
@@ -22,6 +91,12 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - Owner: C5 flag-recall session.
 
 
+## 2026-12-12 — The API result names the speakers' roles; the API loads the pipeline at startup (D5 demo path)
+
+- **Decided:** `GET /api/visits/{id}/result` also returns `speakers: {label: role}` from the run's Fact Store, and the visit page names who said a quote from it ("Installer", "Homeowner", "Other person", "Video"; the label when the role is unknown). The API imports the pipeline in a background thread at startup, and the page waits up to 30 s for `/api/health`; a "New visit" dialog opened meanwhile switches to the API form when the health answer comes.
+- **Why:** an independent end-to-end test of the demo script on main found (1) the first `/api/health` after a cold start took 22 s, the board gave up after 3 s and silently made a simulated Brandl card; (2) uploaded visits labelled Speaker 2 "Homeowner" although in Brandl Speaker 2 is the consultant. Both are visible in the demo video.
+- **Rejected:** a separate `/speakers` endpoint (one more request per page load); guessing roles in the browser (the role pass already exists in the Fact Store).
+- Owner: D5 demo path (frontend and A5 API).
 
 ## 2026-12-12 — costSafety names missing model settings instead of blaming spending (A5)
 

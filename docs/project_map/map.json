@@ -1752,19 +1752,21 @@
             },
             {
               "id": "fs.quotes",
-              "title": "Verbatim quote check on whole words",
+              "title": "One verbatim quote check, shared by the Fact Store verifier and grounding (whole words, whole numbers, contiguous segments, NFKC)",
               "status": "done",
               "task": "C0",
               "files": [
-                "backend/src/copilot/fusion/normalize.py",
-                "backend/src/copilot/fusion/verify.py"
+                "backend/src/copilot/fusion/quotes.py",
+                "backend/src/copilot/fusion/verify.py",
+                "backend/src/copilot/grounding/verifier.py",
+                "backend/tests/test_quotes.py"
               ],
               "detect": {
-                "grep": "def quote_in",
-                "path": "backend/src/copilot/fusion/normalize.py"
+                "grep": "def check_quote",
+                "path": "backend/src/copilot/fusion/quotes.py"
               },
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/3",
-              "updated": "2026-12-11"
+              "updated": "2026-12-12"
             },
             {
               "id": "fs.speaker",
@@ -4000,7 +4002,7 @@
               "id": "sub.numbers",
               "title": "Real eval numbers on a slide",
               "status": "done",
-              "detail": "Cache-only eval on main 79741e9 ($0): 0/170 inventions, evidence 715/715, status right 253/307, conflicts 2/2, flags 25/40. Report committed as docs/submission/eval_report.md.",
+              "detail": "Cache-only eval on main d542e24 ($0, 11 visits): 0/180 inventions, evidence 837/837, status right 277/333, conflicts 3/3, flags 37/46. Report committed as docs/submission/eval_report.md.",
               "files": ["docs/submission/eval_report.md"],
               "detect": {"file": "docs/submission/eval_report.md"},
               "task": "D5",
