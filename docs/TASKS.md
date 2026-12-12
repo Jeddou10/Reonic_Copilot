@@ -46,6 +46,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | D4 | Build test visits: 3 composed, 3 perturbed, 2 synthetic, 1 adversarial, 1 other-checklist (see `build-test-case` skill). Built: 3 composed visits `c-001-hoffmann-heatpump`, `c-002-becker-hp-pv`, `c-003-fischer-pv-battery-hp` (held out); 3 perturbed `p-001-becker-tile-uncorrected`, `p-002-hoffmann-distance-6m20` (held out), `p-003-fischer-no-meter-walkthrough` (held out); adversarial `a-001-hedges-bad-photos` (held out: own fictional transcript full of hedges and third-party numbers + 6 bad photos, 40 must-not-fill items); other checklist `x-001-hoffmann-other-checklist` (own checklist.json with new ids, reworded titles and 3 conditionalActions + transcript 3 + c-001 photos; today the pipeline answers 0 of its items). 2 synthetic `s-001-sommer-gas-to-heatpump`, `s-002-brandl-farmhouse-pv-wallbox` (held out; fact sheet + hand-written transcript + catalog photos). All ten planned visits built | done |
 | D5 | Demo video, pitch deck, final README (`docs/submission/`, branch `docs/D5-demo-submission`) | doing |
 | D6 | Project map: `docs/project_map/map.json` + `scripts/build_project_map.py` page with detect checks, skill `code-chart`, Stop hook that keeps it current | done |
+| D8 | House-page Site Assistant: record a short installer memo on an existing visit, show grounded changes, and surface actionable follow-ups | implemented and tested with fake-model API/Chromium; pilot on mobile Safari and paid live smoke pending |
 
 ## Ideas parking lot (only after M2)
 

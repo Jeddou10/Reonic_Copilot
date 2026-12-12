@@ -37,6 +37,11 @@ function excerptsOf(evidence = []) {
   return [...new Set(segments)].sort((a, b) => a - b);
 }
 
+export function voiceNotesOf(evidence = []) {
+  return [...new Map(evidence.filter((e) => e.type === 'voice_note' && e.file && e.quote)
+    .map(({ file, segments, time, quote }) => [JSON.stringify([file, segments, quote]), { file, segments, time, quote }])).values()];
+}
+
 function templateItems(template) {
   const items = new Map();
   for (const block of template.blocks) {
@@ -71,9 +76,11 @@ function joinNotes(...notes) {
 function patchesFor(answer, item, extraNote, { merge = false, photoSrc = photoUrl } = {}) {
   const status = STATUS_MAP[answer.status];
   const excerpts = excerptsOf(answer.evidence);
+  const voiceNotes = voiceNotesOf(answer.evidence);
   const confidence = typeof answer.confidence === 'number' ? answer.confidence : undefined;
   const byInstaller = (answer.evidence ?? []).some((entry) => entry.type === 'user');
-  const common = { ...(confidence === undefined ? {} : { confidence }), ...(byInstaller ? { by: 'installer' } : {}) };
+  const common = { ...(confidence === undefined ? {} : { confidence }), ...(byInstaller ? { by: 'installer' } : {}),
+    ...(voiceNotes.length ? { voiceNotes } : {}) };
 
   if (item.type === 'Image') {
     const parts = item.parts ?? [];
@@ -116,10 +123,12 @@ function patchesFor(answer, item, extraNote, { merge = false, photoSrc = photoUr
   };
   if (answer.status === 'conflict') {
     const options = [];
-    if (value !== undefined) options.push({ value, excerpts });
+    if (value !== undefined) options.push({ value, excerpts, ...(voiceNotes.length ? { voiceNotes } : {}) });
     for (const alternative of answer.alternatives ?? []) {
       const alternativeValue = plainValue(alternative.partIds?.length ? { partIds: alternative.partIds, labels: [].concat(alternative.value ?? []) } : alternative.value, item);
-      if (alternativeValue !== undefined) options.push({ value: alternativeValue, excerpts: excerptsOf(alternative.evidence) });
+      const notes = voiceNotesOf(alternative.evidence);
+      if (alternativeValue !== undefined) options.push({ value: alternativeValue, excerpts: excerptsOf(alternative.evidence),
+        ...(notes.length ? { voiceNotes: notes } : {}) });
     }
     // The photo and the transcript can name the same value: one button per value, with both sources' quotes.
     const unique = new Map();
@@ -127,7 +136,11 @@ function patchesFor(answer, item, extraNote, { merge = false, photoSrc = photoUr
       const key = JSON.stringify(option.value);
       const seen = unique.get(key);
       if (!seen) unique.set(key, { ...option });
-      else if (option.excerpts?.length) seen.excerpts = [...new Set([...(seen.excerpts ?? []), ...option.excerpts])];
+      else {
+        if (option.excerpts?.length) seen.excerpts = [...new Set([...(seen.excerpts ?? []), ...option.excerpts])];
+        if (option.voiceNotes?.length) seen.voiceNotes = voiceNotesOf([...(seen.voiceNotes ?? []), ...option.voiceNotes]
+          .map((note) => ({ ...note, type: 'voice_note' })));
+      }
     }
     if (unique.size) patch.options = [...unique.values()];
   }
@@ -261,6 +274,7 @@ export function flagsView(filled, template) {
     items: itemsOf(flag.itemIds),
     photos: [...new Set((flag.evidence ?? []).filter((entry) => entry.type === 'photo' && entry.file).map((entry) => basename(entry.file)))],
     segments: excerptsOf(flag.evidence),
+    ...(voiceNotesOf(flag.evidence).length ? { voiceNotes: voiceNotesOf(flag.evidence) } : {}),
   }));
   const levels = LEVELS.map((level) => ({ level, flags: flags.filter((flag) => flag.level === level) })).filter((group) => group.flags.length);
   const asked = filled.followUps ?? [];

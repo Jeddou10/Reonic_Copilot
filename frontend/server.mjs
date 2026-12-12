@@ -5,6 +5,7 @@ import { extname } from 'node:path';
 
 const dataFolder = '../data/raw';
 const publicFiles = new Map([
+  ['/site-assistant.js', 'site-assistant.js'],
   ['/', 'board.html'],
   ['/board.css', 'board.css'],
   ['/board.js', 'board.js'],

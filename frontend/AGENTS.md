@@ -67,7 +67,10 @@ On `/visits/hoffmann` (also Becker, Fischer) **Run the copilot** creates a new A
 with the same transcript (`testcase` in `visits.js`), runs it, and fills the page through `run-adapter.js`; photos come
 from `/api/visits/<id>/photos/<name>`. The flags panel lists the run's flags and follow-up questions. Edits and
 "Add photo" go to the API (PATCH / POST with the original file) and the page swaps in the result, keeping "Changes".
-On API visits "Add site files" takes photos only: notes and voice notes cannot be analysed after the run. The button
+On API visits "Add site files" takes photos only. The House page's **Site Assistant** records or uploads a completed
+installer memo, lists saved notes, and shows grounded changes and actionable questions. A fresh recording at $0 is
+usually saved without analysis; the page never substitutes a simulation. Mic capture requires localhost or HTTPS.
+The "Add site files" button
 shows only when `/api/health` answers; without the API everything below works as before. The API visit id is kept in
 sessionStorage, so a reload loads its result again. **New visit** on the board (API up) sends the original photos, the
 transcript JSON (Reonic format), an optional checklist JSON and an optional voice note to `POST /api/visits`, starts the

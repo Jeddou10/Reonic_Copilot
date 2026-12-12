@@ -3374,13 +3374,36 @@
           "tasks": [
             "D1",
             "D2",
-            "D3"
+            "D3",
+            "D8"
           ],
           "description": "VisitLens: plain ES-module pages (visits board, visit page) served by a small Node server; reads organizer data from data/raw/.",
           "paths": [
             "frontend"
           ],
           "points": [
+            {
+              "id": "ui.site-assistant",
+              "title": "Site Assistant records, reviews and submits completed installer notes",
+              "status": "done",
+              "task": "D8",
+              "detail": "House recorder, preview and upload fallback; source-specific evidence, prioritized follow-ups and a non-blocking alert. Chromium fake-mic smoke passed; mobile Safari is a pilot check.",
+              "files": ["frontend/site-assistant.js", "frontend/app.js"],
+              "tests": ["frontend/test-site-assistant.mjs"],
+              "detect": {"grep": "function mountAssistant", "path": "frontend/site-assistant.js"},
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "ui.site-note-api",
+              "title": "Apply a grounded installer note incrementally and replay it after restart",
+              "status": "done",
+              "task": "D8",
+              "detail": "Deduped job, $0 default, memo-only extraction and durable Fact Store replay inputs. Fake-model tests cover real API and refine; paid pilot pending approval.",
+              "files": ["backend/src/copilot/api/notes.py", "backend/src/copilot/api/state.py", "backend/src/copilot/transcript/memo.py"],
+              "tests": ["backend/tests/test_site_voice_notes.py"],
+              "detect": {"grep": "def _note_job", "path": "backend/src/copilot/api/state.py"},
+              "updated": "2026-12-12"
+            },
             {
               "id": "ui.scaffold",
               "title": "Frontend in the repo: plain ES modules + Node static server (VisitLens), no build step",

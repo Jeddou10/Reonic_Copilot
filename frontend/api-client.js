@@ -199,6 +199,7 @@ export function createClient({ fetchFn = (...args) => fetch(...args), wait = sle
   }
   const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const visitPath = (apiId) => `/api/visits/${enc(apiId)}`;
+  const notePath = (apiId, noteId) => `${visitPath(apiId)}/voice-notes${noteId ? `/${enc(noteId)}` : ''}`;
 
   return {
     // 30 s: a cold API start loads the pipeline first; a stopped API answers at once (502 from server.mjs).
@@ -212,6 +213,26 @@ export function createClient({ fetchFn = (...args) => fetch(...args), wait = sle
     result: (apiId) => call(`${visitPath(apiId)}/result`),
     checklist: (apiId) => call(`${visitPath(apiId)}/checklist`),
     transcript: (apiId) => call(`${visitPath(apiId)}/transcript`),
+    voiceNotes: (apiId) => call(notePath(apiId)),
+    voiceNote: (apiId, noteId) => call(notePath(apiId, noteId)),
+    voiceNoteAudio: (apiId, noteId) => `${notePath(apiId, noteId)}/audio`,
+    retryVoiceNote: (apiId, noteId, maxUsd = 0) => call(`${notePath(apiId, noteId)}/retry`,
+      json('POST', maxUsd > 0 ? { maxUsd } : {})),
+    addVoiceNote(apiId, file, maxUsd = 0) {
+      const body = new FormData();
+      body.append('audio', file, file.name);
+      if (maxUsd > 0) body.append('maxUsd', String(maxUsd));
+      return call(notePath(apiId), { method: 'POST', body });
+    },
+    async waitForVoiceNote(apiId, note, onStatus = () => {}) {
+      for (let poll = 0; poll < maxPolls; poll += 1) {
+        onStatus(note);
+        if (!['queued', 'transcribing', 'analysing'].includes(note.status)) return note;
+        await wait(pollMs);
+        note = await call(notePath(apiId, note.noteId));
+      }
+      throw new ApiError(504, null, 'The note is still processing. Refresh saved notes to check again.');
+    },
     patchItem: (apiId, itemId, body) => call(`${visitPath(apiId)}/items/${enc(itemId)}`, json('PATCH', body)),
     // The original files, as the installer picked them: a re-encoded copy misses the model cache.
     addPhotos(apiId, files, target = null) {
