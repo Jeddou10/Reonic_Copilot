@@ -37,6 +37,7 @@ from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
 from copilot.scores import correction_scores, safe_scores
+from copilot.transcript.memo import MemoEvidence
 
 EDITABLE = {"Radio", "Checkbox", "Freetext", "Image"}
 EDIT_STATUSES = {"filled", "not_applicable"}
@@ -49,11 +50,12 @@ class Edit:
     value: dict | None = None
     status: str = "filled"
     note: str | None = None
+    at: str | None = None  # trusted API journal timestamp, not a browser input
 
     @classmethod
     def from_dict(cls, d: dict) -> Edit:
         return cls(item_id=d.get("itemId", ""), author=d.get("author", ""), value=d.get("value"),
-                   status=d.get("status", "filled"), note=d.get("note"))
+                   status=d.get("status", "filled"), note=d.get("note"), at=d.get("at"))
 
 
 @dataclass
@@ -153,7 +155,7 @@ def user_answer(edit: Edit, item: dict, value: dict | None, previous: dict | Non
     """The ItemAnswer for an accepted edit; the replaced answer goes into `history`. For Image items `value.slots`
     holds every photo slot the planner has set so far (earlier edits merged with this one); the pipeline recomputes
     the item from them (copilot.pipeline.apply_planner_photos), so slots the planner did not touch keep their photos."""
-    at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    at = edit.at or datetime.now(UTC).isoformat().replace("+00:00", "Z")
     if value and "slots" in value and planner_before and planner_before.get("type") == "Image" \
             and planner_before.get("status") == "filled":
         value = {"slots": {**(planner_before.get("value") or {}).get("slots", {}), **value["slots"]}}
@@ -215,7 +217,7 @@ def _diff(before: dict, after: dict, report: RefineReport) -> None:
 
 def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | None = None, *, mode: str = "cascade",
            llm: Any = None, max_usd: float | None = 0.0, double_check: bool = True, out_root: Path | None = None,
-           workers: int = 4) -> tuple[Any, RefineReport]:
+           workers: int = 4, memo: MemoEvidence | None = None) -> tuple[Any, RefineReport]:
     """Apply edits and new photos to a `PipelineResult` and rerun only the stages they change."""
     from copilot import pipeline as pl
 
@@ -247,7 +249,8 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
     # edits: checked first; accepted ones become user answers and, where they name one topic value, store corrections
     user_answers = dict(prev.user_answers)
     scope_topics = set(getattr(item_map, "scopes", {}).values())
-    scope_changed = False
+    memo_topics = memo.apply(store) if memo is not None else set()
+    scope_changed = bool(memo_topics & scope_topics)
     for n, edit in enumerate(edits or []):
         item = by_id.get(edit.item_id)
         value, why = check_edit(edit, item, known)
@@ -270,7 +273,7 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
                                          "reasons": list(getattr(res, "reasons", []) or [])})
         scope_changed |= res.ok and tv[0] in scope_topics
 
-    if llm is None and mode != "offline" and (added or scope_changed):
+    if llm is None and mode != "offline" and (added or (scope_changed and memo is None)):
         llm = pl.make_llm(mode, max_usd)  # only stages with model calls need it; max_usd 0 keeps them cache-only
     log_before = len(llm.costs.records()) if llm is not None and hasattr(llm, "costs") else 0
     paths = {p.name: p for p in visit.photos}
@@ -295,8 +298,8 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
             claim = item_map.out_of_scope(store, item_id)
             return f"the customer declined it ({claim.topic})" if claim is not None else None
         from copilot.photos.panels import panel_checker
-        check = slotmod.strong_checker(llm) if double_check and llm is not None else None
-        panel_check = panel_checker(llm) if llm is not None else None
+        check = slotmod.strong_checker(llm) if double_check and llm is not None and memo is None else None
+        panel_check = panel_checker(llm) if llm is not None and memo is None else None
         slot_results, warnings = timer.stage("slots", lambda: slotmod.run(analyses, items, paths, check, out_of_scope,
                                                                           panel_check))
         timer.stages[-1].update({"warnings": warnings})
@@ -319,6 +322,9 @@ def refine(prev: Any, edits: list[Edit] | None = None, new_photos: list[Path] | 
         timer.stages += [{"stage": "slots", "status": "reused"}, {"stage": "photo_facts", "status": "reused"}]
 
     timer.stages.append({"stage": "transcript_facts", "status": "reused"})  # transcript facts stay in the copied store
+    if memo is not None:
+        # This is not a completed whole-visit transcript pass (earlier sources may still be unanalysed).
+        timer.stages.append({"stage": "voice_note", "status": "done", "file": memo.file, "facts": len(memo.facts)})
     # 6 cross-check again: edits and new photo facts can start or settle a dispute (code only, no model call)
     cross = timer.stage("cross_check", lambda: crosscheck.run(store, timer.stages))
     timer.stages[-1].update(crosscheck.stage_info(cross))

@@ -82,6 +82,8 @@ the address; it sends any original photos, the transcript JSON (Reonic format), 
 voice note to `POST /api/visits`, starts the run when there are files, and opens `/visits/<id>`, which waits for the
 result like a test-case run (or shows the empty state). A refused upload lists every problem and
 warning under the form. The board lists uploaded visits from `GET /api/visits`, so they survive a new tab or a restart.
+The House page's **Site Assistant** (D8) records or uploads a completed installer memo after a run, lists saved notes,
+and shows grounded changes and actionable questions. Mic capture requires localhost or HTTPS.
 With spending off (`spendAllowedUsd` 0) a voice note the copilot has not transcribed before is uploaded but reported as not analysed.
 
 Show a pipeline run on the page without the API:

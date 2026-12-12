@@ -6,13 +6,14 @@ import { mountHouse } from './house-model.js';
 import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
 import { componentSummary } from './component-summaries.js';
 import { simulateExtraction } from './fake-extract.js';
-import { changedKeys, fieldsFromRun, flagsView, installerEdits, updatesFromRun } from './run-adapter.js';
+import { changedKeys, fieldsFromRun, flagsView, installerEdits, updatesFromRun, voiceNotesOf } from './run-adapter.js';
 import { audioExtension, captureName, clock as timerText, downscale, isAudioFile, pickAudioMime } from './upload-files.js';
 import {
   ApiError, addedText, apiVisitRecord, checkJsonFile, createClient, editBody, freshApiId, hasFiles, hasInputs, inputsOf, mergeInputs,
   nothingToAnalyse, photoSrcFor, problemList, refineSummaryText, slotFilesBody, slotTarget,
   cameraToast, checkUnavailable, includeByDefault, photoCheckState, sendPhotosLabel,
 } from './api-client.js';
+import { mountAssistant } from './site-assistant.js';
 
 const icons = {
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -213,7 +214,12 @@ function typedTranscript(text = '') {
 
 // Installer edits are kept for this tab, so the visits board shows the same counts.
 function keepFields() {
-  saveFields(visit.id, JSON.parse(JSON.stringify(fields)));
+  saveFields(visit.id, fieldsForStorage());
+}
+
+// API memo quotes are loaded from the visit, not copied into browser session storage.
+function fieldsForStorage() {
+  return JSON.parse(JSON.stringify(fields, (key, value) => key === 'voiceNotes' ? undefined : value));
 }
 
 // "Fischer 03:12", or just "Note · notes.txt" for lines that have no time (added notes).
@@ -253,6 +259,12 @@ function excerptFigure(index, className = 'excerpt') {
 
 /* ---------- evidence and transcript dialog ---------- */
 
+function memoFigure(note, className = '') {
+  return element('figure', className, element('blockquote', '', note.quote),
+    element('figcaption', '', 'Installer voice note', Number.isFinite(note.time) && note.time > 0
+      ? element('span', 'timestamp', `approx. ${timestamp(note.time)}`) : null));
+}
+
 function openEvidence(title, field) {
   const content = document.querySelector('#evidence-content');
   document.querySelector('#evidence-title').textContent = title;
@@ -266,6 +278,8 @@ function openEvidence(title, field) {
       figure.append(button('transcript-jump', () => openTranscript(index), 'Open in transcript'));
     }
   }
+  if (field.voiceNotes?.length) content.append(element('h3', 'evidence-section-title', 'From installer voice notes'),
+    ...field.voiceNotes.map((note) => memoFigure(note)));
   dialog.showModal();
   dialog.scrollTop = 0;
 }
@@ -401,10 +415,11 @@ function renderPanel(index) {
   const attention = needsAttention(target)
     ? element('div', 'panel-attention', statusLabel(target), target.note ? element('p', '', target.note) : null)
     : null;
-  const quote = evidence.excerpts?.length ? excerptFigure(evidence.excerpts[0], 'panel-quote') : null;
+  const quote = evidence.excerpts?.length ? excerptFigure(evidence.excerpts[0], 'panel-quote')
+    : evidence.voiceNotes?.length ? memoFigure(evidence.voiceNotes[0], 'panel-quote') : null;
   const component = areaComponent(area);
   const targetEntry = areaEntry(area, area.targetSlot ?? area.evidenceSlot);
-  const details = detailLink(component, 'button button-quiet', 'See all details', targetEntry?.key);
+  const details = component ? detailLink(component, 'button button-quiet', 'See all details', targetEntry?.key) : null;
 
   const body = element('div', 'panel-body',
     element('h2', 'panel-title', area.name),
@@ -413,7 +428,7 @@ function renderPanel(index) {
     quote,
     element('div', 'panel-actions',
       details,
-      arrived || evidence.excerpts?.length
+      arrived || evidence.excerpts?.length || evidence.voiceNotes?.length
         ? button('button button-quiet', () => openEvidence(area.name, { ...evidence, image: arrived ? areaPhoto(area) : undefined }), 'View evidence')
         : null));
   areaDetail.replaceChildren(photo, body);
@@ -429,6 +444,7 @@ function selectArea(index) {
   activeArea = index;
   house?.focus(index);
   if (changed || !areaDetail.childElementCount) renderPanel(index);
+  assistant.render();
 }
 
 /* ---------- shared pieces ---------- */
@@ -457,6 +473,7 @@ function sourceText(field) {
     parts.push(spokenAt(segment));
   }
   if (field.by === 'installer') parts.push('Installer');
+  if (field.voiceNotes?.length) parts.push('Installer voice note');
   return parts.join(' · ').trim();
 }
 
@@ -853,7 +870,8 @@ function flagEvidence(flag) {
     quote.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
     return quote;
   });
-  return photos.length || quotes.length ? element('div', 'flag-evidence', ...photos, ...quotes) : null;
+  const memos = (flag.voiceNotes ?? []).map((note) => memoFigure(note, 'flag-memo'));
+  return photos.length || quotes.length || memos.length ? element('div', 'flag-evidence', ...photos, ...quotes, ...memos) : null;
 }
 
 function flagRow(flag) {
@@ -932,6 +950,12 @@ function evidenceLine(entry) {
     }
   }
   if (field.by === 'installer') parts.push(element('span', 'evidence-tag', icon('user'), 'Entered by the installer'));
+  if (field.voiceNotes?.length) parts.push(button('quote-link', () => openEvidence(entry.label, field),
+    icon('voice'), element('span', 'quote-text', field.voiceNotes[0].quote), element('span', 'quote-meta', 'Installer voice note')));
+  for (const option of field.options ?? []) if (option.voiceNotes?.length) {
+    parts.push(button('more-quotes', () => openEvidence(`${entry.label}: ${formatValue(option.value)}`, option),
+      `Voice evidence for ${formatValue(option.value)}`));
+  }
   const level = confidence(field);
   if (level) parts.push(element('span', `confidence confidence-${level.toLowerCase()}`, `Confidence: ${level}`));
   return parts.length ? element('div', 'field-evidence', ...parts) : null;
@@ -1306,6 +1330,7 @@ function showResult(result) {
   if (result.speakers && Object.keys(result.speakers).length) apiSpeakers = result.speakers;
   api.filled = result.filled;
   api.costSafety = result.costSafety ?? result.run?.costSafety ?? null;
+  api.revision = result.resultRevision ?? result.filled.generatedAt ?? api.revision;
   const next = fieldsFromRun(result.filled, template, { photoSrc: apiPhotoSrc() });
   if (localOnly.size) applyUpdate(next, { type: 'update', fields: [...localOnly.values()] }, itemSlots);
   for (const state of Object.values(next)) for (const one of state.slots ?? [state]) knownExcerpts(one);
@@ -1316,9 +1341,11 @@ function showResult(result) {
   visit.pipeline = 'done';
   visit.draftedAt ??= new Date().toISOString();
   rebuild(changed);
-  savePipeline(visit.id, JSON.parse(JSON.stringify(fields)), 'done', visit.draftedAt);
+  // Reload obtains the memo citations from the API; don't copy private quotes into sessionStorage.
+  savePipeline(visit.id, fieldsForStorage(), 'done', visit.draftedAt);
   renderFlags();
   showVisit();
+  assistant.render();
   return changed;
 }
 
@@ -1340,6 +1367,54 @@ function undoEdit({ snapshot, logged }) {
 
 // Edits go to the API one after another, in the order they were made.
 let apiQueue = Promise.resolve();
+
+function refreshAssistantResult(id, note = null) {
+  return client.waitForResult(id).then((result) => {
+    if (api.id !== id || result.visitId !== id) return;
+    const revision = asRevision(result.resultRevision ?? result.filled?.generatedAt);
+    if (revision < asRevision(api.revision) || (note && revision < asRevision(note.resultRevision))) return;
+    showResult(result);
+  });
+}
+
+// ISO UTC sort, including displays from providers that omit fractional seconds.
+const asRevision = (value) => String(value ?? '').replace(/(\d\d:\d\d:\d\d)Z$/, '$1.000000Z');
+
+function submitAssistantNote(id, { noteId, file, maxUsd }, onStatus) {
+  const pending = apiQueue.then(async () => {
+    if (api.id !== id) return null;
+    const started = await (noteId ? client.retryVoiceNote(id, noteId, maxUsd) : client.addVoiceNote(id, file, maxUsd));
+    const finished = await client.waitForVoiceNote(id, started, onStatus);
+    if (finished.status === 'applied' && api.id === id) await refreshAssistantResult(id, finished);
+    return finished;
+  });
+  apiQueue = pending.catch(() => {});
+  return pending;
+}
+
+const assistant = mountAssistant(document.querySelector('#site-assistant'), {
+  client,
+  state: () => ({ id: api.up ? api.id : null, filled: api.filled, limits: api.noteLimits,
+    entries: model?.answers ?? [], selected: model && visitAreas[activeArea] ? areaComponent(visitAreas[activeArea])?.slug : null }),
+  submit: submitAssistantNote,
+  refresh: (id, note) => apiQueue.then(() => refreshAssistantResult(id, note)),
+  openField: (id) => {
+    const entry = model.answers.find((one) => one.item.id === id);
+    if (entry) openDetail(entry.component, { field: entry.key });
+    else navigate('#flags');
+  },
+  addPhoto: () => (api.id ? openInputs('photos') : uploadOpen.click()),
+  evidence: (flag) => {
+    const entries = flag.evidence ?? [];
+    const photo = entries.find((e) => e.type === 'photo' && e.file);
+    openEvidence('Flag evidence', { voiceNotes: voiceNotesOf(entries),
+      excerpts: [...new Set(entries.filter((e) => e.type === 'transcript').flatMap((e) => e.segments ?? []))],
+      image: photo ? { src: apiPhotoSrc()(photo.file), alt: 'Photo evidence' } : undefined });
+  },
+  canAlert: () => !api.busy && !detailState?.editing && !detailPanel.open && !document.querySelector('dialog[open]'),
+});
+detailPanel.addEventListener('close', () => assistant.render());
+dialog.addEventListener('close', () => assistant.render());
 
 function sendEdit(edit) {
   const { entry, targets, patch, patches, file } = edit;
@@ -2268,7 +2343,21 @@ function closeInputs() {
   if (inputsDialog.open) inputsDialog.close();
 }
 
-for (const control of addButtons) control.addEventListener('click', () => openInputs(control.dataset.add));
+// After a run the House page's Site Assistant (D8) takes voice notes: it analyses only the new note instead of re-running
+// the whole visit. Before a first result (an empty visit) a voice note goes to POST /inputs like the other files.
+function openVoiceNote() {
+  const section = document.querySelector('#site-assistant');
+  const record = section?.querySelector('[data-assistant="record"]');
+  if (!api.filled || !section || section.hidden || !record || record.hidden || record.disabled) return false;
+  section.scrollIntoView({ block: 'center', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  record.focus({ preventScroll: true });
+  return true;
+}
+
+for (const control of addButtons) control.addEventListener('click', () => {
+  if (control.dataset.add === 'voice' && openVoiceNote()) return;
+  openInputs(control.dataset.add);
+});
 for (const close of inputsDialog.querySelectorAll('[data-close]')) close.addEventListener('click', closeInputs);
 inputsDialog.addEventListener('click', (event) => {
   if (event.target === inputsDialog && !inputsSending) closeInputs();
@@ -2850,6 +2939,7 @@ async function apiAnswers() {
   try {
     const health = await client.health();
     api.spendAllowed = health?.spendAllowedUsd;
+    api.noteLimits = health?.voiceNotes;
     return Boolean(health?.ok);
   } catch {
     return false;

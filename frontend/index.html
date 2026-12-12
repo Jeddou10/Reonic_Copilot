@@ -112,6 +112,34 @@
           <div class="area-list" id="area-list" role="group" aria-label="Visit areas"></div>
           <aside class="area-panel" id="area-detail" aria-live="polite" aria-label="Selected area"></aside>
         </div>
+        <section id="site-assistant" class="site-assistant" aria-labelledby="site-assistant-title" hidden>
+          <header class="assistant-heading">
+            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m2 10 10-7 10 7M5 12v7m14-7v7M8 16h2l2-3 2 6 2-3"/></svg>
+            <h2 id="site-assistant-title">Site Assistant</h2>
+          </header>
+          <p class="assistant-hint">Record a short installer note, not the whole customer conversation. Nothing uploads until you send it.</p>
+          <p class="assistant-context" hidden></p>
+          <div class="assistant-controls">
+            <button class="button button-primary" type="button" data-assistant="record">Record note</button>
+            <button class="button button-quiet" type="button" data-assistant="stop" hidden>Stop recording</button>
+            <button class="button button-quiet" type="button" data-assistant="upload">Upload audio</button>
+            <input type="file" accept="audio/*,.m4a,.mp4,.webm,.ogg,.wav" data-assistant="file" hidden>
+            <span class="assistant-timer" aria-label="Recording duration" hidden></span>
+          </div>
+          <div class="assistant-draft" hidden>
+            <audio controls preload="metadata" aria-label="Preview your unsent note"></audio>
+            <div class="assistant-controls">
+              <button class="button button-primary" type="button" data-assistant="send">Send note</button>
+              <button class="button button-quiet" type="button" data-assistant="discard">Discard</button>
+              <button class="button button-quiet" type="button" data-assistant="rerecord">Re-record</button>
+            </div>
+          </div>
+          <label class="assistant-budget" hidden><input type="checkbox"> <span></span></label>
+          <p class="assistant-status" role="status" aria-atomic="true"></p>
+          <div class="assistant-alert" hidden><p role="status"></p><a href="#flags">Review flags</a><button class="button button-quiet" type="button" data-assistant="close-alert">Dismiss</button></div>
+          <details class="assistant-questions" open><summary>Review this visit</summary><div></div></details>
+          <details class="assistant-saved"><summary>Saved notes</summary><button class="button button-quiet" type="button" data-assistant="refresh">Refresh</button><div></div></details>
+        </section>
       </section>
       <section id="flags" aria-labelledby="flags-title" tabindex="-1" hidden>
         <header class="checklist-header">
