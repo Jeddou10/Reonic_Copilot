@@ -5,6 +5,8 @@
 //
 //   pipeline   'done' (checklist drafted), 'running' (some answers in) or 'waiting' (not run yet)
 //   fields     checklist field states in the recordedFields format, or null before the pipeline
+//   testcase   the cached test case (data/testcases/<id>) with this visit's transcript and photos:
+//              "Run the copilot" creates the API visit from it, at $0 (cached model answers)
 //
 // Only Becker is worked out; the pipeline has not run on the other two yet. Photos come from
 // the supplied, unlabeled image set and are paired with visits for the demo. Addresses, dates
@@ -32,6 +34,7 @@ export const visits = [
     cover: visitAreas[0].photo,
     source: 'reonic',
     transcript: 'transcript-1',
+    testcase: 'c-002-becker-hp-pv',
     speakers: { 'Speaker 1': 'Installer', 'Speaker 2': 'Homeowner', 'Speaker 3': 'Spouse' },
     pipeline: 'done',
     fields: recordedFields,
@@ -53,6 +56,7 @@ export const visits = [
     cover: pool.houseCollectors,
     source: 'reonic',
     transcript: 'transcript-2',
+    testcase: 'c-003-fischer-pv-battery-hp',
     pipeline: 'waiting',
     fields: null,
   },
@@ -67,6 +71,7 @@ export const visits = [
     cover: pool.houseFront,
     source: 'reonic',
     transcript: 'transcript-3',
+    testcase: 'c-001-hoffmann-heatpump',
     pipeline: 'waiting',
     fields: null,
   },
