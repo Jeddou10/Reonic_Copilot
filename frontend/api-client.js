@@ -2,9 +2,9 @@
 // run it with a fake fetch. server.mjs forwards /api/health and /api/visits* to the API, so every
 // URL here is relative and works on the page's own origin.
 //
-// Cost rule: nothing here ever sends maxUsd, so every run, edit and photo uses the server's default
-// (/api/health spendAllowedUsd: 0 = cached model answers only, null = open, else a cap). The API says
-// what it could not analyse in costSafety.message.
+// Cost rule: the page never sends maxUsd, so the server's COPILOT_API_MAX_USD applies to every run, edit
+// and photo (unset = open, 0 = cached model answers only, else a cap; /api/health spendAllowedUsd says
+// which: null = open). The API says what it could not analyse in costSafety.message.
 
 export const AUTHOR = 'Installer';
 
@@ -261,7 +261,7 @@ export function problemText(status, body) {
   return `The copilot API answered with an error (${status}).`;
 }
 
-// A 409 from GET /result while the run (or the $0 rebuild after an API restart) is still going.
+// A 409 from GET /result while the run (or the cache-only rebuild after an API restart) is still going.
 export const keepPolling = (status, body) => status === 409 && ['queued', 'running', 'stored'].includes(body?.detail?.status);
 
 // A refused upload as lists to show under the form: every problem, and the warnings.
@@ -317,7 +317,7 @@ export function createClient({ fetchFn = (...args) => fetch(...args), wait = sle
     // 30 s: a cold API start loads the pipeline first; a stopped API answers at once (502 from server.mjs).
     health: () => call('/api/health', { signal: globalThis.AbortSignal?.timeout?.(30000) }),
     fromTestcase: (caseId, apiId) => call(`/api/visits/from-testcase/${enc(caseId)}?visitId=${enc(apiId)}`, { method: 'POST' }),
-    // An empty body: a cache-only run. Never maxUsd.
+    // An empty body: never maxUsd, so the server's COPILOT_API_MAX_USD applies (unset = open, 0 = cache only).
     run: (apiId) => call(`${visitPath(apiId)}/run`, json('POST', {})),
     summary: (apiId) => call(visitPath(apiId)),
     list: () => call('/api/visits'),
