@@ -70,6 +70,8 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     assert stages["photo_facts"] == "skipped" and "inspect.json" not in names  # offline: no model, no photo facts
     # 8 grounding ran on the photo answers: every placed file is a photo of this visit, so nothing changed
     assert stages["grounding"] == "done" and "grounding.json" in names
+    assert stages["fact_verification"] == "done" and "verification.json" in names
+    assert res.verification is not None and res.store.snapshot()["evidenceGraph"]["edges"]
     assert res.run["grounding"]["statusChanged"] == 0 and res.run["grounding"]["evidenceDropped"] == 0
     # Only Image items are answered today; nothing else is invented.
     types = {i["type"] for i in res.filled["items"].values()}
@@ -137,3 +139,15 @@ def test_photo_flags_for_unusable_and_unclear_photos():
                                already_flagged={"other.jpg"})
     assert [f["id"].split("-")[1] for f in flags] == ["unusable", "unclear"]
     assert triage.photo_flags([pa("bad.jpg", "unusable")], already_flagged={"bad.jpg"}) == []
+
+
+@needs_checklist
+def test_streamed_photo_facts_are_in_final_checklist(tmp_path):
+    events = []
+    res = run_visit(visit(tmp_path, ["roof1.jpg"]), mode="cascade", llm=FakeLLM(),
+                    out_root=tmp_path / "runs", on_update=events.append)
+    assert res.live is not None and res.verification is not None
+    assert events and [e["revision"] for e in events] == sorted(e["revision"] for e in events)
+    assert any(e.get("write", {}).get("ok") for e in events)
+    assert "evidenceGraph" in res.store.snapshot()
+    assert not res.run["contractErrors"]

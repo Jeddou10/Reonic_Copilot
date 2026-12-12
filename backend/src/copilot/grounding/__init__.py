@@ -5,3 +5,10 @@ the final answers and flags against the visit's sources."""
 from copilot.grounding.verifier import GroundingReport, check_evidence, find_verbatim, verify, verify_answer
 
 __all__ = ["GroundingReport", "check_evidence", "find_verbatim", "verify", "verify_answer"]
+
+# Graph-aware verification extends, rather than replaces, the final grounding stage.
+from .graph import EvidenceGraph
+from .graph_verifier import VerificationReport, verify_answers, verify_facts
+from .live import LiveVerifier, StreamingFactWriter
+
+__all__ += ["EvidenceGraph", "VerificationReport", "verify_answers", "verify_facts", "LiveVerifier", "StreamingFactWriter"]

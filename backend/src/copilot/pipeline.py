@@ -33,7 +33,8 @@ from typing import Any, Literal
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import FactStore, VisitContext
 from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
-from copilot.grounding import GroundingReport
+from copilot.grounding import GroundingReport, LiveVerifier, StreamingFactWriter, VerificationReport, verify_facts
+from copilot.grounding.graph_verifier import SemanticJudge
 from copilot.grounding import verify as ground
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
@@ -106,6 +107,8 @@ class PipelineResult:
     store: FactStore
     run_dir: Path | None
     inspect: inspector.InspectReport | None = None
+    verification: VerificationReport | None = None
+    live: LiveVerifier | None = None
 
 
 class _Timer:
@@ -123,7 +126,8 @@ class _Timer:
 
 def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool = True, inspect: bool = True,
               llm: Any = None, max_usd: float | None = None, out_root: Path | None = OUT_RUNS,
-              workers: int = 4) -> PipelineResult:
+              workers: int = 4, semantic_judge: SemanticJudge | None = None,
+              on_update: Callable[[dict], None] | None = None) -> PipelineResult:
     """Run every implemented stage on one visit. `llm` is injected in tests; otherwise one is made from .env, with
     the machine budget lowered to what is already spent + `max_usd` when given."""
     problems = visit.problems()
@@ -178,11 +182,19 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         "slots", lambda: slotmod.run(analyses, items, {p.name: p for p in visit.photos}, check, out_of_scope,
                                      panel_check), doubleCheck=check is not None, panelCheck=panel_check is not None)
 
+    # Optional streaming mode sends each observation through the same FactStore.
+    descriptions = {a.file: a.description for a in analyses}
+    live = LiveVerifier(store, item_map, items, judge=semantic_judge,
+                        photo_descriptions=descriptions, persist_dir=run_dir) if on_update else None
+    if live is not None:
+        on_update(live.snapshot())
+    writer = StreamingFactWriter(live, on_update) if live is not None else store
+
     # 4 photo facts: the strong model reads only the topics of each photo's categories; digits get a second read
     paths = {p.name: p for p in visit.photos}
     if inspect and mode != "offline":
         report = timer.stage("photo_facts", lambda: inspector.run(
-            analyses, store, paths, llm, workers=workers, panel_check=panel_check,
+            analyses, writer, paths, llm, workers=workers, panel_check=panel_check,
             required_files=slotmod.required_files(slot_results)))
         timer.stages[-1].update(report.summary())
         slotmod.drop_unseen_registers(slot_results, report)  # a meter photo without a seen 2.8.0 register leaves that slot
@@ -191,12 +203,25 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
                              "note": "offline mode" if mode == "offline" else "inspect=False"})
 
+    def finish_verification():
+        if live is not None:
+            on_update(live.refresh())
+            return live.report
+        return verify_facts(store, item_map, photo_descriptions=descriptions, judge=semantic_judge)
+
+    verification = timer.stage("fact_verification", finish_verification)
+
     for name, why in NOT_IMPLEMENTED[:-1]:  # transcript facts, item answering
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 
     # 8 grounding: every answer and flag is checked against this visit's sources before anyone sees it
     answers = slotmod.image_answers(slot_results, items)
+    if live is not None:
+        answers += list(live.snapshot()["items"].values())
     flags, followups = slotmod.flags_and_followups(slot_results)
+    graph_flags, graph_followups = verification.flags_and_followups()
+    flags += graph_flags
+    followups += graph_followups
     flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
     flags += triage.photo_flags(analyses, flagged)
     answers, flags, grounding = timer.stage("grounding", lambda: ground(answers, items, store.context, flags))
@@ -228,13 +253,17 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
                    "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]},
         "photoFacts": report.summary() if report else None,
         "grounding": grounding.summary(),
+        "factVerification": {"rejected": len(verification.rejected), "review": len(verification.review),
+                             "crossTopicConflicts": len(verification.findings)},
         "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                 "newSpendUsd": filled["stats"]["costUsd"]},
         "contractErrors": contract_errors(filled),
     }
     if run_dir is not None:
         _save(run_dir, filled, run, slot_results, store, report, grounding)
-    return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report)
+        (run_dir / "verification.json").write_text(json.dumps(verification.dump(), indent=1, ensure_ascii=False),
+                                                    encoding="utf-8")
+    return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report, verification, live)
 
 
 def _count(analyses: list[PhotoAnalysis], usable: str) -> int:
