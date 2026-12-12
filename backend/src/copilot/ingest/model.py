@@ -47,9 +47,14 @@ class VisitInput:
 
         return load_paths(visit_id, checklist, photos, transcript)
 
-    def problems(self) -> list[str]:
+    def has_inputs(self) -> bool:
+        """Something to analyse: photos, a transcript or a voice note."""
+        return bool(self.photos or self.transcript or self.voice_notes or self.raw_voice_notes)
+
+    def problems(self, *, allow_empty: bool = False) -> list[str]:
         """Everything that makes this input unusable, all at once (empty = usable). `run_visit` refuses a visit with
-        problems before any work."""
+        problems before any work. `allow_empty`: a visit with nothing to analyse yet is fine (the API creates a visit
+        first and takes its files later, POST /api/visits/{id}/inputs)."""
         out = list(self.load_problems)
         out += [f"photo not found: {p}" for p in self.photos if not p.is_file()]
         names = [p.name for p in self.photos]
@@ -64,7 +69,7 @@ class VisitInput:
         out += [f"voice note not found: {path}" for path in self.raw_voice_notes if not path.is_file()]
         out += [f"voice note {path.name} has an unsupported audio format; use {', '.join(sorted(AUDIO_SUFFIXES))}"
                 for path in self.raw_voice_notes if path.suffix.lower() not in AUDIO_SUFFIXES]
-        if not (self.photos or self.transcript or self.voice_notes or self.raw_voice_notes):
+        if not allow_empty and not self.has_inputs():
             skipped = [w for w in self.warnings if w.endswith("; skipped")]
             out.append("nothing to analyse: give photos, a transcript or a voice note"
                        + (f" ({'; '.join(skipped[:5])})" if skipped else ""))
