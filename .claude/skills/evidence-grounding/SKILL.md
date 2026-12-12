@@ -9,7 +9,7 @@ This is what the jury checks first: can a planner see where each answer comes fr
 
 ## Evidence
 - Every `filled` or `conflict` answer has at least one evidence entry (shape in `docs/OUTPUT_CONTRACT.md`).
-- Transcript evidence: 0-based `segments`, `time`, and a **verbatim** `quote`. The grounding verifier checks the quote against the cited segments after normalizing whitespace and case. A quote that fails is dropped; if no evidence remains the status becomes `missing`.
+- Transcript evidence: 0-based `segments`, `time`, and a **verbatim** `quote`. The grounding verifier checks the quote against the cited segments with the same rule the Fact Store uses when the fact is written (`copilot.fusion.quotes`: contiguous existing segments; case, whitespace, Unicode compatibility forms (NFKC), curly quotes and dash variants ignored; whole words and whole numbers only ("5 kWp" never inside "6,5 kWp")). A quote that fails is dropped; if no evidence remains the status becomes `missing`.
 - Photo evidence: `file` must exist in the visit; add a short `note` on what in the photo supports the answer, and optionally a `region`.
 - User corrections are evidence of type `user` and beat everything; the previous value moves to `history`.
 
