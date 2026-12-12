@@ -1624,6 +1624,13 @@ function knownExcerpts(state) {
 function showResult(result) {
   if (result.speakers && Object.keys(result.speakers).length) apiSpeakers = result.speakers;
   api.filled = result.filled;
+  if (result.noteTranscripts !== undefined) {
+    api.noteTranscripts = result.noteTranscripts;
+    const panel = document.querySelector('#house-note-observations');
+    panel.hidden = !api.noteTranscripts.length;
+    panel.querySelector('ul').replaceChildren(...api.noteTranscripts.map((note) =>
+      element('li', '', element('q', '', note.text))));
+  }
   api.costSafety = result.costSafety ?? result.run?.costSafety ?? null;
   api.revision = result.resultRevision ?? result.filled.generatedAt ?? api.revision;
   const next = fieldsFromRun(result.filled, template, { photoSrc: apiPhotoSrc() });
@@ -1689,7 +1696,7 @@ function submitAssistantNote(id, { noteId, file, maxUsd }, onStatus) {
 
 const assistant = mountAssistant(document.querySelector('#site-assistant'), {
   client,
-  state: () => ({ id: api.up ? api.id : null, filled: api.filled, limits: api.noteLimits,
+  state: () => ({ id: api.up ? api.id : null, filled: api.filled, limits: api.noteLimits, transcripts: api.noteTranscripts,
     entries: model?.answers ?? [], selected: model && visitAreas[activeArea] ? areaComponent(visitAreas[activeArea])?.slug : null }),
   submit: submitAssistantNote,
   refresh: (id, note) => apiQueue.then(() => refreshAssistantResult(id, note)),

@@ -106,6 +106,7 @@ def test_post_run_note_updates_checklist_and_replays_without_model_cache(tmp_pat
         assert note["status"] == "applied", note
         assert calls == ["roles", "meeting", "stt", "voice_note"]
         result = client.get(base + "/result").json()
+        assert {"file": note["file"], "text": NOTE} in result["noteTranscripts"]
         assert note["resultRevision"] == result["resultRevision"] != original["resultRevision"]
         assert "roof-pitch" in note["delta"]["changedItemIds"]
         items = result["filled"]["items"]

@@ -37,6 +37,7 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Sat 12 Dec — D8 mic-only recorder: transcript appears in a separate translucent caption; House keeps applied note transcripts even without a matching checklist field. Removed the roof-specific parser. Note-only STT can be configured separately from the initial visit pipeline.
 - Sat 12 Dec — D8 compact assistant: tap the mic, then **Stop & send** to process the memo and refresh the checklist without an audio player. Closing while recording cancels the unsent audio. Uploads, saved notes and alert settings are behind More. The VM pilot permits explicitly requested analysis up to $0.10 per note only.
 
 - Sat 12 Dec — D8 Site Assistant side drawer (`feat/D8-assistant-side`, $0): floating mic button with review badge opens a right drawer / phone bottom sheet (round record button, spend switch, toned notices, icon-toolbar review cards, saved-note chips); the empty area panel shows a clickable checklist overview (`checklist-overview.js`, tested). Cards, flags, 3D view unchanged.
