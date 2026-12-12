@@ -136,6 +136,19 @@ def test_a_hedge_of_the_opposite_value_takes_back_the_speakers_own_statement():
     assert any(q.topic == "pv_existing.present" and q.target == "consultant" for q in store.open_questions())
 
 
+def test_a_planner_edit_settles_a_taken_back_statement():
+    """A user edit beats everything (Refine relies on it): the planner confirming "no panels" fills the item."""
+    store = store_with([("Speaker 2", "No, we don't have panels."),
+                        ("Speaker 2", "Oh, the balcony panel. I think it's still up there.")],
+                       {"Speaker 2": "homeowner"})
+    said(store, "pv_existing.present", False, "stated", 0, "No, we don't have panels.")
+    said(store, "pv_existing.present", True, "hedged", 1, "I think it's still up there.")
+    assert store.claim("pv_existing:main", "pv_existing.present").status == "needs_human"
+    assert store.record_user_correction("pv_existing.present", False, author="planner").ok
+    claim = store.claim("pv_existing:main", "pv_existing.present")
+    assert claim.status == "resolved" and claim.value is False and not claim.cross_source_disagreement
+
+
 def test_a_later_hedge_of_the_same_value_does_not_downgrade_a_statement():
     store = store_with([("Speaker 2", "No, we don't have panels."), ("Speaker 2", "Nothing on the roof, I think.")],
                        {"Speaker 2": "homeowner"})

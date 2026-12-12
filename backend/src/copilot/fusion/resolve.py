@@ -242,7 +242,8 @@ def resolve_topic(
 
     # D3: the speaker of a winning statement later hedged the opposite value ("No, we don't have panels." ... "I think
     # it's still up there."): they took it back, so a person must confirm (a-001 #59/#60)
-    retraction = _retraction(topic, win, opposed, ctx, text_judge)
+    # A planner's edit beats everything (Refine relies on it): it settles a taken-back statement too
+    retraction = _retraction(topic, win, opposed, ctx, text_judge) if winner.source != "user" else None
     if retraction is not None:
         said_, hedged = retraction
         claim.status = "needs_human"
