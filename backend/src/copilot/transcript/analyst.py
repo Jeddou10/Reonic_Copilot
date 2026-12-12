@@ -16,7 +16,7 @@ from copilot.fusion.localized import (
     needs_quantity_review,
 )
 from copilot.fusion.models import Evidence, ExtractedBy, FactIn, SpeakerRoleName
-from copilot.fusion.normalize import norm_text, roundtrip_readings
+from copilot.fusion.normalize import SPELLING_LEADS, SPELLING_WORDS, norm_text, roundtrip_readings
 from copilot.llm import LLM, BudgetExceeded, LLMConfigError, load_prompt
 from copilot.llm.client import LLMTextError
 from copilot.transcript.models import FactBatch, FactCandidate, RoleBatch
@@ -248,18 +248,21 @@ def _id_cued(turn: Turn, context: tuple[Turn, int] | None, allowed: dict[str, Tu
             and any(METER_WORD.search(t.text) for t in [*talk, *near]))
 
 
-SPELLED_AS = re.compile(r"\b([^\W\d_])\b,?\s+(?:like|as in|wie|comme)\s+([^\W\d_]+)", re.IGNORECASE)
-"""A letter confirmed with a spelling-alphabet word: "O, like Otto", "L as in Ludwig"."""
-ID_UNSURE = re.compile(r"\b(?:sure|unsure|unclear|guess|read|readable|digit|letter|sicher|lesbar|ziffer)\b",
-                       re.IGNORECASE)
-"""A later remark on an id that doubts it ("not sure about the last digit"), unlike "they're zeros, not letters"."""
+SPELLED_AS = re.compile(r"\b([^\W\d_])\b,?\s+(?:as in|" + "|".join(sorted(SPELLING_LEADS)) + r"),?\s+([^\W\d_]+)",
+                        re.IGNORECASE)
+"""A letter confirmed with a spelling-alphabet word: "O, like Otto", "L as in Ludwig" (fusion SPELLING_WORDS only)."""
+ID_CONFIRMED = re.compile(r"^\W*(?:(?:yes|ja|right|okay|ok)\W+)*(?:(?:it|that|this)\s+)?(?:matches|is correct|stimmt)\W*$|"
+                          r"^\W*(?:they(?:'re| are)|these are|those are|it'?s|that'?s)\s+(?:all\s+)?"
+                          r"(?:zeros?|digits|numbers),?\s+not\s+(?:letters|o'?s)\W*$", re.IGNORECASE)
+"""The only later sentences that may carry a correction word after an id: a confirmation of the reading."""
 
 
 def spoken_ids(text: str) -> list[str]:
     """Identifiers spelled out character by character ("One E S Y, one one six one" -> "1ESY1161"): runs of digit
     words, digits and single letters within one sentence, at least 6 characters with a digit. A spelling-alphabet
     word after a letter that starts with it ("O, like Otto") is part of that letter."""
-    text = SPELLED_AS.sub(lambda m: m.group(1) if m.group(2)[0].lower() == m.group(1).lower() else m.group(0), text)
+    text = SPELLED_AS.sub(lambda m: m.group(1) if m.group(2).lower() in SPELLING_WORDS
+                          and m.group(2)[0].lower() == m.group(1).lower() else m.group(0), text)
     runs, run = [], ""
     for tok in [*re.findall(r"[^\W_]+|[.;:!?]", text), "."]:
         low = tok.lower()
@@ -275,9 +278,9 @@ def spoken_ids(text: str) -> list[str]:
 
 
 def _id_not_corrected(text: str, value: str) -> bool:
-    """No correction touches the id: no correction cue at all, or the id is the only one in the turn and the cue is
-    in a later sentence without a number or a doubt ("... three six eight. Yes, matches. They're zeros, not
-    letters."). "1ESY..., no sorry, 1ESZ..." has two ids; "..., not sure about the last digit" doubts it."""
+    """No correction touches the id: no correction cue at all, or the id is the only one in the turn and every later
+    sentence with a cue only confirms the reading ("... three six eight. Yes, matches. They're zeros, not letters.").
+    Anything else with a cue refuses it: "Sorry, that's the gas meter.", "Sorry, the Y is a Z.", a second id."""
     if not CORRECTION.search(text):
         return True
     written = {w.upper() for w in re.findall(r"(?<!\w)(?=[^\W_]*\d)[^\W_]{6,}(?!\w)", text)}
@@ -285,11 +288,8 @@ def _id_not_corrected(text: str, value: str) -> bool:
         return False
     sentences = re.split(r"(?<=[.!?])\s+", text)
     at = next(i for i, part in enumerate(sentences) if value in spoken_ids(part) or value in part.upper())
-    return not any(CORRECTION.search(part) for part in sentences[:at + 1]) and not any(
-        CORRECTION.search(part) and (re.search(r"\d", part) or spoken_ids(part) or HEDGE.search(part)
-                                     or ID_UNSURE.search(part)
-                                     or any(w in DIGIT_WORDS for w in re.findall(r"\w+", part.lower())))
-        for part in sentences[at + 1:])
+    return not any(CORRECTION.search(part) for part in sentences[:at + 1]) and all(
+        ID_CONFIRMED.match(part) for part in sentences[at + 1:] if CORRECTION.search(part))
 
 
 def _about_neighbours(topic) -> bool:

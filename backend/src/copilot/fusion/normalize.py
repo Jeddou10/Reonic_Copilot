@@ -661,6 +661,10 @@ def parse_number(value: Any, unit: str | None = None, year: bool = False) -> tup
 # ----------------------------------------------------------------------------------------------------------- ids
 
 _ID_DIGIT_WORDS = {k: str(v) for k, v in UNITS.items()}
+SPELLING_WORDS = frozenset(
+    ["alfa", "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliett", "juliet", "kilo", "lima", "mike", "november", "oscar", "papa", "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey", "whisky", "xray", "yankee", "zulu", "anton", "berta", "caesar", "cäsar", "charlotte", "dora", "emil", "friedrich", "fritz", "gustav", "heinrich", "ida", "julius", "kaufmann", "konrad", "ludwig", "martha", "nordpol", "otto", "paula", "quelle", "richard", "samuel", "siegfried", "theodor", "ulrich", "viktor", "wilhelm", "xanthippe", "ypsilon", "zacharias", "zeppelin"])
+"""Spelling-alphabet words (NATO, German DIN 5009) that may confirm a spelled letter: "O, like Otto"."""
+SPELLING_LEADS = frozenset({"like", "wie", "comme"})
 
 
 def parse_spelled_id(text: str, max_candidates: int = 16) -> tuple[str | None, list[str]]:
@@ -701,9 +705,9 @@ def parse_spelled_id(text: str, max_candidates: int = 16) -> tuple[str | None, l
         elif len(t) == 1:
             pieces.append(([t.upper()], t))
             # a spelling-alphabet word confirms the letter: "O, like Otto", "L as in Ludwig", "O wie Otto"
-            lead = 2 if nxt == "as" and k + 2 < len(toks) and toks[k + 2] == "in" else 1 if nxt in {"like", "wie"} else 0
+            lead = 2 if nxt == "as" and k + 2 < len(toks) and toks[k + 2] == "in" else 1 if nxt in SPELLING_LEADS else 0
             word = toks[k + 1 + lead] if lead and k + 1 + lead < len(toks) else ""
-            if t.isalpha() and len(word) > 1 and word[0] == t:
+            if t.isalpha() and word in SPELLING_WORDS and word[0] == t:
                 k += lead + 1
         else:
             pieces.append(None)

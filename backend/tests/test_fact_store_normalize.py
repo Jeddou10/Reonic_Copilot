@@ -96,3 +96,4 @@ def test_spelled_id_with_a_spelling_alphabet_word():
     assert parse_spelled_id(text)[0] == "1LOG0065013377"
     assert parse_spelled_id("L as in Ludwig, one two three four")[0] == "L1234"
     assert parse_spelled_id("B, like Otto, one two three four five")[0] == "12345"
+    assert parse_spelled_id("one E S, like seven two three four five")[0] != "1ES2345"  # seven is a digit

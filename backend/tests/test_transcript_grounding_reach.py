@@ -152,6 +152,11 @@ def test_an_id_confirmed_with_not_in_a_later_sentence_is_kept():
     "The meter number is one E S Y one one six one two zero, no sorry, one E S Z one one six one two zero.",
     "The meter number is one E S Y one one six one two zero. Not sure about the last digit.",
     "Not the house meter. The meter number is one E S Y one one six one two zero.",
+    # review of PR #83: corrections without a digit or a doubt word
+    "The meter number is one E S Y one one six one two zero. Sorry, that's the gas meter.",
+    "The meter number is one E S Y one one six one two zero. Sorry, the Y is a Z.",
+    "The meter number is one E S Y one one six one two zero. Actually, ignore that.",
+    "The meter number is one E S Y one one six one two zero. Sorry, the last character might be a B.",
 ])
 def test_an_id_with_a_correction_or_doubt_stays_refused(turn):
     store, report = _run([INSTALLER, OWNER, ("I", turn)], [
@@ -167,3 +172,15 @@ def test_a_letter_spelled_with_a_spelling_alphabet_word_is_read():
         candidate(2, quote, topic="meter.number", value="1LOG0065013377", object_key="workshop")])
     assert [f.value for f in store.facts.values()] == ["1LOG0065013377"], report.refused
     assert analyst.spoken_ids("B, like Otto, one two three four five six.") == ["123456"]  # Otto is no B
+
+
+
+@pytest.mark.parametrize(("quote", "wrong"), [
+    ("one E S, like seven two three four five", "1ES2345"),
+    ("three F like five five two one nine four four", "3F521944"),
+])
+def test_a_digit_word_after_like_is_never_a_spelling_word(quote, wrong):
+    """Review of PR #83: "E S, like seven ..." must not lose the 7."""
+    store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {quote}.")], [
+        candidate(2, quote, topic="meter.number", value=wrong)])
+    assert not store.facts, report.refused
