@@ -1,7 +1,8 @@
 // Checks the visit list in visits.js against Reonic's checklist template:
 //   1. every field names a real checklist item, and every choice is one of its options,
 //   2. each visit lands in the stage the board should show,
-//   3. no visit has a signature filled in.
+//   3. no visit has a signature filled in,
+//   4. the board actions: "marked ready" override, delete and undo in the tab store.
 // Run: node test-visits.mjs
 
 import { readFileSync } from 'node:fs';
@@ -68,6 +69,52 @@ check('the KPIs add up', () => {
   assert.equal(summary.kpis.thisWeek, visits.filter((visit) => visit.date >= '2026-12-07').length);
   assert.equal(summary.kpis.copilotShare, 1);
   assert.equal(Math.round(summary.kpis.avgMinutes), 9);
+});
+
+check('marked ready on the board: Ready with its open issues counted, back to review without the mark', () => {
+  const becker = visits.find((visit) => visit.id === 'becker');
+  const model = buildModel(template, becker.fields, { warn: () => {} });
+  assert.equal(visitStage({ ...becker, readyAt: '2026-12-12T10:00:00Z' }, model), 'ready');
+  assert.equal(visitStage({ ...becker, readyAt: '2026-12-12T10:00:00Z', sentAt: '2026-12-12T11:00:00Z' }, model), 'sent');
+  assert.equal(visitStage({ ...becker, readyAt: null, sentAt: '2026-12-12T11:00:00Z' }, model), 'review');
+  const [card] = boardSummary(template, [{ ...becker, readyAt: '2026-12-12T10:00:00Z' }]).cards;
+  assert.deepEqual([card.stage, card.issues, card.markedReady], ['ready', 13, true]);
+  assert.equal(boardSummary(template, [becker]).cards[0].markedReady, false);
+});
+
+// visit-store.js keeps the tab's state in sessionStorage: a Map stands in for it here.
+const memory = new Map();
+globalThis.sessionStorage = {
+  getItem: (key) => memory.get(key) ?? null,
+  setItem: (key, value) => memory.set(key, String(value)),
+  removeItem: (key) => memory.delete(key),
+};
+const store = await import('./visit-store.js');
+
+check('board actions in the tab store: ready override, back to review, delete and undo', () => {
+  store.resetChanges();
+  store.setReady('becker', '2026-12-12T10:00:00Z');
+  store.setSent('becker', '2026-12-12T11:00:00Z');
+  assert.deepEqual([store.findVisit('becker').readyAt, store.findVisit('becker').sentAt], ['2026-12-12T10:00:00Z', '2026-12-12T11:00:00Z']);
+  store.backToReview('becker');
+  assert.deepEqual([store.findVisit('becker').readyAt, store.findVisit('becker').sentAt], [null, null]);
+  // A sample is hidden in this tab only, and comes back with its changes.
+  store.setReady('fischer', 'x');
+  store.removeVisit('fischer');
+  assert.equal(store.findVisit('fischer'), undefined);
+  assert.ok(store.isDeleted('fischer'));
+  assert.equal(store.allVisits().length, visits.length - 1);
+  store.restoreVisit('fischer');
+  assert.equal(store.findVisit('fischer').readyAt, 'x');
+  assert.ok(!store.isDeleted('fischer'));
+  // A visit created in this tab (or through the API) is dropped with its changes.
+  store.addVisit({ ...visits[0], id: 'brandl-abc', apiId: 'brandl-abc' });
+  store.setReady('brandl-abc', 'y');
+  store.removeVisit('brandl-abc');
+  assert.equal(store.findVisit('brandl-abc'), undefined);
+  assert.ok(store.isDeleted('brandl-abc') && !store.isSample('brandl-abc') && store.isSample('becker'));
+  assert.equal(store.allVisits().length, visits.length);
+  store.resetChanges();
 });
 
 console.log(`\n${passed} checks passed`);

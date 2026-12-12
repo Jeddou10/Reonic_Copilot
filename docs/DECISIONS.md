@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Board card actions: mark ready anyway, send, move back, delete (D3)
+
+- **Decided:** every board card gets a "⋯" button (top right over the photo, outside the card link) that opens a small menu (popover; bottom sheet under 560 px; arrow keys, Escape returns focus): Open visit, Mark ready for planner (Needs review only, after a confirmation naming the open issues; disabled with a reason while processing), Send to planner, Move back to Ready / to review, Delete visit…. "Mark ready" is a manual override `readyAt` in `visit-store.js`; `visitStage` puts such a visit under Ready (or Sent) and the card shows "marked ready · N open"; "Move back to review" clears it and `sentAt`. Dropping a card on Ready uses the same confirmation instead of the old refusal toast. Delete: API visits through the new `DELETE /api/visits/{id}` (204, 404 unknown, 409 while a run, rebuild, edit or voice note is queued or running; removes the manifest first, then `out/visits/<id>/` and the recorded latest run/refine folders inside `out/runs/<id>/`); sample visits from `visits.js` are hidden in this tab with an Undo toast and come back when the tab closes; simulated visits made in the tab are dropped from `state.created`. A deleted visit's URL says "This visit was deleted" with a link back.
+- **Why:** the user asked to delete a visit and to make it ready for the planner from the board. Marking ready while issues are open is the installer's call, so it is confirmed and stays visible on the card instead of hiding the count. Deleting API visits for real keeps `out/` from filling up with rehearsal visits.
+- **Rejected:** a delete that only hides API visits (they came back after a reload through `GET /api/visits`); removing the whole `out/runs/<id>/` folder (a test-case id such as `c-001` is shared with CLI runs, so only the run folders the visit's manifest names are removed); a soft-delete flag in the manifest (more states for every endpoint to respect, for no demo benefit).
+- Owner: D3 frontend + A5 API (`feat/D3-board-actions`).
+
 ## 2026-12-12 — D7 intake stores pending evidence before processing
 
 - **Decided:** FastAPI stores each channel's submissions in the same SQLite feed with original media in the API's existing output tree. A private browser session scopes each visit page's feed. WhatsApp joins it with an expiring single-use link. Structured Responses and transcription reuse the budgeted LLM wrapper.

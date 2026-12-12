@@ -24,6 +24,8 @@ export function visitCard(template, visit) {
     byCopilot: stats.byCopilot,
     issues: stats.issues.length,
     conflicts: stats.issues.filter(({ field }) => field.status === 'Conflicting').length,
+    // Ready or sent by the installer's override although issues are still open.
+    markedReady: Boolean(visit.readyAt) && visit.pipeline === 'done' && stats.issues.length > 0,
   };
 }
 
