@@ -40,9 +40,9 @@ from copilot.checklist import engine as checklist_engine
 from copilot.config import REPO_ROOT, settings
 from copilot.flags import rules as flag_rules
 from copilot.fusion import FactStore, VisitContext, crosscheck
-from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
 from copilot.grounding import GroundingReport
 from copilot.grounding import verify as ground
+from copilot.ingest import PHOTO_SUFFIXES, VisitInput, create_store, slug_visit_id  # noqa: F401  re-exported
 from copilot.llm import BudgetExceeded, LLMConfigError, TranscriptionError
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
@@ -54,62 +54,7 @@ from copilot.transcript import analyst, voice_notes
 PIPELINE_VERSION = "0.2.0"
 OUT_RUNS = REPO_ROOT / "out" / "runs"
 SCHEMA_PATH = REPO_ROOT / "contracts" / "filled_checklist.schema.json"
-PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 Mode = Literal["offline", "model", "cascade"]
-
-# ------------------------------------------------------------------------------------------------ input
-
-@dataclass
-class VisitInput:
-    visit_id: str
-    checklist: dict
-    photos: list[Path]
-    transcript: Path | None = None
-    voice_notes: dict[Path, Path] = field(default_factory=dict)
-    """Audio file -> its speech-to-text JSON."""
-    raw_voice_notes: list[Path] = field(default_factory=list)
-    voice_languages: tuple[str, ...] = ()
-
-    @classmethod
-    def from_visit_json(cls, path: Path) -> VisitInput:
-        """A test-case visit.json (data/testcases/<id>/visit.json); its paths are relative to the repo."""
-        path = Path(path)
-        v = json.loads(path.read_text(encoding="utf-8"))
-        notes = {REPO_ROOT / n["audio"]: REPO_ROOT / n["transcript"] for n in v.get("voiceNotes", [])
-                 if isinstance(n, dict) and n.get("audio") and n.get("transcript")}
-        return cls(visit_id=v.get("visitId", path.parent.name),
-                   checklist=json.loads((REPO_ROOT / v["checklist"]).read_text(encoding="utf-8")),
-                   photos=[REPO_ROOT / p for p in v.get("photos", [])],
-                   transcript=REPO_ROOT / v["transcript"] if v.get("transcript") else None, voice_notes=notes)
-
-    @classmethod
-    def from_paths(cls, visit_id: str, checklist: Path | None, photos: list[Path],
-                   transcript: Path | None = None) -> VisitInput:
-        """Photos may be files or folders (every image inside, sorted by name)."""
-        files: list[Path] = []
-        for p in map(Path, photos):
-            files += sorted(f for f in p.iterdir() if f.suffix.lower() in PHOTO_SUFFIXES) if p.is_dir() else [p]
-        data = {"type": "transcript-only", "blocks": []}
-        if checklist is not None:
-            data = json.loads(Path(checklist).read_text(encoding="utf-8"))
-        return cls(visit_id=visit_id, checklist=data, photos=files, transcript=Path(transcript) if transcript else None)
-
-    def problems(self) -> list[str]:
-        out = [f"photo not found: {p}" for p in self.photos if not p.is_file()]
-        names = [p.name for p in self.photos]
-        out += [f"two photos share the file name {n}" for n in sorted({n for n in names if names.count(n) > 1})]
-        if self.transcript and not self.transcript.is_file():
-            out.append(f"transcript not found: {self.transcript}")
-        for audio, sidecar in self.voice_notes.items():
-            if not audio.is_file():
-                out.append(f"voice note not found: {audio}")
-            if not sidecar.is_file():
-                out.append(f"voice note transcript not found: {sidecar}")
-        out += [f"voice note not found: {path}" for path in self.raw_voice_notes if not path.is_file()]
-        names = [p.name for p in [*self.voice_notes, *self.raw_voice_notes]]
-        out += [f"two voice notes share the filename {n}" for n in sorted({n for n in names if names.count(n) > 1})]
-        return out
-
 
 # ------------------------------------------------------------------------------------------------ result
 
@@ -295,16 +240,16 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     if mode != "offline" and llm is None:
         llm = make_llm(mode, max_usd)
     log_before = len(llm.costs.records()) if llm is not None and hasattr(llm, "costs") else 0
-    run_dir = out_root / visit.visit_id / datetime.now().strftime("%Y%m%d-%H%M%S-%f") if out_root is not None else None
+    # the folder name is the slugged id, so the run folder always stays inside out_root
+    run_dir = (out_root / slug_visit_id(visit.visit_id) / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+               if out_root is not None else None)
 
     # 1 ingest: the item-topic map (and its product scopes) is built for this checklist, never read from the example
     def ingest():
-        items = flatten_checklist(visit.checklist)
-        item_map, report = build_item_topic_map(items)
-        ctx = VisitContext.from_files(visit.transcript, visit.photos, visit_id=visit.visit_id,
-                                      voice_notes=visit.voice_notes or None)
-        recordings = _ingest_recordings(visit, ctx, None if mode == "offline" else llm, run_dir, cache_only=max_usd == 0)
-        return items, item_map, report, FactStore(ctx, required_topics=item_map.required_topics(items)), recordings
+        ing = create_store(visit)  # copilot.ingest.store
+        recordings = _ingest_recordings(visit, ing.store.context, None if mode == "offline" else llm, run_dir,
+                                        cache_only=max_usd == 0)
+        return ing.items, ing.item_map, ing.map_report, ing.store, recordings
 
     items, item_map, map_report, store, recordings = timer.stage(
         "ingest", ingest, photos=len(visit.photos), transcript=visit.transcript.name if visit.transcript else None,
@@ -377,7 +322,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     run = {
         "visitId": visit.visit_id, "pipelineVersion": PIPELINE_VERSION, "startedAt": filled["generatedAt"],
         "mode": mode, "doubleCheck": check is not None, "maxUsd": max_usd, "stages": timer.stages,
-        "warnings": (slot_warnings + [f"item-topic map: {p}" for p in map_report.problems]
+        "warnings": (visit.warnings + slot_warnings + [f"item-topic map: {p}" for p in map_report.problems]
                      + [f"Voice note {r['file']}: {r['reason']}" for r in recordings if r["status"] != "ready"]
                      + (["Transcript analysis was incomplete; see transcript_analysis.json."] if talk and talk.errors else [])),
         "voiceNotes": recordings,
@@ -482,8 +427,8 @@ def main(argv: list[str] | None = None) -> int:
         visit = VisitInput.from_paths(args.visit_id, checklist, args.photos or [], args.transcript)
     else:
         ap.error("give a visit.json, --photos, --transcript, or --voice-note")
-    visit.raw_voice_notes = args.voice_note
-    visit.voice_languages = tuple(args.language)
+    visit.raw_voice_notes = [*visit.raw_voice_notes, *args.voice_note]  # a visit.json may list recordings too
+    visit.voice_languages = tuple(args.language) or visit.voice_languages
     res = run_visit(visit, mode=args.mode, double_check=not args.no_double_check, inspect=not args.no_inspect,
                     max_usd=args.max_usd)
     r = res.run
