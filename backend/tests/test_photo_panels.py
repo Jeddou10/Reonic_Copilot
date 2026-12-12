@@ -113,7 +113,46 @@ def test_thermal_verdict_drops_a_pv_reading_and_keeps_the_count():
 def test_unclear_verdict_lowers_panel_facts_to_low_certainty():
     facts = [f("solar_thermal.present", "true"), f("roof.tile_type", "slate")]
     out, _ = I.adjust_for_panels(facts, P.PanelVerdict("unclear", "cues not decisive"), ASKED)
-    assert [x.certainty for x in out] == ["low", "high"]
+    assert [(x.topic, x.seen, x.certainty) for x in out] == [
+        ("solar_thermal.present", "present", "low"), ("roof.tile_type", "present", "high"),
+        ("pv_existing.present", "present", "low")]
+
+
+def test_unclear_verdict_drops_the_photos_absent_readings_of_either_kind():
+    facts = [f("solar_thermal.present", "true"), f("pv_existing.present", "false", "absent")]
+    out, dropped = I.adjust_for_panels(facts, P.PanelVerdict("unclear", "no cell grid, no pipes"), ASKED)
+    assert {(x.topic, x.seen, x.certainty) for x in out} == {("solar_thermal.present", "present", "low"),
+                                                            ("pv_existing.present", "present", "low")}
+    assert dropped == [("pv_existing.present=absent: panels of unclear kind are visible "
+                        "(panel check: unclear (no cell grid, no pipes))")]
+
+
+def test_unclear_panel_photo_is_not_outvoted_into_a_confident_no_pv(tmp_path):
+    """Pipeline run 2026-12-12: the PV roof 1q04fs (panel check unclear) said 'no PV' and 7 other roofs agreed,
+    so pv_existing.present was resolved False at 0.99. It must stay open for a human instead."""
+    from test_photo_inspect import FakeLLM, make_photos, vlm
+
+    paths = make_photos(tmp_path, ["unclear.jpg", "a.jpg", "b.jpg"])
+    llm = FakeLLM({"unclear.jpg": vlm([f("solar_thermal.present", "true"), f("pv_existing.present", "false", "absent")]),
+                   "a.jpg": vlm([f("pv_existing.present", "false", "absent")]),
+                   "b.jpg": vlm([f("pv_existing.present", "false", "absent")])})
+    store = FactStore(VisitContext.from_files(None, list(paths.values()), visit_id="t"))
+    I.run([analysis(n, ["roof_overview"]) for n in paths], store, paths, llm,
+          panel_check=lambda p: P.PanelVerdict("unclear", "no cell grid, no pipes"))
+    claim = store.claim("pv_existing:main", "pv_existing.present")
+    assert claim.status == "conflict" and claim.value is None
+
+
+def test_unclear_panel_photo_alone_goes_to_a_human(tmp_path):
+    from test_photo_inspect import FakeLLM, make_photos, vlm
+
+    paths = make_photos(tmp_path, ["unclear.jpg"])
+    llm = FakeLLM({"unclear.jpg": vlm([f("solar_thermal.present", "true"), f("pv_existing.present", "false", "absent")])})
+    store = FactStore(VisitContext.from_files(None, list(paths.values()), visit_id="t"))
+    I.run([analysis("unclear.jpg", ["roof_overview"])], store, paths, llm,
+          panel_check=lambda p: P.PanelVerdict("unclear", "cues not decisive"))
+    for entity, topic in (("pv_existing:main", "pv_existing.present"), ("solar_thermal:main", "solar_thermal.present")):
+        assert store.claim(entity, topic).status == "needs_human"
 
 
 def test_inspector_runs_the_panel_check_only_when_panels_are_claimed(tmp_path):
