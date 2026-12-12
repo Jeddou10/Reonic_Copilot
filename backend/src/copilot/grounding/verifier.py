@@ -20,6 +20,9 @@ For every `ItemAnswer` (contracts/filled_checklist.schema.json) and every flag:
   5. A conflict whose other side lost all its evidence -> `needs_human` (never silently `filled`).
   6. `filled` with confidence below `MIN_CONFIDENCE`, or not a number in [0, 1] -> `needs_human`.
   `missing` and `not_applicable` carry no confidence. A second answer for the same item is removed.
+- **Flags:** a flag keeps only its verified evidence. A flag that had evidence and lost all of it is removed (its text
+  rests on that evidence) and listed in `removed_flags`; a flag that never had any (a missing photo or measurement)
+  stays.
 
 Fact-level invariants already run when a fact is written (copilot.fusion.verify); this stage checks what reaches
 the planner. Every change is listed in the report, so the UI and the eval can show what was caught.
@@ -61,15 +64,18 @@ class GroundingReport:
     """{itemId, from, to, reason} for every status change, and {itemId, fix} for value repairs."""
     removed_items: list[dict[str, str]] = field(default_factory=list)
     """{itemId, reason}: answers for items that are not in the checklist."""
+    removed_flags: list[dict[str, str]] = field(default_factory=list)
+    """{flagId, reason}: flags whose every evidence entry was dropped."""
 
     def summary(self) -> dict[str, Any]:
         return {"evidenceChecked": self.checked, "evidenceDropped": len(self.dropped),
                 "statusChanged": sum("to" in c for c in self.changes),
-                "valuesRepaired": sum("fix" in c for c in self.changes), "answersRemoved": len(self.removed_items)}
+                "valuesRepaired": sum("fix" in c for c in self.changes), "answersRemoved": len(self.removed_items),
+                "flagsRemoved": len(self.removed_flags)}
 
     def dump(self) -> dict[str, Any]:
         return {"summary": self.summary(), "dropped": self.dropped, "changes": self.changes,
-                "removedItems": self.removed_items}
+                "removedItems": self.removed_items, "removedFlags": self.removed_flags}
 
 
 # ------------------------------------------------------------------------------------------------ evidence
@@ -302,7 +308,8 @@ def verify_answer(answer: dict, item: dict, ctx: VisitContext, report: Grounding
 
 def verify(answers: list[dict], items: list[dict], ctx: VisitContext,
            flags: list[dict] | None = None) -> tuple[list[dict], list[dict], GroundingReport]:
-    """(answers, flags, report). Answers for items not in the checklist are removed; flags keep only verified evidence."""
+    """(answers, flags, report). Answers for items not in the checklist are removed; flags keep only verified evidence,
+    and a flag that lost all its evidence is removed."""
     report = GroundingReport()
     by_id = {i["id"]: i for i in items}
     out, seen = [], set()
@@ -320,6 +327,10 @@ def verify(answers: list[dict], items: list[dict], ctx: VisitContext,
     checked_flags = []
     for f in flags or []:
         f = copy.deepcopy(f)
+        had = bool(f.get("evidence"))
         f["evidence"] = _verify_list(f.get("evidence"), ctx, f"flag {f.get('id')}", report)
+        if had and not f["evidence"]:  # an ungrounded warning never reaches the planner
+            report.removed_flags.append({"flagId": str(f.get("id")), "reason": "no verified evidence left"})
+            continue
         checked_flags.append(f)
     return out, checked_flags, report

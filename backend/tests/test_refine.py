@@ -1,6 +1,8 @@
 """Stage 10 Refine: planner edits and added photos, rerun only what changed. Offline runs, no model calls."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from copilot.config import REPO_ROOT
@@ -219,3 +221,32 @@ def test_review_edit_on_a_hidden_item_is_kept_in_history():
     assert a["history"][-1]["value"] == {"text": "123 and 456"} and "returns if the condition changes" in a["note"]
     assert rep.hidden_edits[0]["itemId"] == both["id"]
     assert new.run["contractErrors"] == []
+
+
+def test_flag_without_verified_evidence_is_removed_in_run_and_refine(monkeypatch, tmp_path):
+    """Grounding removes a flag that lost all its evidence (here: a photo not in the visit) in the first run and in
+    Refine alike; a gap flag without evidence stays. Refine's flagsRemoved lists only flags the edit removed."""
+    from copilot.flags import rules as flag_rules
+
+    real = flag_rules.run
+
+    def with_extra(*args, **kwargs):
+        flags, followups = real(*args, **kwargs)
+        ghost = {"id": "rule-ghost", "level": "high", "category": "safety", "text": "t", "itemIds": [],
+                 "evidence": [{"type": "photo", "file": "ghost.jpg"}], "suggestedAction": "a"}
+        gap = {"id": "rule-gap", "level": "low", "category": "missing", "text": "t", "itemIds": [],
+               "evidence": [], "suggestedAction": "a"}
+        return [*flags, ghost, gap], followups
+
+    monkeypatch.setattr(flag_rules, "run", with_extra)
+    base = run_visit(VisitInput.from_visit_json(VISIT), mode="offline", out_root=tmp_path)
+    ids = {f["id"] for f in base.filled["flags"]}
+    assert "rule-ghost" not in ids and "rule-gap" in ids
+    assert base.run["grounding"]["flagsRemoved"] == 1
+    dump = json.loads((base.run_dir / "grounding.json").read_text(encoding="utf-8"))
+    assert dump["removedFlags"] == [{"flagId": "rule-ghost", "reason": "no verified evidence left"}]
+    listed = item_by(base, "Is the building listed", "Radio")
+    new, rep = refine(base, [Edit(listed["id"], author="Planner", value={"partIds": [part(listed, "yes")]})],
+                      mode="offline")
+    assert "rule-ghost" not in {f["id"] for f in new.filled["flags"]} and new.run["grounding"]["flagsRemoved"] == 1
+    assert "rule-ghost" not in rep.flags_removed and "rule-gap" not in rep.flags_removed
