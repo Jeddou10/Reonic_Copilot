@@ -1097,3 +1097,7 @@ dialog::backdrop { background: #0f172aa6; }
   .inputs-body { padding: 14px 16px; }
   .camera-view { aspect-ratio: 3 / 4; max-height: 58dvh; }
 }
+
+.assistant-fab .assistant-fab-icon { background: #a63d12; outline: 2px solid #ffbe69; }
+.assistant-fab[data-recording="true"] .assistant-fab-icon { background: var(--red); }
+.assistant-live-text { overflow-wrap: anywhere; }

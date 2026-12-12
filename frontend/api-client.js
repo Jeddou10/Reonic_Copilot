@@ -328,6 +328,7 @@ export function createClient({ fetchFn = (...args) => fetch(...args), wait = sle
     transcript: (apiId) => call(`${visitPath(apiId)}/transcript`),
     voiceNotes: (apiId) => call(notePath(apiId)),
     voiceNote: (apiId, noteId) => call(notePath(apiId, noteId)),
+    voiceNoteTranscript: (apiId, noteId) => call(`${notePath(apiId, noteId)}/transcript`),
     voiceNoteAudio: (apiId, noteId) => `${notePath(apiId, noteId)}/audio`,
     retryVoiceNote: (apiId, noteId, maxUsd = 0) => call(`${notePath(apiId, noteId)}/retry`,
       json('POST', maxUsd > 0 ? { maxUsd } : {})),

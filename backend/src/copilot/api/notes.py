@@ -84,6 +84,9 @@ def note_llm(max_usd: float) -> LLM:
 
 
 def analyse(prev, path: Path, llm: LLM, *, cache_only: bool, progress) -> MemoEvidence:
+    if not cache_only and (not llm.cfg.copilot_text_model or not all(isfinite(p) and p > 0 for p in (
+            llm.cfg.copilot_text_price_in_per_m, llm.cfg.copilot_text_price_out_per_m))):
+        raise NoteNotAnalysed("Text analysis is not configured; no speech transcription was purchased.")
     sidecar = path.parent / "transcript.json"
     try:
         if sidecar.is_file():

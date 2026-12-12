@@ -167,10 +167,10 @@
       <div class="assistant-body">
         <div class="assistant-recorder">
           <button class="assistant-mic" type="button" data-assistant="record" aria-label="Record a note" title="Record a note"><span data-aicon="mic"></span></button>
-          <button class="assistant-mic assistant-mic-stop" type="button" data-assistant="stop" aria-label="Stop recording" title="Stop recording" hidden><span data-aicon="stop"></span></button>
+          <button class="assistant-mic assistant-mic-stop" type="button" data-assistant="stop" aria-label="Stop &amp; send" title="Stop &amp; send" hidden><span data-aicon="stop"></span></button>
           <div class="assistant-recorder-text">
             <p class="assistant-recorder-title">Record a note</p>
-            <p class="assistant-hint">A short installer note, not the whole conversation. Nothing uploads until you send it.</p>
+            <p class="assistant-hint">A short installer note, not the whole conversation. Stop &amp; send uploads the recording.</p>
             <p class="assistant-timer" role="timer" aria-label="Recording duration" hidden></p>
           </div>
           <button class="assistant-small-button" type="button" data-assistant="upload" aria-label="Upload audio" title="Upload an audio file"><span data-aicon="upload"></span><span>Upload</span></button>
@@ -178,18 +178,14 @@
         </div>
         <p class="assistant-context" hidden><span data-aicon="help"></span><span></span></p>
         <div class="assistant-draft" hidden>
-          <audio controls preload="metadata" aria-label="Preview your unsent note"></audio>
           <div class="assistant-draft-actions">
             <button class="assistant-send" type="button" data-assistant="send"><span data-aicon="send"></span><span>Send note</span></button>
             <button class="assistant-small-button" type="button" data-assistant="rerecord" title="Record again"><span data-aicon="redo"></span><span>Re-record</span></button>
             <button class="assistant-icon-button" type="button" data-assistant="discard" aria-label="Discard this note" title="Discard"><span data-aicon="trash"></span></button>
           </div>
         </div>
-        <label class="assistant-budget" hidden>
-          <input type="checkbox" role="switch">
-          <span class="assistant-switch" aria-hidden="true"></span>
-          <span class="assistant-budget-label"><span class="assistant-budget-text"></span><small>Off after each send or retry.</small></span>
-        </label>
+        <p class="assistant-live-text" aria-label="Live preview" hidden></p>
+        <label class="assistant-alert-option"><input type="checkbox" data-assistant="alerts"> Show alert pop-ups</label>
         <div class="assistant-status" role="status" aria-live="polite" aria-atomic="true"></div>
         <div class="assistant-alert" hidden>
           <span data-aicon="alert"></span>
