@@ -3093,10 +3093,10 @@
             },
             {
               "id": "llm.tracing",
-              "title": "Langfuse trace of every model call (photo, output, tokens, cost), off without keys",
+              "title": "Langfuse: one trace per visit, a span per stage, every model call (photo, text, voice) a generation; off without keys",
               "status": "done",
               "task": "A1",
-              "detail": "Each vision_json call (cache hits too) is a Langfuse generation; tracer.run(name, session_id=visit) groups a visit into one trace. Never breaks a run: SDK errors are logged once and ignored.",
+              "detail": "run_visit opens one site-visit trace (session = visit id, environment from LANGFUSE_ENVIRONMENT, visit summary as input and checklist outcome as output); each stage is a span; vision_json, text_json (system/user messages) and transcribe_audio (no recording, no file name) are generations, cache hits too; thread pools keep the trace via context_map. Never breaks a run: SDK errors are logged once and ignored. Checked on c-001: 76 observations, 65 generations all nested in their stage.",
               "files": [
                 "backend/src/copilot/llm/tracing.py",
                 "backend/tests/test_tracing.py"
