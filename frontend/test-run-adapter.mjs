@@ -64,6 +64,19 @@ check('a conflict keeps both sides as options, each with its own quotes, and its
   assert.equal(tile.image.src, '/photos/Gemini_Generated_Image_ud0zlwud0zlwud0z.jpeg');
 });
 
+check('a conflict whose photo and transcript name the same value shows one button for it, with both quotes', () => {
+  const twice = structuredClone(filled);
+  const answer = twice.items['d9a11fbf-48f0-41ce-a06a-4ff3ad12a64b'];
+  answer.alternatives.push({ source: 'photo', value: ['Frankfurt pan tile'], partIds: answer.value.partIds,
+    evidence: [{ type: 'transcript', segments: [210], time: 1160, quote: 'Frankfurt pan, yes.' }] });
+  const own = {};
+  for (const update of updatesFromRun(twice, template).updates) applyUpdate(own, update, slots);
+  assert.deepEqual(own.d9a11fbf.options, [
+    { value: 'Frankfurt pan tile', excerpts: [212, 210] },
+    { value: 'Beaver tail', excerpts: [211] },
+  ]);
+});
+
 check('photo items fill their slot with the first photo; an empty required part is Missing', () => {
   const roof = fields['1aa2942f'].slots;
   assert.equal(roof[0].image.src, '/photos/Gemini_Generated_Image_g965f0g965f0g965.jpeg');
