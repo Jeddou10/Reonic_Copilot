@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — The app's brand is VisitLens with its own logo (D1)
+
+- **Decided:** the top-left brand on the board and the visit page shows "VisitLens" with a new logo, a lens with a house in it (visit + lens) on an indigo tile, instead of the Reonic logo. The page titles already said VisitLens. The PDF summary keeps the Reonic logo, because it is the document the Reonic planner receives.
+- **Why:** the user asked for VisitLens "with the right logo"; no VisitLens logo existed anywhere (repo, deck, docs), so one was drawn as a small inline SVG in the app's accent colours.
+- **Rejected:** keeping the Reonic logo next to the name (it is the customer's brand, not the product's); an image file for the brand (inline SVG lets dark and Christmas recolour it); a camera-only mark (does not say "visit").
+- Owner: D1 (`feat/D1-visitlens-brand`).
+
 ## 2026-12-12 — A recording with no clear speech says so (A5)
 
 - **Decided:** when the speech model returns no text, or the speech-to-text request fails, the note is kept as `not_analysed` with the reason. The reason for no text is "No speech was recognised in this recording. Record it again, closer to the microphone." Before, the note was marked `failed` with "Could not process the saved note. Retry when ready."

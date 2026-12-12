@@ -3643,6 +3643,7 @@
               "detect": {"grep": "const THEMES = \\['light', 'dark', 'christmas'\\]", "path": "frontend/theme.js"},
               "updated": "2026-12-12"
             },
+            {"id": "ui.brand", "title": "VisitLens brand: lens-and-house logo and wordmark on both pages", "status": "done", "task": "D1", "detail": "The top-left brand on the board sidebar and the visit page's top bar is the VisitLens logo (a lens with a house in it, visit + lens, indigo tile) plus the wordmark Visit + Lens in the accent colour. Inline SVG with classes brand-tile / brand-glyph so the themes recolour it (Christmas: white tile, red glyph on the red chrome). frontend/visitlens-logo.svg is the favicon (server.mjs serves .svg as image/svg+xml). The PDF summary keeps the Reonic logo: it goes to the Reonic planner. Checked by screenshots in light, dark and Christmas.", "files": ["frontend/visitlens-logo.svg", "frontend/index.html", "frontend/board.html", "frontend/styles.css", "frontend/theme.css", "frontend/server.mjs"], "detect": {"grep": "class=\"brand-name\">Visit<b>Lens</b>", "path": "frontend/index.html"}, "updated": "2026-12-12"},
             {
               "id": "ui.refine",
               "title": "Edit a field, drop in a photo, see history",
