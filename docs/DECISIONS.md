@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Christmas theme goes full Santa: red chrome, hats, sleigh, landscape (D1)
+
+- **Decided:** after seeing the first polish, the user asked for "hats, Santa, red vibe, the tree vibes" in every detail. The top bar and board sidebar are now Santa red with white fur and snow (was pine green); every board card wears a Santa hat and a gift bow, every card icon is a bauble with a small hat, KPI tiles get bows, Santa's sleigh with reindeer (Rudolph in front) crosses the page every 26 s, a snowy landscape with trees, gifts and a snowman sits along the bottom of the window, a "Merry Christmas" banner sits in the header, columns get candy-cane heads. All drawn as inline SVG/CSS by theme.js and theme.css, removed when the theme changes; the sleigh and twinkling stop with reduced motion. The colour rules of the earlier entry stay: green done, gold open, red conflict, winter-blue accent.
+- **Why:** the user found the pine-green version "not convincing"; red is what reads as Christmas at a glance.
+- **Rejected:** image or GIF assets (new files, licences, weight); a landscape that scrolls with the page (it would only show at the very end); covering content permanently (the page gets bottom padding so nothing stays hidden behind the snow).
+- Owner: D1 theme (`feat/D1-christmas-festive`).
+
 ## 2026-12-12 — Christmas theme: festive decoration, status colours keep their meaning (D1)
 
 - **Decided:** the Christmas theme decorates every part of the app (pine-green top bar and board sidebar, Santa hat on the logo, a string of glowing lights under the header, falling snow and flakes, holly after the page title, a red-and-green ribbon on top of every card, panel and dialog, snow on the main red buttons, snow on the board columns, a tree in the sidebar). The status colours keep their meaning: green = done, gold = open, red = conflict. The accent (busy, processing, info, focus, highlight) becomes winter blue in this theme, so red never means "in progress".
