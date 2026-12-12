@@ -70,6 +70,7 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     assert stages["photo_facts"] == "skipped" and "inspect.json" not in names  # offline: no model, no photo facts
     # 8 grounding ran on the photo answers: every placed file is a photo of this visit, so nothing changed
     assert stages["grounding"] == "done" and "grounding.json" in names
+    assert stages["flag_rules"] == "done"  # 9 flag rules ran on the (empty) Fact Store
     assert res.run["grounding"]["statusChanged"] == 0 and res.run["grounding"]["evidenceDropped"] == 0
     # Only Image items are answered today; nothing else is invented.
     types = {i["type"] for i in res.filled["items"].values()}

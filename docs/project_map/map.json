@@ -2565,76 +2565,148 @@
             {
               "id": "fl.module",
               "title": "Flags module implemented (not a stub)",
-              "status": "todo",
+              "status": "done",
               "detect": {
                 "module": "backend/src/copilot/flags"
-              }
+              },
+              "detail": "`copilot.flags.rules.run` runs as stage 9 in `run_visit` (before grounding, which checks the flags' evidence).",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.asbestos",
               "title": "Possible asbestos roof",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "roof.asbestos_suspect True, or photos that disagree: high safety flag.",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.cabinet",
               "title": "Meter cabinet replacement likely",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "meter_cabinet.replacement_needed yes (inferred from condition signs): high, signs listed.",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.fuse",
               "title": "Main fuse rating unknown",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "Rating not settled (cover closed, no photo, one unconfirmed read) while a heat pump or wallbox is in scope.",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.hotwater",
               "title": "No hot water tank",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "Instantaneous heater or combi boiler and no storage tank.",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.access",
               "title": "Access too narrow",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "Passage under 70 cm wide or 180 cm high (tower unit sizes); not measured -> low reminder.",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.neighbour",
               "title": "Outdoor unit close to neighbours",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "Distance to the neighbour under 10 m.",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.listed",
               "title": "Listed building",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "property.listed_building True (talk).",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.photo",
               "title": "Required photo missing or poor photo quality",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "From slot assignment (missing required photo, retake, degraded) and triage photo flags.",
+              "files": [
+                "backend/src/copilot/photos/slots.py",
+                "backend/src/copilot/photos/triage.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.pv",
               "title": "Existing PV or solar thermal not documented",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "pv_existing / solar_thermal present True with no photo fact behind it.",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.cross",
               "title": "Photo vs conversation disagreements",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "Generic conflict flag for any disputed topic no rule covers, evidence from both sides.",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "fl.followups",
               "title": "Follow-up questions from open consultant questions",
-              "status": "todo",
-              "task": "C5"
+              "status": "done",
+              "task": "C5",
+              "detail": "Open Fact Store questions for the consultant or homeowner, plus one per rule flag.",
+              "files": [
+                "backend/src/copilot/flags/rules.py",
+                "backend/tests/test_flag_rules.py"
+              ],
+              "updated": "2026-12-12"
             }
           ]
         },

@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Flag rules read claims, are scope-aware, and never state an unsure value as fact (C5)
+
+- **Decided:** `copilot.flags.rules` (stage 9, before grounding) raises planner flags from Fact Store claims, one rule per flag id in `contracts/topics.json`, plus a generic conflict flag for any disputed topic no rule covers. A rule fires only when this checklist asks about the topic (an item links it) or, for the main fuse, a heat pump or wallbox is in scope; a declined product raises nothing; safety rules (asbestos, listed building) always fire. Unsure or estimated values are worded "not confirmed" / "about". Evidence comes from the facts behind the claim (both sides of a dispute) and is checked by the grounding verifier; the flag is also linked to the photo items that hold its evidence photos. Thresholds: passage under 70 cm wide or 180 cm high (tower units are ~60 cm wide, 1.7-2.0 m tall; Clivet and Ecoforest data sheets; a guess to confirm with Reonic), neighbour under 10 m (DOMAIN buckets). A not-measured passage is a low reminder. Open questions for the consultant or homeowner become follow-ups.
+- **Why:** the jury's "overlooked" criterion and DOMAIN's flag table; the store already holds the signals from photo facts (cabinet signs, closed cover, distance, asbestos conflicts), and the same rules pick up transcript facts once C2 exists. Cache-only eval ($0): flag recall 15/40 -> 25/40, inventions 0, evidence 100%.
+- **Rejected:** an LLM writing flags (not grounded, costs money); flags keyed to example item ids (any checklist); firing scope-dependent flags on every visit (noise when the product is declined).
+- Owner: C5 (supervisor session).
+
 ## 2026-12-12 — Preserve original scripts and verify common written quantities across languages (C6/C2)
 
 - Prompt the recognizer to keep each language's script and retain corrections, and preserve any provider-reported language codes as optional diagnostics. Do not infer language from hints or rewrite recognized evidence. No automatic speaker diarization.

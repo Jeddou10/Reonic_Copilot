@@ -5,7 +5,8 @@ Implemented today: 1 ingest (checklist, transcript, photos, Fact Store with the 
 checklist at runtime), 2 photo triage, 3 slot assignment, 4 photo facts (the inspector writes facts into the Fact
 Store; they reach fact_store.json and inspect.json, not yet the checklist items), 5 transcript facts, 8 grounding
 (every answer and flag checked against this visit's sources, copilot.grounding) and a partial 9 assembly (Image
-items, photos, photo flags and follow-ups). Stages 6-7 are not built yet; the run says so in `run.json` instead of
+items, photos, photo flags, flag rules from the Fact Store and follow-ups, copilot.flags.rules). Stages 6-7 are not
+built yet; the run says so in `run.json` instead of
 inventing answers, and the FilledChecklist only holds the items this run really answered.
 
 Use:
@@ -31,6 +32,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from copilot.config import REPO_ROOT, settings
+from copilot.flags import rules as flag_rules
 from copilot.fusion import FactStore, VisitContext
 from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
 from copilot.grounding import GroundingReport
@@ -51,7 +53,6 @@ Mode = Literal["offline", "model", "cascade"]
 
 NOT_IMPLEMENTED = [
     ("item_answering", "C4: Radio, Checkbox and Freetext items from the Fact Store"),
-    ("flag_rules", "C5: domain flag rules (only photo flags from slot assignment are included)"),
 ]
 
 
@@ -244,7 +245,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         if talk.errors:
             timer.stages[-1]["status"] = "partial" if talk.completed_windows else "skipped"
 
-    for name, why in NOT_IMPLEMENTED[:-1]:  # item answering
+    for name, why in NOT_IMPLEMENTED:  # item answering
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 
     # 8 grounding: every answer and flag is checked against this visit's sources before anyone sees it
@@ -252,10 +253,13 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     flags, followups = slotmod.flags_and_followups(slot_results)
     flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
     flags += triage.photo_flags(analyses, flagged)
+    # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo facts today)
+    rule_flags, rule_followups = timer.stage("flag_rules", lambda: flag_rules.run(store, item_map, slotmod.items_by_file(slot_results)))
+    timer.stages[-1].update({"flags": len(rule_flags), "followUps": len(rule_followups)})
+    flags += rule_flags
+    followups += rule_followups
     answers, flags, grounding = timer.stage("grounding", lambda: ground(answers, items, store.context, flags))
     timer.stages[-1].update(grounding.summary())
-    for name, why in NOT_IMPLEMENTED[-1:]:  # flag rules
-        timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 
     # 9 assembly (partial)
     by_file = slotmod.slots_by_file(slot_results)
