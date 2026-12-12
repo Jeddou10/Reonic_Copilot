@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Frontend: plain ES-module pages with a Node static server (VisitLens), not Vite + React (D1)
+
+- **Decided:** the frontend is VisitLens, built outside the repo and copied into `frontend/`: plain ES modules, no build step, no npm dependencies, a small `server.mjs` that serves the pages and reads organizer data from `data/raw/`.
+- **Why:** already working and tested (`npm test`, 9 checks; board and visit page checked in the browser); no build step to break; little time before the deadline.
+- **Rejected:** a React + TypeScript rewrite (same features, a day of work we do not have). Without TypeScript, contract safety comes from a contract adapter with tests (D2).
+- Owner: D1.
+
 ## 2026-12-12 — Checklist assembly: conditions decided only from final answers, signatures always needs_human (A2)
 
 - **Decided:** `copilot.checklist.engine.assemble` runs as the last stage of `run_visit` (after grounding). It walks the raw checklist in document order (block, segment and item `conditionalAction`; `flatten_checklist` drops block and segment conditions). A condition is decided only from a final answer of its item: `filled` gives the checked parts (Image parts count when they hold a photo), `missing` / `not_applicable` / hidden mean not filled (so hiding cascades). No answer, `needs_human` or `conflict` leave it **undecided**: the dependent item keeps whatever it has and is listed in run.json `checklist.undecidedItems`. Hidden items become `not_applicable` (value null, note naming the condition and the status they had), and flags and follow-ups that only concern hidden items are dropped. Every Signature item is output as `needs_human` with value null and a note naming who signs. A required item that is `missing` and has no follow-up gets one. Items are in checklist order. run.json `checklist` holds the counts and the required-task progress per segment (types.ts: a segment is completed as a whole). No contract change.
