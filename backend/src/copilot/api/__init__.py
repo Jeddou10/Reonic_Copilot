@@ -191,6 +191,8 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     spend = settings.copilot_api_max_usd if spend_allowed_usd == "settings" else spend_allowed_usd
     if isinstance(spend, str):
         raise TypeError(f"spend_allowed_usd must be a number, None (open) or 'settings', got {spend!r}")
+    note_spend = (settings.copilot_api_voice_note_max_usd if spend_allowed_usd == "settings"
+                  and settings.copilot_api_voice_note_max_usd is not None else spend)
     file_cap = int((max_file_mb or settings.copilot_api_max_file_mb) * MB)
     testcases = Path(testcases) if testcases is not None else settings.testcases
     make_classifier = photo_classifier or _photo_classifier
@@ -233,7 +235,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         return max_usd
 
     def check_note_spend(max_usd: float) -> None:
-        spend_check(max_usd, spend)
+        spend_check(max_usd, 0.0 if mode == "offline" else note_spend)
         if max_usd > notes.NOTE_MAX_USD:
             raise HTTPException(422, f"A voice note can spend at most ${notes.NOTE_MAX_USD:.2f}.")
 
@@ -243,12 +245,20 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     def health() -> dict[str, Any]:
         from copilot.pipeline import PIPELINE_VERSION
 
+        note_cap = notes.NOTE_MAX_USD if note_spend is None else min(note_spend, notes.NOTE_MAX_USD)
+        # Do not offer to buy transcription when the second (extraction) step cannot run.
+        configured = (settings.openai_api_key and settings.copilot_stt_model and settings.copilot_text_model
+                      and all(math.isfinite(p) and p > 0 for p in (settings.copilot_stt_price_per_min,
+                              settings.copilot_text_price_in_per_m, settings.copilot_text_price_out_per_m)))
+        note_disabled = ("This server is offline." if mode == "offline" else
+                         "New recordings require analysis to be enabled on the server." if note_cap == 0 else
+                         "The server needs speech and text model settings to analyse new recordings."
+                         if not configured else None)
         return {"ok": True, "pipelineVersion": PIPELINE_VERSION, "mode": mode,
                 "cacheDir": settings.copilot_cache_dir.is_dir(), "spendAllowedUsd": spend,
                 "voiceNotes": {"maxSeconds": settings.copilot_voice_note_max_seconds,
                                "maxBytes": min(file_cap, notes.NOTE_MAX_BYTES),
-                               "maxUsd": 0.0 if mode == "offline" else notes.NOTE_MAX_USD if spend is None
-                               else min(spend, notes.NOTE_MAX_USD)}}
+                               "maxUsd": 0.0 if note_disabled else note_cap, "analysisUnavailable": note_disabled}}
 
     # ---------------------------------------------------------------------------------------------- create
 
@@ -676,6 +686,18 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             raise HTTPException(404, "No such recording in this visit.")
         return FileResponse(path, filename=path.name, media_type="application/octet-stream",
                             headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+    @app.get("/api/visits/{visit_id}/voice-notes/{note_id}/transcript")
+    def voice_note_transcript(visit_id: str, note_id: str) -> JSONResponse:
+        state = known(visit_id, rebuild=False)
+        if visits.note_status(state, note_id) is None:
+            raise HTTPException(404, "No such voice note in this visit.")
+        path = visits.note_folder(state, note_id) / "transcript.json"
+        if not path.is_file():
+            raise HTTPException(404, "This note has not been transcribed yet.")
+        transcript = notes.VoiceNoteTranscript.model_validate_json(path.read_bytes())
+        return JSONResponse(transcript.model_dump(by_alias=True, exclude_none=True),
+                            headers={"Cache-Control": "private, no-store"})
 
     return app
 

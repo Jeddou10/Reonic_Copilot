@@ -3387,7 +3387,7 @@
               "title": "Site Assistant records, reviews and submits completed installer notes",
               "status": "done",
               "task": "D8",
-              "detail": "House recorder, preview and upload fallback; source-specific evidence, prioritized follow-ups and a non-blocking alert. Chromium fake-mic smoke passed; mobile Safari is a pilot check.",
+              "detail": "Right-side mic launcher, on-device preview where supported, saved server transcripts, and opt-in alerts. Save-only and priced analysis are separate. Source-specific citations and follow-ups stay available.",
               "files": ["frontend/site-assistant.js", "frontend/app.js"],
               "tests": ["frontend/test-site-assistant.mjs"],
               "detect": {"grep": "function mountAssistant", "path": "frontend/site-assistant.js"},

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createClient } from './api-client.js';
 import { fieldsFromRun, flagsView } from './run-adapter.js';
-import { assistantActions, recordingExtension, recordingFormat, startCapture } from './site-assistant.js';
+import { assistantActions, recordingExtension, recordingFormat, startCapture, startLocalPreview } from './site-assistant.js';
 
 test('uses supported browser containers and stops every capture track on discard', () => {
   class Recorder {
@@ -43,6 +43,47 @@ test('records progress for the specific note and sends no maxUsd by default', as
   assert.equal(sent[0][1].body.has('maxUsd'), false);
   assert.equal(sent[0][1].body.get('audio').name, 'clip.webm');
   assert.ok(sent.slice(1).every(([path]) => path === '/api/visits/house/voice-notes/n1'));
+});
+
+test('live preview only uses on-device speech with the existing capture track', () => {
+  let recognizer;
+  const track = {};
+  class LocalSpeech {
+    static available = async () => 'available';
+    processLocally = false;
+    constructor() { recognizer = this; }
+    start(input) { assert.equal(input, track); assert.equal(this.processLocally, true); }
+    abort() { this.stopped = true; }
+  }
+  class RemoteOnly {
+    static available = async () => 'available';
+    start() { assert.fail('Remote speech must not start'); }
+  }
+  const preview = [];
+  const options = { track, language: 'de-DE', text: (text) => preview.push(text), unavailable: assert.fail };
+  assert.equal(startLocalPreview(RemoteOnly, options), null);
+  const stop = startLocalPreview(LocalSpeech, options);
+  assert.equal(recognizer.interimResults, true);
+  assert.equal(recognizer.lang, 'de-DE');
+  recognizer.onresult({ results: [[{ transcript: 'Sechs' }], [{ transcript: 'Zentimeter' }]] });
+  assert.deepEqual(preview, ['Sechs Zentimeter']);
+  stop();
+  assert.equal(recognizer.stopped, true);
+  assert.equal(recognizer.onresult, null);
+});
+
+test('only the explicit analyse action sends positive spend; transcripts use the selected note', async () => {
+  const requests = [];
+  const client = createClient({ fetchFn: async (path, init) => {
+    requests.push([path, init]);
+    return new Response('{}');
+  } });
+  await client.addVoiceNote('house', new File(['audio'], 'clip.webm'), .1);
+  await client.retryVoiceNote('house', 'note-a', .1);
+  await client.voiceNoteTranscript('house', 'note-b');
+  assert.equal(requests[0][1].body.get('maxUsd'), '0.1');
+  assert.deepEqual(JSON.parse(requests[1][1].body), { maxUsd: .1 });
+  assert.equal(requests[2][0], '/api/visits/house/voice-notes/note-b/transcript');
 });
 
 test('prioritizes and deduplicates actions in scope without marking anything resolved', () => {

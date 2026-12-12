@@ -118,8 +118,12 @@ def test_post_run_note_updates_checklist_and_replays_without_model_cache(tmp_pat
         assert add(client, base, max_usd=0.1).json()["noteId"] == note["noteId"]
         note_url = f"{base}/voice-notes/{note['noteId']}"
         assert client.get(note_url + "/audio").content == wave_bytes()
+        transcript = client.get(note_url + "/transcript")
+        assert note["hasTranscript"] and transcript.json()["segments"][0]["text"] == NOTE
+        assert "no-store" in transcript.headers["Cache-Control"]
         new_visit(client, "house-b")
         assert client.get(note_url.replace("house-a", "house-b") + "/audio").status_code == 404
+        assert client.get(note_url.replace("house-a", "house-b") + "/transcript").status_code == 404
         edit = client.patch(base + "/items/roof-pitch", json={"author": "Installer", "value": {"text": "40° checked"}})
         assert edit.status_code == 200, edit.text
         items = edit.json()["filled"]["items"]
@@ -157,6 +161,7 @@ def test_cache_misses_are_retryable_without_changing_the_live_result(tmp_path, m
         assert client.get(base + "/voice-notes").json() == []
         note = finish(client, api, base, add(client, base))
         assert note["status"] == "not_analysed" and "speech" in note["reason"]
+        assert not note["hasTranscript"]
         assert calls == ["roles", "meeting"]
         assert client.get(base + "/result").json()["resultRevision"] == revision
         audio = tmp_path / "seed.wav"
@@ -165,6 +170,7 @@ def test_cache_misses_are_retryable_without_changing_the_live_result(tmp_path, m
         url = f"{base}/voice-notes/{note['noteId']}/retry"
         note = finish(client, api, base, client.post(url, json={}))
         assert note["status"] == "not_analysed" and "transcript analysis" in note["reason"]
+        assert note["hasTranscript"]
         assert calls == ["roles", "meeting", "stt"]
         assert client.get(base + "/result").json()["resultRevision"] == revision
         note = finish(client, api, base, client.post(url, json={"maxUsd": 0.1}))
@@ -212,3 +218,26 @@ def test_note_text_reservation_refuses_a_provider_call_before_budget_is_exhauste
         assert note["status"] == "not_analysed" and "analysis would exceed" in note["reason"]
         assert note["newSpendUsd"] == 0
         assert "voice_note" not in calls
+
+
+def test_note_only_allowance_needs_models_and_does_not_enable_general_spend(tmp_path, monkeypatch):
+    from copilot.api import settings
+
+    monkeypatch.setattr(settings, "copilot_api_max_usd", 0.0)
+    monkeypatch.setattr(settings, "copilot_api_voice_note_max_usd", 0.08)
+    monkeypatch.setattr(settings, "openai_api_key", "test-not-a-key")
+    monkeypatch.setattr(settings, "copilot_stt_model", "fake-stt")
+    monkeypatch.setattr(settings, "copilot_stt_price_per_min", 0.0045)
+    monkeypatch.setattr(settings, "copilot_text_price_in_per_m", 0.1)
+    monkeypatch.setattr(settings, "copilot_text_price_out_per_m", 0.5)
+    monkeypatch.setattr(settings, "copilot_text_model", "")
+    with TestClient(create_app(out_root=tmp_path)) as client:
+        health = client.get("/api/health").json()
+        assert health["spendAllowedUsd"] == 0
+        assert health["voiceNotes"]["maxUsd"] == 0
+        assert "text model" in health["voiceNotes"]["analysisUnavailable"]
+        monkeypatch.setattr(settings, "copilot_text_model", "fake-text")
+        health = client.get("/api/health").json()
+        assert health["voiceNotes"]["maxUsd"] == 0.08
+        assert health["voiceNotes"]["analysisUnavailable"] is None
+        assert client.post("/api/visits/demo/run", json={"maxUsd": 0.01}).status_code == 403

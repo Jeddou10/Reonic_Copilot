@@ -39,6 +39,27 @@ export function startCapture(stream, Recorder, { ready, error }) {
   };
 }
 
+// Preview only. Never call a recognizer that can fall back to a remote speech service.
+export function startLocalPreview(Recognition, { language, track, text, unavailable }) {
+  if (!Recognition?.available || !track) return null;
+  let recognizer;
+  try {
+    recognizer = new Recognition();
+    if (!('processLocally' in recognizer)) return null;
+    recognizer.processLocally = true;
+    recognizer.continuous = true;
+    recognizer.interimResults = true;
+    recognizer.lang = language;
+    recognizer.onresult = (event) => text(Array.from(event.results, (result) => result[0]?.transcript ?? '').join(' ').trim());
+    recognizer.onerror = unavailable;
+    recognizer.start(track);
+  } catch { return null; }
+  return () => {
+    recognizer.onresult = recognizer.onerror = null;
+    try { recognizer.abort(); } catch { /* already stopped */ }
+  };
+}
+
 export function assistantActions(filled, entries, selected, later = new Set()) {
   const allowed = new Map(entries.filter((entry) => entry.kind !== 'signature'
     && !['Not applicable', 'Not recorded'].includes(entry.field.status)).map((entry) => [entry.item.id, entry]));
@@ -71,11 +92,15 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
   const get = (name) => root.querySelector(`.assistant-${name}`);
   const questions = get('questions').querySelector('div');
   const saved = get('saved').querySelector('div');
-  const preview = get('draft').querySelector('audio');
-  const budget = get('budget').querySelector('input');
+  const panel = get('panel');
+  const alerts = control('alerts');
+  const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
+  const language = navigator.language || document.documentElement.lang || 'en-US';
+  const localOptions = { langs: [language], processLocally: true, quality: 'dictation' };
+  let localState, stopPreview, previewText = '', stopping = false, transcriptRequest = 0;
   const later = new Set();
   const announced = new Set();
-  let draft, url, stop, timer, asking = false, working = false, hint = '';
+  let draft, stop, timer, sendOnStop = false, asking = false, working = false, hasSummary = false, hint = '';
   let visitId, lastQuestions, pendingAlert;
   let request = 0, notesRequest = 0;
   const say = (text) => { get('status').textContent = text; };
@@ -88,50 +113,87 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
     return b;
   };
   const limit = () => state().limits?.maxSeconds ?? 120;
-  const selectedSpend = () => {
-    const amount = budget.checked ? (state().limits?.maxUsd ?? 0) : 0;
-    budget.checked = false;
-    return amount;
-  };
+  const cap = () => state().limits?.maxUsd ?? 0;
+  const canRecord = () => Boolean(navigator.mediaDevices?.getUserMedia && globalThis.MediaRecorder);
+  const noteMessage = (note) => note.status === 'failed'
+    ? `Note saved. ${note.reason ?? 'Analysis failed; retry from Saved notes.'}`
+    : `Note saved; checklist unchanged. ${state().limits?.analysisUnavailable ?? note.reason ?? 'Retry from Saved notes.'}`;
+
+  function preference(load) {
+    try {
+      if (load) alerts.checked = localStorage.getItem('visitlens-assistant-alerts') === '1';
+      else localStorage.setItem('visitlens-assistant-alerts', alerts.checked ? '1' : '0');
+    } catch { /* preferences still work in this tab */ }
+  }
+  preference(true);
+
+  async function checkLocalPreview() {
+    if (!Recognition?.available || localState === 'available') return;
+    try { localState = await Recognition.available(localOptions); } catch { localState = 'unavailable'; }
+    sync();
+  }
+
+  function openPanel(open, { start = false } = {}) {
+    if (!open && asking) { request++; asking = false; }
+    if (!open && stop) stopCapture(true); // Only the Stop & send action submits a recording.
+    panel.hidden = !open;
+    control('toggle').setAttribute('aria-expanded', String(open));
+    if (open) {
+      get('alert').hidden = true;
+      void checkLocalPreview();
+      if (start && canRecord()) void record();
+      else if (start) control('record').focus();
+      else control('close').focus();
+    } else control('toggle').focus();
+    sync();
+  }
 
   function sync() {
     root.dataset.recording = String(Boolean(stop));
-    const disabled = Boolean(asking || working || stop);
-    control('record').hidden = Boolean(draft || stop);
+    root.dataset.working = String(working);
+    const disabled = Boolean(asking || working || stop || stopping);
+    control('toggle').setAttribute('aria-label', !panel.hidden ? 'Close voice note'
+      : draft || working || hasSummary ? 'Open voice note' : 'Record a site note');
+    root.querySelector('#site-assistant-title').textContent = stop ? 'Recording' : working ? 'Checking note…' : 'Voice note';
+    control('record').hidden = Boolean(draft || disabled);
     control('stop').hidden = !stop;
-    control('record').disabled = disabled || !navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder;
+    control('stop').textContent = cap() > 0 ? 'Stop & send' : 'Stop & save';
+    control('record').textContent = canRecord() ? 'New note' : 'Upload & send audio';
+    control('record').disabled = disabled;
     control('upload').disabled = disabled || Boolean(draft);
-    for (const key of ['send', 'discard', 'rerecord']) control(key).disabled = disabled;
-    control('rerecord').disabled ||= control('record').disabled;
-    get('draft').hidden = !draft;
+    for (const key of ['send', 'save', 'discard']) control(key).disabled = disabled;
+    get('draft').hidden = !draft || working;
     get('timer').hidden = !stop;
     get('context').hidden = !hint;
     get('context').textContent = hint ? `${hint} Repeat the subject, value and unit in your note.` : '';
-    const cap = state().limits?.maxUsd ?? 0;
-    get('budget').hidden = cap <= 0;
-    get('budget').querySelector('span').textContent = `Allow up to $${cap.toFixed(2)} for the next send or retry`;
-    if (pendingAlert && !disabled && !draft && canAlert()) {
+    control('send').textContent = cap() > 0 ? 'Send' : 'Save';
+    get('budget-note').hidden = cap() <= 0;
+    control('save').hidden = !draft || cap() <= 0;
+    get('more').hidden = disabled;
+    get('policy').hidden = disabled || cap() > 0 || hasSummary;
+    get('policy').textContent = 'Analysis is off. You can still save a note.';
+    const offerPack = ['downloadable', 'downloading'].includes(localState) && Boolean(Recognition?.install);
+    get('live-text').hidden = !previewText;
+    if (get('live-text').textContent !== previewText) get('live-text').textContent = previewText;
+    control('enable-live').hidden = !offerPack || disabled || Boolean(draft);
+    if (pendingAlert && panel.hidden && alerts.checked && !disabled && !draft && canAlert()) {
       get('alert').querySelector('p').textContent = pendingAlert;
       pendingAlert = null;
       get('alert').hidden = false;
     }
   }
 
-  function clearDraft() {
-    if (url) URL.revokeObjectURL(url);
-    preview.removeAttribute('src');
-    url = null;
+  function receive(file, { recorded = false, sendNow = true } = {}) {
     draft = null;
-  }
-
-  function receive(file) {
-    clearDraft();
+    if (!recorded) resetSummary();
     if (file.size > (state().limits?.maxBytes ?? 10_000_000)) say('That audio file is too large. Choose a shorter recording.');
     else {
       draft = file;
-      url = URL.createObjectURL(file);
-      preview.src = url;
-      say('Ready to preview. Send when you are happy with the recording.');
+      if (sendNow) {
+        void send({ maxUsd: cap() });
+        return;
+      }
+      say('Recording stopped. Send or discard the note.');
     }
     sync();
   }
@@ -140,17 +202,32 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
     clearInterval(timer);
     const finish = stop;
     stop = null;
+    stopping = Boolean(finish && !discard);
+    if (discard) sendOnStop = false;
+    stopPreview?.();
+    stopPreview = null;
     finish?.(discard);
     sync();
   }
 
+  function resetSummary() {
+    hasSummary = false;
+    previewText = '';
+    transcriptRequest++;
+    get('transcript').hidden = true;
+    get('transcript').querySelector('p').textContent = '';
+  }
+
   async function record() {
-    if (asking || working || stop) return;
-    if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder) {
-      say('Microphone recording is unavailable here. Use Upload audio or edit the field.');
+    if (asking || working || stop || stopping) return;
+    if (!canRecord()) {
+      control('file').click();
       return;
     }
     asking = true;
+    sendOnStop = false;
+    resetSummary();
+    get('more').open = false;
     get('alert').hidden = true;
     const current = ++request;
     say('Allow microphone access to record.');
@@ -161,15 +238,21 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
       stop = startCapture(stream, globalThis.MediaRecorder, {
         ready: (file) => {
           if (current !== request) return;
+          const sendNow = sendOnStop;
+          sendOnStop = false;
           stopCapture();
-          receive(file);
-          control('send').focus();
+          receive(file, { recorded: true, sendNow });
+          if (!sendNow && !panel.hidden && draft) control('send').focus();
         },
         error: (text) => { if (current === request) { stopCapture(true); say(text); } },
       });
+      if (localState === 'available') {
+        stopPreview = startLocalPreview(Recognition, { language, track: stream.getAudioTracks()[0],
+          text: (value) => { previewText = value; sync(); }, unavailable: () => {} });
+      }
       const start = performance.now();
       get('timer').textContent = '● 0:00';
-      say('Recording. Stop to preview before sending.');
+      say('');
       timer = setInterval(() => {
         const seconds = Math.floor((performance.now() - start) / 1000);
         get('timer').textContent = `● ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -177,37 +260,63 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
         if (performance.now() - start >= Math.max(0.5, limit() - 1) * 1000) stopCapture();
       }, 250);
     } catch {
-      if (current === request) say('Microphone unavailable or permission denied. Upload audio or edit the field.');
+      if (current === request) {
+        stopCapture(true);
+        say('Microphone unavailable.');
+        get('status').append(' ', button('Upload & send audio', () => control('file').click()));
+      }
     } finally {
       if (current === request) { asking = false; sync(); if (stop) control('stop').focus(); }
     }
   }
 
-  async function send({ noteId = null, file = draft } = {}) {
-    if (working || (!file && !noteId) || !state().id) return;
+  async function send({ noteId = null, file = draft, maxUsd = 0 } = {}) {
+    if (working || asking || stop || stopping || (!file && !noteId) || !state().id) return;
     const id = state().id;
-    const maxUsd = selectedSpend();
     working = true;
+    if (!noteId) get('more').open = false;
     get('alert').hidden = true;
+    say('Sending…');
     sync();
     try {
       const note = await submit(id, { noteId, file, maxUsd }, update);
       if (!note || state().id !== id) return;
-      if (file && !noteId) clearDraft();
+      if (file && !noteId) draft = null;
+      resetSummary();
+      hasSummary = true;
       hint = '';
       const count = note.delta?.changedItemIds?.length ?? 0;
       if (note.status === 'applied') {
-        say(count ? `${count} checklist ${count === 1 ? 'field changed' : 'fields changed'}. Review the evidence below.`
-          : 'Note analysed. No checklist values needed to change.');
+        say(count ? `${count} checklist ${count === 1 ? 'field updated' : 'fields updated'}.` : 'Note analysed. No checklist changes.');
         for (const itemId of note.delta?.changedItemIds ?? []) {
           get('status').append(' ', button('Review changed field', () => openField(itemId)));
           break;
         }
-      } else say(`Saved, not analysed. ${note.reason ?? 'Retry the note from Saved notes.'}`);
+      } else say(noteMessage(note));
+      if (note.hasTranscript) await showTranscript(id, note.noteId);
       await loadNotes();
     } catch (error) {
       if (state().id === id) say(error.message || 'Could not send this note. Check Saved notes or retry.');
-    } finally { working = false; sync(); }
+    } finally {
+      working = false;
+      sync();
+      if (state().id === id && !panel.hidden && document.activeElement === document.body) {
+        (get('status').querySelector('button') ?? control(draft ? 'send' : 'record')).focus();
+      }
+    }
+  }
+
+  async function showTranscript(id, noteId) {
+    const current = ++transcriptRequest;
+    try {
+      const transcript = await client.voiceNoteTranscript(id, noteId);
+      if (id !== state().id || current !== transcriptRequest) return;
+      get('transcript').querySelector('p').textContent = (transcript?.segments ?? []).map((s) => s.text).join(' ');
+      get('transcript').hidden = false;
+      get('transcript').open = true;
+    } catch {
+      if (id === state().id && current === transcriptRequest) say('Could not load this note’s transcript. Try again in Saved notes.');
+    }
   }
 
   function update(note) {
@@ -227,7 +336,9 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
       for (const note of notes) {
         const row = make('li', `${new Date(note.createdAt).toLocaleString()} · ${Math.round(note.durationS)} s · ${note.status.replace('_', ' ')}`);
         if (note.reason) row.append(make('p', note.reason));
-        if (['failed', 'not_analysed'].includes(note.status)) row.append(button('Retry analysis', () => send({ noteId: note.noteId, file: null })));
+        if (['failed', 'not_analysed'].includes(note.status) && cap() > 0) row.append(button('Retry analysis',
+          () => send({ noteId: note.noteId, file: null, maxUsd: cap() })));
+        if (note.hasTranscript) row.append(button('View transcript', () => showTranscript(id, note.noteId)));
         const download = make('a', 'Download audio');
         download.href = client.voiceNoteAudio(id, note.noteId);
         row.append(' ', download);
@@ -242,7 +353,11 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
           try {
             const finished = await client.waitForVoiceNote(id, pending, update);
             if (id === state().id && finished.status === 'applied') await refresh(id, finished);
-            if (id === state().id) say(finished.status === 'applied' ? 'Saved note analysed.' : `Saved, not analysed. ${finished.reason ?? ''}`);
+            if (id === state().id) {
+              hasSummary = true;
+              say(finished.status === 'applied' ? 'Saved note analysed.' : noteMessage(finished));
+            }
+            if (id === state().id && finished.hasTranscript) await showTranscript(id, finished.noteId);
           } finally { working = false; sync(); }
           if (id === state().id) await loadNotes();
         } else if (manual && notes.some((note) => note.status === 'applied')) await refresh(id);
@@ -256,21 +371,23 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
     if (root.hidden) return;
     if (visitId !== current.id) {
       notesRequest++;
-      if (visitId) { request++; asking = false; stopCapture(true); clearDraft(); budget.checked = false; }
+      if (visitId) { request++; asking = false; stopCapture(true); draft = null; }
       visitId = current.id;
       announced.clear();
       later.clear();
       pendingAlert = null;
       get('alert').hidden = true;
+      resetSummary();
       hint = '';
       say('');
-      if (!navigator.mediaDevices?.getUserMedia || !globalThis.MediaRecorder) say('Microphone unavailable. You can upload an audio file.');
+      if (!canRecord()) say('Microphone unavailable. You can upload an audio file.');
       lastQuestions = null;
       for (const flag of current.filled.flags ?? []) announced.add(flag.id);
       void loadNotes({ resume: true });
+      void checkLocalPreview();
     } else {
       const added = (current.filled.flags ?? []).filter((flag) => !announced.has(flag.id) && flag.level === 'high');
-      if (added.length) pendingAlert = added.length === 1 ? added[0].text : `${added.length} new high-priority flags.`;
+      if (alerts.checked && added.length) pendingAlert = added.length === 1 ? added[0].text : `${added.length} new high-priority flags.`;
       for (const flag of current.filled.flags ?? []) announced.add(flag.id);
     }
     const rows = assistantActions(current.filled, current.entries, current.selected, later);
@@ -300,19 +417,43 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
     sync();
   }
 
+  control('toggle').addEventListener('click', () => openPanel(panel.hidden,
+    { start: panel.hidden && !draft && !working && !hasSummary && !stopping }));
+  control('close').addEventListener('click', () => openPanel(false));
+  panel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); openPanel(false); } });
+  alerts.addEventListener('change', () => {
+    preference(false);
+    if (!alerts.checked) { pendingAlert = null; get('alert').hidden = true; }
+  });
+  control('enable-live').addEventListener('click', async () => {
+    control('enable-live').disabled = true;
+    try {
+      const installed = await Recognition.install(localOptions);
+      await checkLocalPreview();
+      say(installed ? 'On-device preview is ready for your next recording.' : 'On-device preview could not be enabled.');
+    } catch { say('On-device preview could not be enabled.'); }
+    finally { control('enable-live').disabled = false; }
+  });
   control('record').addEventListener('click', record);
-  control('stop').addEventListener('click', () => stopCapture());
+  control('stop').addEventListener('click', () => {
+    if (!stop) return;
+    sendOnStop = true;
+    say('Finishing recording…');
+    stopCapture();
+  });
   control('upload').addEventListener('click', () => control('file').click());
   control('file').addEventListener('change', () => {
     const file = control('file').files[0];
     control('file').value = '';
     if (file) receive(file);
   });
-  control('discard').addEventListener('click', () => { clearDraft(); hint = ''; say('Note discarded.'); sync(); control('upload').focus(); });
-  control('rerecord').addEventListener('click', () => { clearDraft(); void record(); });
-  control('send').addEventListener('click', () => send());
+  control('discard').addEventListener('click', () => {
+    draft = null; resetSummary(); hint = ''; say(''); sync(); control('record').focus();
+  });
+  control('send').addEventListener('click', () => send({ maxUsd: cap() }));
+  control('save').addEventListener('click', () => send());
   control('refresh').addEventListener('click', () => loadNotes({ resume: true, manual: true }));
-  control('close-alert').addEventListener('click', () => { get('alert').hidden = true; get('questions').querySelector('summary').focus(); });
-  window.addEventListener('pagehide', () => { request++; asking = false; stopCapture(true); clearDraft(); sync(); });
+  control('close-alert').addEventListener('click', () => { get('alert').hidden = true; control('toggle').focus(); });
+  window.addEventListener('pagehide', () => { request++; asking = false; stopCapture(true); draft = null; sync(); });
   return { render };
 }

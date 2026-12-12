@@ -91,34 +91,45 @@
           <div class="area-list" id="area-list" role="group" aria-label="Visit areas"></div>
           <aside class="area-panel" id="area-detail" aria-live="polite" aria-label="Selected area"></aside>
         </div>
-        <section id="site-assistant" class="site-assistant" aria-labelledby="site-assistant-title" hidden>
+        <div id="site-assistant" class="site-assistant" hidden>
+          <button type="button" class="assistant-launch" data-assistant="toggle" aria-expanded="false" aria-controls="assistant-panel" aria-label="Record a site note" title="Voice note">
+            <svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3 0h6"/></svg>
+          </button>
+          <section id="assistant-panel" class="assistant-panel" aria-labelledby="site-assistant-title" hidden>
           <header class="assistant-heading">
-            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m2 10 10-7 10 7M5 12v7m14-7v7M8 16h2l2-3 2 6 2-3"/></svg>
-            <h2 id="site-assistant-title">Site Assistant</h2>
+            <h2 id="site-assistant-title">Voice note</h2>
+            <button type="button" class="assistant-close" data-assistant="close" aria-label="Close voice note">×</button>
           </header>
-          <p class="assistant-hint">Record a short installer note, not the whole customer conversation. Nothing uploads until you send it.</p>
           <p class="assistant-context" hidden></p>
           <div class="assistant-controls">
-            <button class="button button-primary" type="button" data-assistant="record">Record note</button>
-            <button class="button button-quiet" type="button" data-assistant="stop" hidden>Stop recording</button>
-            <button class="button button-quiet" type="button" data-assistant="upload">Upload audio</button>
+            <button class="button button-primary" type="button" data-assistant="record">New note</button>
+            <button class="button button-primary" type="button" data-assistant="stop" hidden>Stop &amp; send</button>
             <input type="file" accept="audio/*,.m4a,.mp4,.webm,.ogg,.wav" data-assistant="file" hidden>
             <span class="assistant-timer" aria-label="Recording duration" hidden></span>
           </div>
-          <div class="assistant-draft" hidden>
-            <audio controls preload="metadata" aria-label="Preview your unsent note"></audio>
-            <div class="assistant-controls">
-              <button class="button button-primary" type="button" data-assistant="send">Send note</button>
-              <button class="button button-quiet" type="button" data-assistant="discard">Discard</button>
-              <button class="button button-quiet" type="button" data-assistant="rerecord">Re-record</button>
-            </div>
+          <p class="assistant-live-text" aria-label="Live preview, not the final transcript" hidden></p>
+          <div class="assistant-controls assistant-draft" hidden>
+            <button class="button button-primary" type="button" data-assistant="send">Send</button>
+            <button class="button button-quiet" type="button" data-assistant="discard">Discard</button>
           </div>
-          <label class="assistant-budget" hidden><input type="checkbox"> <span></span></label>
+          <p class="assistant-policy" hidden></p>
           <p class="assistant-status" role="status" aria-atomic="true"></p>
+          <details class="assistant-transcript" hidden><summary>Transcript</summary><p></p></details>
+          <details class="assistant-more">
+            <summary>More</summary>
+            <p class="assistant-budget-note" hidden>Sending or retrying analysis uses the server’s voice-note budget.</p>
+            <div class="assistant-controls">
+              <button class="button button-quiet" type="button" data-assistant="upload">Upload &amp; send audio</button>
+              <button class="button button-quiet" type="button" data-assistant="save" hidden>Save without analysis</button>
+              <button class="button button-quiet" type="button" data-assistant="enable-live" hidden>Enable live preview</button>
+            </div>
+            <details class="assistant-questions"><summary>Follow-up questions</summary><div></div></details>
+            <details class="assistant-saved"><summary>Saved notes</summary><button class="button button-quiet" type="button" data-assistant="refresh">Refresh</button><div></div></details>
+            <label class="assistant-preference"><input data-assistant="alerts" type="checkbox"> Show alert pop-ups</label>
+          </details>
+          </section>
           <div class="assistant-alert" hidden><p role="status"></p><a href="#flags">Review flags</a><button class="button button-quiet" type="button" data-assistant="close-alert">Dismiss</button></div>
-          <details class="assistant-questions" open><summary>Review this visit</summary><div></div></details>
-          <details class="assistant-saved"><summary>Saved notes</summary><button class="button button-quiet" type="button" data-assistant="refresh">Refresh</button><div></div></details>
-        </section>
+        </div>
       </section>
       <section id="flags" aria-labelledby="flags-title" tabindex="-1" hidden>
         <header class="checklist-header">
