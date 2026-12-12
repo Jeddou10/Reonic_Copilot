@@ -64,12 +64,18 @@ UNIT_FACTORS = {
 # A unit word counts only right after a number, a digit ("7.4 m", "48,213 kWh") or a number word ("seventy
 # centimetres", "one and a half metres"), so nouns like "the meter cupboard" or "I'm" are never read as units.
 _AFTER_NUMBER = r"(?:(?<=\d)|\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True)) + r"))\s?-?\s?"
+# "meter" (and bare m, w, l) only right after a digit: in speech "meter" is the electricity meter ("one meter for the
+# whole house", "two meters in here", "three meter slots"), while a distance is said as "metres" ("two metres wide").
+_AFTER_DIGIT = r"(?<=\d)\s?-?\s?"
 _UNIT_WORDS: list[tuple[re.Pattern, str]] = [
-    (re.compile(_AFTER_NUMBER + r"(?:" + p + r")\b"), u) for p, u in [
-        (r"kilowatt[ -]?hours?|kwh", "kwh"), (r"kilowatt[ -]?peak|kwp", "kwp"), (r"watt[ -]?peak|wp", "wp"),
-        (r"kilowatts?|kw", "kw"), (r"watts?|w", "w"), (r"centimet(?:re|er)s?|cm", "cm"),
-        (r"millimet(?:re|er)s?|mm", "mm"), (r"met(?:re|er)s?|m", "m"), (r"lit(?:re|er)s?|l", "l"),
-        (r"degrees?|deg", "deg"),
+    (re.compile(after + r"(?:" + p + r")\b"), u) for p, u, after in [
+        (r"kilowatt[ -]?hours?|kwh", "kwh", _AFTER_NUMBER), (r"kilowatt[ -]?peak|kwp", "kwp", _AFTER_NUMBER),
+        (r"watt[ -]?peak|wp", "wp", _AFTER_NUMBER), (r"kilowatts?|kw", "kw", _AFTER_NUMBER),
+        (r"watts?", "w", _AFTER_NUMBER), (r"w", "w", _AFTER_DIGIT),
+        (r"centimet(?:re|er)s?|cm", "cm", _AFTER_NUMBER), (r"millimet(?:re|er)s?|mm", "mm", _AFTER_NUMBER),
+        (r"metres?", "m", _AFTER_NUMBER), (r"meters?|m", "m", _AFTER_DIGIT),
+        (r"lit(?:re|er)s?", "l", _AFTER_NUMBER), (r"l", "l", _AFTER_DIGIT),
+        (r"degrees?|deg", "deg", _AFTER_NUMBER),
     ]
 ]
 

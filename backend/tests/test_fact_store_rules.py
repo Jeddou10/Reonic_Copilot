@@ -236,6 +236,12 @@ def test_the_noun_meter_is_not_a_unit():
 
     assert unit_in_text("the meter is in the cellar") is None
     assert unit_in_text("one metre ninety") == "m" and unit_in_text("one and a half metres") == "m"
+    # the device after a count, as said in our transcripts; distances there are spelled "metres"
+    for text in ("One meter for the whole house.", "You've got two meters in here.", "There are three meter slots.",
+                 "ten meter cabinets", "oh meter reading 48213"):
+        assert unit_in_text(text) is None, text
+    assert unit_in_text("About two metres wide.") == "m" and unit_in_text("7.4 meter") == "m"
+    assert unit_in_text("7 meters") == "m" and unit_in_text("seventy centimetres") == "cm"
     store = store_with([("Speaker 1", "The meter cupboard door is sixty wide."), ("Speaker 1", "Meter reading 48213.")],
                        {"Speaker 1": "consultant"})
     fid = ok(store, said("hp_indoor.passage_width_cm", "meter cupboard door sixty", "measured", 0,
