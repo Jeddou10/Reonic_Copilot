@@ -2,6 +2,22 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Meter ids confirmed after the reading, and spelled with a spelling alphabet (C2, C3)
+
+- **Decided:**
+  - A correction cue in a turn no longer refuses an id when the id is the only one in the turn and the cue sits in a later sentence with no number and no doubt. s-002: "One E B Z, zero one zero zero, ... three six eight. Yes, matches. They're zeros, not letters."
+  - A letter followed by "like", "as in" or "wie" and a word that starts with that letter is that letter: "One, L, O, like Otto, G, ..." is `1LOG...`. This holds in both the transcript analyst (`spoken_ids`) and the Fact Store gate (`parse_spelled_id`).
+- **Why:** s-002's two meter ids were the last meter numbers the eval missed (items 02312763 and 4e92c68d). Cache-only eval on main d44bae7 ($0): status right 226 → 228 of 287, fully right 201 → 203, Freetext text match 20 → 22 of 52, 0 inventions, evidence 655/655.
+- **Still refused (tests):**
+  - two ids in one turn ("..., no sorry, one E S Z ...");
+  - a later doubt ("Not sure about the last digit");
+  - a cue before the id ("Not the house meter. ...");
+  - a spelling word that does not start with the letter ("B, like Otto").
+- **Rejected:**
+  - Dropping the correction check for ids: it catches real corrections.
+  - Reading "oh" as zero in ids: it is also an interjection. The homeowner's "oh one oh oh" reading of the same id stays refused, and the consultant's confirmation is enough.
+- Owner: C2 grounding and C3 gate.
+
 ## 2026-12-12 — Transcript grounding keeps true facts: customer without key, spelled-out meter ids, far context named again (C2)
 
 - **Decided:** five changes to the checks after the model call in `copilot/transcript/analyst.py` (`_ground`, `_locally_supported`, `_commit`). The prompts are unchanged, so the transcript cache stays valid ($0).

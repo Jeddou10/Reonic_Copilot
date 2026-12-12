@@ -248,9 +248,18 @@ def _id_cued(turn: Turn, context: tuple[Turn, int] | None, allowed: dict[str, Tu
             and any(METER_WORD.search(t.text) for t in [*talk, *near]))
 
 
+SPELLED_AS = re.compile(r"\b([^\W\d_])\b,?\s+(?:like|as in|wie|comme)\s+([^\W\d_]+)", re.IGNORECASE)
+"""A letter confirmed with a spelling-alphabet word: "O, like Otto", "L as in Ludwig"."""
+ID_UNSURE = re.compile(r"\b(?:sure|unsure|unclear|guess|read|readable|digit|letter|sicher|lesbar|ziffer)\b",
+                       re.IGNORECASE)
+"""A later remark on an id that doubts it ("not sure about the last digit"), unlike "they're zeros, not letters"."""
+
+
 def spoken_ids(text: str) -> list[str]:
     """Identifiers spelled out character by character ("One E S Y, one one six one" -> "1ESY1161"): runs of digit
-    words, digits and single letters within one sentence, at least 6 characters with a digit."""
+    words, digits and single letters within one sentence, at least 6 characters with a digit. A spelling-alphabet
+    word after a letter that starts with it ("O, like Otto") is part of that letter."""
+    text = SPELLED_AS.sub(lambda m: m.group(1) if m.group(2)[0].lower() == m.group(1).lower() else m.group(0), text)
     runs, run = [], ""
     for tok in [*re.findall(r"[^\W_]+|[.;:!?]", text), "."]:
         low = tok.lower()
@@ -263,6 +272,24 @@ def spoken_ids(text: str) -> list[str]:
                 runs.append(run)
             run = ""
     return runs
+
+
+def _id_not_corrected(text: str, value: str) -> bool:
+    """No correction touches the id: no correction cue at all, or the id is the only one in the turn and the cue is
+    in a later sentence without a number or a doubt ("... three six eight. Yes, matches. They're zeros, not
+    letters."). "1ESY..., no sorry, 1ESZ..." has two ids; "..., not sure about the last digit" doubts it."""
+    if not CORRECTION.search(text):
+        return True
+    written = {w.upper() for w in re.findall(r"(?<!\w)(?=[^\W_]*\d)[^\W_]{6,}(?!\w)", text)}
+    if set(spoken_ids(text)) | written != {value}:
+        return False
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    at = next(i for i, part in enumerate(sentences) if value in spoken_ids(part) or value in part.upper())
+    return not any(CORRECTION.search(part) for part in sentences[:at + 1]) and not any(
+        CORRECTION.search(part) and (re.search(r"\d", part) or spoken_ids(part) or HEDGE.search(part)
+                                     or ID_UNSURE.search(part)
+                                     or any(w in DIGIT_WORDS for w in re.findall(r"\w+", part.lower())))
+        for part in sentences[at + 1:])
 
 
 def _about_neighbours(topic) -> bool:
@@ -307,7 +334,8 @@ def _locally_supported(g: Grounded, store: FactStore) -> bool:
         return False
     if topic.value_type == "id":
         # The candidate must carry the spoken identifier, not a reassembled or guessed string.
-        if not isinstance(c.value, str) or not c.value.strip() or CORRECTION.search(g.turn.text):
+        if not isinstance(c.value, str) or not c.value.strip() or not _id_not_corrected(
+                g.turn.text, re.sub(r"\s+", "", c.value).upper()):
             return False
         pattern = r"(?<!\w)" + re.escape(c.value.strip()) + r"(?!\w)"
         if re.search(pattern, c.evidence.quote):

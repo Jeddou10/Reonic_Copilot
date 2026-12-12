@@ -2,6 +2,7 @@
 near the word "meter", a far topic question the quote names again. And refuses the false ones a review found."""
 from __future__ import annotations
 
+import pytest
 from test_transcript_analyst import FakeText, anchor, candidate, role, transcript
 
 from copilot.fusion import FactStore, VisitContext
@@ -132,3 +133,37 @@ def test_a_property_fact_without_object_key_is_still_refused():
     store, report = _run([INSTALLER, OWNER, ("H", "It is a detached house.")], [
         candidate(2, "It is a detached house.", topic="property.type", value="detached", object_key=None)])
     assert not store.facts and report.refused["unverified_scope_or_object"] == 1
+
+
+# ------------------------------------------------------------------------------------------------ s-002: confirmed ids
+
+CONFIRMED = ("Let me compare with the meter. One E B Z, zero one zero zero, four two seven, three six eight. "
+             "Yes, matches. They're zeros, not letters.")
+EBZ = "One E B Z, zero one zero zero, four two seven, three six eight."
+
+
+def test_an_id_confirmed_with_not_in_a_later_sentence_is_kept():
+    store, report = _run([INSTALLER, OWNER, ("I", "And the meter number. Is it on your bill?"), ("I", CONFIRMED)], [
+        candidate(3, EBZ, topic="meter.number", value="1EBZ0100427368")])
+    assert [f.value for f in store.facts.values()] == ["1EBZ0100427368"], report.refused
+
+
+@pytest.mark.parametrize("turn", [
+    "The meter number is one E S Y one one six one two zero, no sorry, one E S Z one one six one two zero.",
+    "The meter number is one E S Y one one six one two zero. Not sure about the last digit.",
+    "Not the house meter. The meter number is one E S Y one one six one two zero.",
+])
+def test_an_id_with_a_correction_or_doubt_stays_refused(turn):
+    store, report = _run([INSTALLER, OWNER, ("I", turn)], [
+        candidate(2, "one E S Y one one six one two zero", topic="meter.number", value="1ESY116120")])
+    assert not store.facts and report.refused["unsupported_value"] == 1
+
+
+def test_a_letter_spelled_with_a_spelling_alphabet_word_is_read():
+    turn = ("And there's the second meter. Let me read the number. One, L, O, like Otto, G, zero zero six five, "
+            "zero one three, three seven seven.")
+    quote = "One, L, O, like Otto, G, zero zero six five, zero one three, three seven seven."
+    store, report = _run([INSTALLER, OWNER, ("I", turn)], [
+        candidate(2, quote, topic="meter.number", value="1LOG0065013377", object_key="workshop")])
+    assert [f.value for f in store.facts.values()] == ["1LOG0065013377"], report.refused
+    assert analyst.spoken_ids("B, like Otto, one two three four five six.") == ["123456"]  # Otto is no B

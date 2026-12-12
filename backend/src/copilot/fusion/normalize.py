@@ -700,6 +700,11 @@ def parse_spelled_id(text: str, max_candidates: int = 16) -> tuple[str | None, l
                 pieces.append(([str(TENS[t])], t))
         elif len(t) == 1:
             pieces.append(([t.upper()], t))
+            # a spelling-alphabet word confirms the letter: "O, like Otto", "L as in Ludwig", "O wie Otto"
+            lead = 2 if nxt == "as" and k + 2 < len(toks) and toks[k + 2] == "in" else 1 if nxt in {"like", "wie"} else 0
+            word = toks[k + 1 + lead] if lead and k + 1 + lead < len(toks) else ""
+            if t.isalpha() and len(word) > 1 and word[0] == t:
+                k += lead + 1
         else:
             pieces.append(None)
         k += 1

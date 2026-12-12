@@ -88,3 +88,11 @@ def test_quote_check_ignores_case_whitespace_and_curly_quotes():
 def test_small_helpers():
     assert norm_id("1 ESY-1161.204937") == "1ESY1161204937"
     assert parse_bool("yes") is True and parse_bool("nein") is False and parse_bool("maybe") is None
+
+
+def test_spelled_id_with_a_spelling_alphabet_word():
+    """s-002: "One, L, O, like Otto, G, ..." is 1LOG..., and Otto confirms only an O."""
+    text = "Let me read the number. One, L, O, like Otto, G, zero zero six five, zero one three, three seven seven."
+    assert parse_spelled_id(text)[0] == "1LOG0065013377"
+    assert parse_spelled_id("L as in Ludwig, one two three four")[0] == "L1234"
+    assert parse_spelled_id("B, like Otto, one two three four five")[0] == "12345"
