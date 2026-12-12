@@ -22,6 +22,7 @@ from copilot.fusion.store import type_repeat_main
 from copilot.llm import LLM, BudgetExceeded, LLMConfigError, load_prompt
 from copilot.llm.client import LLMTextError
 from copilot.transcript.models import FactBatch, FactCandidate, RoleBatch
+from copilot.transcript.search import search_windows
 from copilot.transcript.sources import WINDOW_CHARS, Turn, locate, turns, windows
 
 PROMPTS = Path(__file__).with_name("prompts")
@@ -141,6 +142,9 @@ class TranscriptReport:
     recorded: list[str] = field(default_factory=list)
     refused: Counter[str] = field(default_factory=Counter)
     errors: list[dict] = field(default_factory=list)
+    search_windows: int = 0
+    search_completed: int = 0
+    search_errors: list[str] = field(default_factory=list)
 
     def summary(self) -> dict:
         return {"sources": self.sources, "rolesMapped": sum(r != "unknown" for r in self.roles.values()),
@@ -149,7 +153,9 @@ class TranscriptReport:
 
     def dump(self) -> dict:
         return {**self.summary(), "roles": self.roles, "recorded": self.recorded,
-                "refusals": dict(self.refused), "failures": self.errors}
+                "refusals": dict(self.refused), "failures": self.errors,
+                "search": {"windows": self.search_windows, "completedWindows": self.search_completed,
+                           "failures": self.search_errors}}
 
 
 @dataclass
@@ -726,6 +732,38 @@ def _photo_intent(text: str, offset: int, quote: str, *, has_context: bool) -> b
     return not PHOTO_UNCERTAIN.search(text[start:stop])
 
 
+def _search_missing(store: FactStore, llm: LLM, meeting: list[Turn], topics: dict, report: TranscriptReport,
+                    *, attempted_topics: set[str], cache_only: bool) -> None:
+    """A bounded second read for still-missing topics. Never second-guess a recorded talk fact."""
+    questions = [q for q in store.open_questions("transcript") if q.reason == "missing" and q.topic in topics
+                 and q.topic not in attempted_topics
+                 and not any(f.source == "talk" and f.status == "active" for f in store.facts_for(q.entity, q.topic))]
+    prompt = load_prompt(PROMPTS / "search.md")
+    recovered = []
+    for window, targets in search_windows(meeting, questions, report.roles):
+        subset = {topic: topics[topic] for _, topic in sorted(targets)}
+        report.search_windows += 1
+        try:
+            batch = llm.text_json(stage="transcript_search", prompt=prompt, schema=FactBatch,
+                                  payload={"source": "meeting", "roles": report.roles,
+                                           "catalogVersion": store.catalog.version, "topics": subset,
+                                           "targets": [{"entity": e, "topic": t} for e, t in sorted(targets)],
+                                           "turns": [t.as_input() for t in window]},
+                                  max_output_tokens=1500, cache_only=cache_only)
+        except MODEL_ERRORS as exc:
+            report.search_errors.append(type(exc).__name__)
+            continue
+        report.search_completed += 1
+        allowed = {t.ref: t for t in window}
+        for candidate in batch.parsed.facts:
+            if candidate.topic not in subset or candidate.replaces or candidate.kind == "announced":
+                continue
+            row = _ground(candidate, allowed, report.roles, subset, batch.model, report)
+            if row and (row.entity, candidate.topic) in targets:
+                recovered.append(row)
+    _commit(None, recovered, store, report, f"search@{prompt.version}", meeting)
+
+
 def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptReport:
     """Only the adapter writes to the shared store; the model has no tools or write access."""
     report = TranscriptReport()
@@ -736,6 +774,7 @@ def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptRe
     prompt = load_prompt(PROMPTS / "extract.md")
     sources = [(None, meeting), *((name, turns(segments, split_sentences=True))
                                   for name, segments in sorted(ctx.voice_notes.items()))]
+    attempted_topics: set[str] = set()
     for file, source in sources:
         if not source:
             continue
@@ -763,8 +802,12 @@ def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptRe
                 continue
             report.completed_windows += 1
             for candidate in batch.parsed.facts:
+                attempted_topics.add(candidate.topic)
                 fact = _ground(candidate, allowed, roles, topic_catalog, batch.model, report)
                 if fact:
                     rows.append(fact)
         _commit(file, rows, store, report, prompt.version, source)
+    if meeting and report.completed_windows and not report.errors:
+        _search_missing(store, llm, meeting, topic_catalog, report, attempted_topics=attempted_topics,
+                        cache_only=cache_only)
     return report
