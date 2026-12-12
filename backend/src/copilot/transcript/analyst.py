@@ -117,6 +117,8 @@ class Grounded:
     old: tuple[Turn, int] | None
     model: str
     context: Turn | None = None
+    chained: bool = False
+    """In reach only through the wish it corrects (see `_chained`): `_commit` keeps it only if that link verifies."""
 
 
 def _speaker_sample(meeting: list[Turn]) -> list[Turn]:
@@ -185,8 +187,8 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
         report.refused["unverified_scope_or_object"] += 1
     elif not support or (c.context and not context):
         report.refused["invalid_quote_or_reference"] += 1
-    elif context and (_context_out_of_reach(context[0], support[0], c.evidence.quote,
-                                            topic["entity"] in SINGLE_ENTITIES, allowed, roles)
+    elif context and ((_context_out_of_reach(context[0], support[0], c.evidence.quote)
+                       and not (topic["entity"] in SINGLE_ENTITIES and _chained(context[0], old, support[0])))
                       or roles.get(context[0].speaker) not in {"consultant", "homeowner", "other_present"}):
         report.refused["context_out_of_reach"] += 1
     else:
@@ -223,30 +225,31 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
                 c = c.model_copy(update={"kind": "hedged"})  # a guess is capped like one (fusion KIND_CAPS)
             elif c.kind == "measured" and role != "consultant" and not _measured(turn, context):
                 c = c.model_copy(update={"kind": "stated"})  # nobody said it was measured
+            far = bool(context) and _context_out_of_reach(context[0], turn, c.evidence.quote)
             return Grounded(c, f"{topic['entity']}:{c.object_key}", turn, offset, old, model,
-                            context[0] if context else None)
+                            context[0] if context else None, chained=far)
     return None
 
 
-def _context_out_of_reach(context: Turn, turn: Turn, quote: str, about_the_customer: bool,
-                          allowed: dict[str, Turn], roles: dict[str, str]) -> bool:
-    """A context turn 4-8 segments away is in reach when the quote names the same thing ("And the tank next to it"
-    ... "And the tank, three hundred litres"), or, for the one customer, when the consultant asked nothing else in
-    between ("When do we install?" ... "Okay." ... "End of August, actually." ... "four, five, six months from now").
-    A consultant's new question is a new subject; an object fact needs the shared word, as "And the service
-    connection box?" may sit between "And the meter cabinet?" and "That has to be replaced"."""
+def _context_out_of_reach(context: Turn, turn: Turn, quote: str) -> bool:
+    """A context turn 4-8 segments away is in reach only when the quote names the same thing ("And the tank next to
+    it" ... "And the tank, three hundred litres"): in between, anyone may have changed the subject."""
     distance = abs(context.index - turn.index)
-    if distance <= CONTEXT_MAX_SEGMENTS:
+    return distance > CONTEXT_FAR_SEGMENTS or (distance > CONTEXT_MAX_SEGMENTS
+                                               and not _content_words(quote) & _content_words(context.text))
+
+
+def _chained(context: Turn, old: tuple[Turn, int] | None, turn: Turn) -> bool:
+    """A customer's revised wish reaches its question through the answer it revises, each step within reach:
+    "When would you want it done?" -> "As soon as possible." -> (same speaker) "Let's be realistic. Two, three
+    months from now." The revised answer must be a recorded fact that the correction link verifies (`_commit`)."""
+    if old is None:
         return False
-    if distance > CONTEXT_FAR_SEGMENTS:
-        return True
-    if _content_words(quote) & _content_words(context.text):
-        return False
-    if not about_the_customer:
-        return True
-    low, high = sorted((context.index, turn.index))
-    return any(low < t.index < high and roles.get(t.speaker) == "consultant" and "?" in t.text
-               for t in allowed.values())
+    before = old[0]
+    return (before.speaker == turn.speaker and before.index < turn.index
+            and turn.index - before.index <= CONTEXT_MAX_SEGMENTS
+            and abs(before.index - context.index) <= CONTEXT_MAX_SEGMENTS
+            and abs(turn.index - context.index) <= CONTEXT_FAR_SEGMENTS)
 
 
 def _content_words(text: str) -> set[str]:
@@ -387,7 +390,7 @@ def _correction_targets(correction: Grounded, old: Grounded, store: FactStore) -
     if (turn.speaker != correction.turn.speaker or (turn.index, turn.start) >= (correction.turn.index, correction.turn.start)
             or not (LINK_CUE.search(correction.turn.text)
                     or (store.catalog.topics[correction.candidate.topic].entity in SINGLE_ENTITIES
-                        and REVISION_CUE.search(correction.turn.text)))
+                        and REVISION_CUE.search(correction.turn.text) and not HEDGE.search(correction.turn.text)))
             or old.offset >= offset + len(support)
             or offset >= old.offset + len(old.candidate.evidence.quote)):
         return False
@@ -461,8 +464,9 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             report.refused["ambiguous_occurrence"] += 1
         if g.old:
             olds = mentions[(g.old[0].ref, g.entity, c.topic)]
-            if not olds and store.catalog.topics[c.topic].entity in SINGLE_ENTITIES:
-                # the customer's earlier wish is no fact here: nothing to supersede, the later wish stands as said
+            if (not olds and not g.chained and store.catalog.topics[c.topic].entity in SINGLE_ENTITIES
+                    and g.old[0].speaker == g.turn.speaker and g.old[0].index < g.turn.index):
+                # the same customer's earlier wish is no fact here: nothing to supersede, the later wish stands as said
                 continue
             matches = [old for old in olds if _correction_targets(g, old, store)]
             if len(matches) != 1:

@@ -22,9 +22,11 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 ## Latest results
 
 **After the corrected-timeline fix (2026-12-12, `fix/C2-corrected-timeline` on main 48a9669, cache only, $0):** inventions
-0; evidence 657/657; status right **230/287** of answered (was 228), 230/307 of all scored (75%); fully right 208/287 (was
-203); choice right **65/94** (was 60); conflict recall 2/2; flag recall 26/40; Freetext text match 22/52. The project
-timeline is right in all five visits that correct it. Report: `eval/results/<time>-eval-timeline3/report.md` (local).
+0; evidence 656/656; status right **229/287** of answered (was 228), 229/307 of all scored (75%); fully right 205/287 (was
+203); choice right **62/94** (was 60); conflict recall 2/2; flag recall 26/40; Freetext text match 22/52. The corrected
+timeline is right in p-003 and s-002; c-002/p-001 still show the stale "as soon as possible" and c-003 stays missing (the
+model did not link those corrections; a prompt change needs a paid cache re-fill). Report:
+`eval/results/<time>-eval-timeline4/report.md` (local).
 
 **After the s-002 meter id fix (2026-12-12, `fix/C2-s002-meter-number` on main d44bae7, cache only, $0):** inventions 0;
 evidence 655/655; status right **228/287** of answered (was 226), 228/307 of all scored; fully right 203/287; choice right

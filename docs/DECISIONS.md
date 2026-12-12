@@ -2,17 +2,26 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
-## 2026-12-12 — The customer's corrected timeline: far question, change of mind, earlier wish not recorded (C2)
+## 2026-12-12 — The customer's corrected timeline: change of mind, revision chain, earlier wish not recorded (C2)
 
-- **Decided:** three rules in `copilot/transcript/analyst.py`. All three apply only to customer topics (wishes, timeline, budget), where there is one customer and only the homeowner may speak. Object facts keep the stricter rules.
-  1. A context turn 4–8 segments back is in reach when the consultant asks no question in between. c-002: "When do we install?" ... "Okay." ... "End of August, actually." ... "four, five, six months from now". For objects the quote must still share a word with the context.
-  2. A change of mind ("Let's be realistic", "realistically", "on second thought", "to be honest", "realistisch", "eigentlich") links a later wish to the earlier one, as a correction word does. p-003: "As soon as possible." ... "Let's be realistic. Two, three months from now."
-  3. When the model links a correction to an earlier wish that is not recorded as a fact in that window, the later wish stands as said, without `supersedes`, instead of holding back every fact on the topic (c-003, s-002). A link that matches several old facts, or none that checks out, still holds the topic back.
-- **Why:** the corrected timeline ("as soon as possible", then "four, five, six months" or "two, three months") was missing or stale in five visits. Cache-only eval on main 48a9669 ($0): all five timeline items right; status right 228 → 230 of 287, fully right 203 → 208, choice right 60 → 65 of 94, 0 inventions, evidence 657/657.
-- **Rejected:**
-  - Any far context for every topic: a consultant's new question ("And the service connection box?") changes the subject.
-  - Revision words for object corrections: "Let's be realistic, 30 degrees" is no measured correction (tested).
-  - Dropping the hold for every unverified correction: numbers keep their strict correction check.
+- **Decided:** three rules in `copilot/transcript/analyst.py`, all for customer topics only (wishes, timeline, budget: one customer, only the homeowner speaks). Object facts keep the stricter rules.
+  1. **Change of mind.** "Let's be realistic", "realistically", "on second thought", "to be honest", "realistisch" and "eigentlich" link a later wish to the earlier one, as a correction word does. They do not count when a hedge is in the turn ("Eigentlich egal, vielleicht auch später").
+  2. **Revision chain.** A revised wish whose question is 4–8 turns back is in reach through the answer it revises, when every step is within 3 turns and from the same speaker. p-003: "When would you want it done?" → "As soon as possible." → "Let's be realistic. Two, three months from now." It is kept only when that earlier answer is a recorded fact and the correction link verifies.
+  3. **Earlier wish not recorded.** When the model links a correction to an earlier, same-speaker wish that is not a recorded fact in that window, the later wish stands as said, without `supersedes`. Before, this held back every fact on the topic (s-002). A link to a later turn or another speaker still holds the topic.
+- **Why:** the corrected timeline was missing or stale in five visits. Cache-only eval on main 48a9669 ($0): p-003 and s-002 now right; status right 228 → 229 of 287, fully right 203 → 205, choice right 60 → 62 of 94, 0 inventions, evidence 656/656.
+- **Review:** an independent review rejected a first version that let a far question (4–8 turns) count for customer topics whenever the consultant asked nothing in between. It recorded wrong timelines after:
+  - a homeowner's own question ("How long until the subsidy is paid out?" → "Six to twelve months");
+  - a question without "?";
+  - another person asking;
+  - a consultant statement changing the subject;
+  - a sister's plan.
+
+  Those cases are now tests and stay refused.
+- **Left open:**
+  - c-002 and p-001 still show the stale "as soon as possible". The revision ("four, five, six months") comes 7 turns after the question, with a homeowner question in between, and the model did not link it to the earlier answer. No rule tells that dialogue from a change of subject.
+  - c-003 stays missing: its earlier answer is not a recorded fact.
+  - Fixing these needs the model to link the correction: a prompt change, which changes the transcript cache keys and needs a paid re-fill (ask first).
+- **Rejected:** far questions for customer topics without the chain (see the review above); revision words for object corrections ("Let's be realistic, 30 degrees" is no measured correction).
 - Owner: C2 grounding.
 
 ## 2026-12-12 — Meter ids confirmed after the reading, and spelled with a spelling alphabet (C2, C3)

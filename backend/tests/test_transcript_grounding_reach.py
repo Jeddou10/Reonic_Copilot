@@ -198,11 +198,19 @@ def _timeline(between):
                                      kind="wish", context=anchor(2, "When do we install?"))])
 
 
-def test_a_customer_answer_seven_turns_after_the_question_is_kept():
-    store, report = _timeline([("H", "You won't get an answer from me today."), ("I", "Okay."),
-                               ("H", "I'm getting more offers."), ("I", "No, I understand. It's only the slots."),
-                               ("H", "When is your group installation?"), ("I", "End of August, actually.")])
-    assert [f.value for f in store.facts.values()] == ["4_6_months"], report.refused
+@pytest.mark.parametrize("between", [
+    # c-002's real dialogue: no rule tells it from a change of subject, so it stays refused (DECISIONS)
+    [("H", "You won't get an answer from me today."), ("I", "Okay."), ("H", "When is your group installation?"),
+     ("I", "End of August, actually.")],
+    # review of PR #84: a homeowner's question, a question without "?", a consultant statement
+    [("H", "And how long until the subsidy is paid out?"), ("I", "Six to twelve months, sadly."), ("H", "Hm.")],
+    [("I", "And when does the electric car come"), ("H", "In spring."), ("I", "Okay.")],
+    [("I", "Let's look at the battery delivery first. That's about two, three months."), ("H", "Okay."),
+     ("I", "Right.")],
+])
+def test_a_customer_answer_far_from_its_question_is_refused(between):
+    store, report = _timeline(between)
+    assert not store.facts and report.refused["context_out_of_reach"] == 1
 
 
 def test_a_customer_answer_after_a_new_consultant_question_is_refused():
@@ -219,13 +227,14 @@ ASAP = ("H", "Before the heating season. As soon as possible.")
 
 
 def test_a_change_of_mind_supersedes_the_earlier_wish():
-    """p-003: "Let's be realistic." links the later wish to the earlier one like a correction word."""
-    segments = [INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."),
+    """p-003: "Let's be realistic." links the later wish to the earlier one like a correction word, and the question
+    four turns back is in reach through the answer it revises (question -> answer -> revision, each within 3)."""
+    segments = [INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."), ("H", "Two building sites running."),
                 ("H", "Let's be realistic. Two, three months from now.")]
     store, report = _run(segments, [
         candidate(3, "As soon as possible.", topic="customer.timeline", value="asap", kind="wish",
                   context=anchor(2, "When would you want it done?")),
-        candidate(5, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
+        candidate(6, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
                   context=anchor(2, "When would you want it done?"), replaces=anchor(3, "As soon as possible."))])
     later = next(f for f in store.facts.values() if f.value == "2_3_months")
     earlier = next(f for f in store.facts.values() if f.value == "asap")
@@ -246,3 +255,27 @@ def test_an_object_correction_still_needs_a_correction_word_and_its_old_fact():
     store, report = _run(segments, [
         candidate(3, "30 degrees", value=30, replaces=anchor(2, "35 degrees"))])
     assert not store.facts and report.refused["unverified_correction"] == 1
+
+
+
+def test_a_far_revision_whose_earlier_answer_is_no_fact_is_refused():
+    """The chain question -> answer -> revision needs the answer as a recorded fact on the same topic."""
+    segments = [INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."), ("H", "Two building sites running."),
+                ("H", "Let's be realistic. Two, three months from now.")]
+    store, report = _run(segments, [
+        candidate(6, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?"), replaces=anchor(3, "As soon as possible."))])
+    assert not store.facts and report.refused["unverified_correction"] == 1
+
+
+def test_a_revision_word_next_to_a_hedge_links_nothing():
+    """Review of PR #84: "Eigentlich egal, vielleicht auch später" is no change of mind."""
+    segments = [INSTALLER, OWNER, ASKED, ("H", "Two, three months from now."),
+                ("H", "Honestly, to be honest, maybe later.")]
+    store, report = _run(segments, [
+        candidate(3, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?")),
+        candidate(4, "maybe later", topic="customer.timeline", value="later", kind="wish",
+                  context=anchor(2, "When would you want it done?"),
+                  replaces=anchor(3, "Two, three months from now."))])
+    assert not any(f.supersedes for f in store.facts.values()), report.refused
