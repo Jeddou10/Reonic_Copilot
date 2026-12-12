@@ -86,15 +86,47 @@ def test_a_title_shared_by_parts_with_different_categories_is_not_guessed(tmp_pa
     assert slots == [] and "no category map entry" in warnings[0]
 
 
-@pytest.mark.parametrize("title", ["Location of the heat pump outdoor unit", "Meter 3.8.0", "Meter 1.8.0",
-                                   "Meter 2.8.0 (readable meter number and reading)", "Wall penetration",
-                                   "Roof surface"])
+@pytest.mark.parametrize("title", ["Meter 3.8.0", "Wall penetration"])
 def test_a_sibling_title_is_never_matched_to_its_neighbour(title):
     """Review: with a similarity ratio, "outdoor unit" took the indoor categories and "Meter 1.8.0" the 2.8.0
-    `verify`. Only the same words, or a long map title the part title starts with, match."""
+    `verify`. A title that could be either sibling, or names another register, matches nothing."""
     item = {"id": "x", "type": "Image", "title": title, "parts": [{"id": "new", "title": title}]}
     slots, warnings = S.load_slots([item])
     assert slots == [] and "no category map entry" in warnings[0], (title, [s.part_title for s in slots])
+
+
+@pytest.mark.parametrize(("title", "categories", "verify_has"), [
+    ("Location of the heat pump outdoor unit", ("hp_outdoor_location",), None),
+    ("Meter 1.8.0", ("meter_reading",), "1.8.0"),
+    ("Meter 2.8.0 (readable meter number and reading)", ("meter_reading",), "2.8.0"),
+    ("Roof surface", ("roof_overview",), None),
+])
+def test_a_sibling_title_matched_by_content_words_gets_its_own_entry_not_the_neighbours(title, categories, verify_has):
+    """Any checklist (x-001): content words match another wording, but only to the same side and register."""
+    item = {"id": "x", "type": "Image", "title": title, "parts": [{"id": "new", "title": title}]}
+    slots, warnings = S.load_slots([item])
+    assert [s.categories for s in slots] == [categories] and "content words" in warnings[0]
+    assert (slots[0].verify is None) if verify_has is None else verify_has in slots[0].verify
+
+
+def test_another_checklists_photo_wording_gets_the_right_slots():
+    """x-001 regression: "Core hole, inside wall" is the inside wall penetration, never the outside one; "Type plate
+    of the heating" is the nameplate slot with its readability check; the 2.8.0 photo keeps the 2.8.0 check."""
+    cases = [("Core hole, inside wall", "Core hole seen from inside", ("wall_penetration_inside",)),
+             ("Core hole, outside wall", "Core hole seen from outside", ("wall_penetration_outside",)),
+             ("Existing heating", "Type plate of the heating", ("heating_nameplate",)),
+             ("Existing heating", "Heating system overview", ("heating_system", "hot_water_heater")),
+             ("Indoor unit spot", "Planned spot for the indoor unit", ("hp_indoor_location",)),
+             ("Where will the outdoor unit stand?", "Spot with some of the surroundings", ("hp_outdoor_location",)),
+             ("Solar thermal collectors, photos", "Collectors seen from outside", ("solar_thermal",)),
+             ("Feed-in meter photo (2.8.0)", "Meter 2.8.0 with readable meter number", ("meter_reading",))]
+    for n, (item_title, part_title, categories) in enumerate(cases):
+        item = {"id": f"i{n}", "type": "Image", "title": item_title, "parts": [{"id": f"p{n}", "title": part_title}]}
+        slots, _ = S.load_slots([item])
+        assert [s.categories for s in slots] == [categories], (item_title, part_title)
+    plate, _ = S.load_slots([{"id": "i", "type": "Image", "title": "Existing heating",
+                              "parts": [{"id": "p", "title": "Type plate of the heating"}]}])
+    assert "nameplate" in plate[0].verify
 
 
 def test_a_part_title_that_extends_a_long_map_title_matches_it():

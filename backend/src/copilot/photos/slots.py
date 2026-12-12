@@ -23,6 +23,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from copilot.config import settings
+from copilot.fusion.wording import best_match
 from copilot.photos.models import PhotoAnalysis
 
 SLOT_MAP_PATH = settings.data_catalog / "slot_category_map.json"
@@ -91,8 +92,9 @@ def load_slots(checklist_items: list[dict], slot_map_path: Path = SLOT_MAP_PATH)
 
     The map is generated for the example checklist, so a part is found by its id first and, for any other checklist,
     by its title: the same words (case, punctuation and plural -s ignored), or a map title of 25+ characters that the
-    part title starts with. Nothing looser: sibling parts differ by one word or digit ("indoor"/"outdoor", "1.8.0"/
-    "2.8.0", "inside"/"outside"), and a near match would give the wrong categories or `verify`."""
+    part title starts with. No similarity ratio: sibling parts differ by one word or digit ("indoor"/"outdoor", "1.8.0"/
+    "2.8.0", "inside"/"outside"), and a near match would give the wrong categories or `verify`. Last, another
+    wording is matched by content words with side and register guards (`_match_words`, copilot.fusion.wording)."""
     all_links = json.loads(Path(slot_map_path).read_text(encoding="utf-8"))["links"]
     links = {link["partId"]: link for link in all_links}
     by_key = _links_by_title_key(all_links)
@@ -105,6 +107,9 @@ def load_slots(checklist_items: list[dict], slot_map_path: Path = SLOT_MAP_PATH)
                 if link is not None and how != "exact":
                     warnings.append(f"{item.get('path', '')} {item['title']!r} / {part['title']!r}: matched by title "
                                     f"to {link['partTitle']!r} ({how})")
+            if link is None and (link := _match_words(item, part, all_links)) is not None:
+                warnings.append(f"{item.get('path', '')} {item['title']!r} / {part['title']!r}: matched by content "
+                                f"words to {link.get('itemTitle', '')!r} / {link['partTitle']!r}")
             if link is None:
                 warnings.append(f"{item.get('path', '')} {item['title']!r} / {part['title']!r}: no category map entry")
                 continue
@@ -147,6 +152,15 @@ def _match_title(title: str, by_key: dict[str, dict | None]) -> tuple[dict | Non
     if len(prefixes) == 1 and prefixes[0][1] is not None:
         return prefixes[0][1], "prefix"
     return None, "none"
+
+
+def _match_words(item: dict, part: dict, links: list[dict]) -> dict | None:
+    """Another checklist's wording (copilot.fusion.wording): the one map entry whose item and part title words the
+    item title, part title and description contain. Opposite sides ("inside"/"outside") and other register numbers
+    ("1.8.0"/"2.8.0") never match; equal duplicates do not tie, different entries that tie match nothing."""
+    text = " ".join([item.get("title") or "", part.get("title") or "", _plain(part.get("description") or "")])
+    return best_match(text, [(f"{x.get('itemTitle', '')} {x['partTitle']}", x) for x in links],
+                      same=lambda x: (tuple(x["categories"]), x.get("verify"), x.get("note")))
 
 
 def _plain(text: str) -> str:
