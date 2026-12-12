@@ -2,9 +2,10 @@
 output under out/runs/<visit>/<timestamp>/.
 
 Implemented today: 1 ingest (checklist, transcript, photos, Fact Store with the item-topic map built for THIS
-checklist at runtime), 2 photo triage, 3 slot assignment, and a partial 9 assembly (Image items, photos, photo flags
-and follow-ups). Stages 4-8 are not built yet; the run says so in `run.json` instead of inventing answers, and the
-FilledChecklist only holds the items this run really answered.
+checklist at runtime), 2 photo triage, 3 slot assignment, 4 photo facts (the inspector writes facts into the Fact
+Store; they reach fact_store.json and inspect.json, not yet the checklist items), and a partial 9 assembly (Image
+items, photos, photo flags and follow-ups). Stages 5-8 are not built yet; the run says so in `run.json` instead of
+inventing answers, and the FilledChecklist only holds the items this run really answered.
 
 Use:
     from copilot.pipeline import VisitInput, run_visit
@@ -31,18 +32,18 @@ from typing import Any, Literal
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import FactStore, VisitContext
 from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
+from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis
 
-PIPELINE_VERSION = "0.1.0"
+PIPELINE_VERSION = "0.2.0"
 OUT_RUNS = REPO_ROOT / "out" / "runs"
 SCHEMA_PATH = REPO_ROOT / "contracts" / "filled_checklist.schema.json"
 PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 Mode = Literal["offline", "model", "cascade"]
 
 NOT_IMPLEMENTED = [
-    ("photo_facts", "B4: photo inspector (tile type, cabinet signs, meter readings, nameplate)"),
     ("transcript_facts", "C1/C2: speaker roles and transcript facts"),
     ("item_answering", "C4: Radio, Checkbox and Freetext items from the Fact Store"),
     ("grounding", "A4: final evidence and status checks"),
@@ -101,6 +102,7 @@ class PipelineResult:
     slots: list[slotmod.SlotResult]
     store: FactStore
     run_dir: Path | None
+    inspect: inspector.InspectReport | None = None
 
 
 class _Timer:
@@ -116,8 +118,9 @@ class _Timer:
 
 # ------------------------------------------------------------------------------------------------ run
 
-def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool = True, llm: Any = None,
-              max_usd: float | None = None, out_root: Path | None = OUT_RUNS, workers: int = 4) -> PipelineResult:
+def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool = True, inspect: bool = True,
+              llm: Any = None, max_usd: float | None = None, out_root: Path | None = OUT_RUNS,
+              workers: int = 4) -> PipelineResult:
     """Run every implemented stage on one visit. `llm` is injected in tests; otherwise one is made from .env, with
     the machine budget lowered to what is already spent + `max_usd` when given."""
     problems = visit.problems()
@@ -170,6 +173,16 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         "slots", lambda: slotmod.run(analyses, items, {p.name: p for p in visit.photos}, check, out_of_scope),
         doubleCheck=check is not None)
 
+    # 4 photo facts: the strong model reads only the topics of each photo's categories; digits get a second read
+    paths = {p.name: p for p in visit.photos}
+    if inspect and mode != "offline":
+        report = timer.stage("photo_facts", lambda: inspector.run(analyses, store, paths, llm, workers=workers))
+        timer.stages[-1].update(report.summary())
+    else:
+        report = None
+        timer.stages.append({"stage": "photo_facts", "status": "skipped",
+                             "note": "offline mode" if mode == "offline" else "inspect=False"})
+
     for name, why in NOT_IMPLEMENTED:
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 
@@ -199,13 +212,14 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
                    "escalated": sum(bool(a.triaged_by.escalations) for a in analyses),
                    "needsHuman": [a.file for a in analyses if a.triaged_by.needs_human],
                    "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]},
+        "photoFacts": report.summary() if report else None,
         "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                 "newSpendUsd": filled["stats"]["costUsd"]},
         "contractErrors": contract_errors(filled),
     }
     if run_dir is not None:
-        _save(run_dir, filled, run, slot_results, store)
-    return PipelineResult(filled, run, analyses, slot_results, store, run_dir)
+        _save(run_dir, filled, run, slot_results, store, report)
+    return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report)
 
 
 def _count(analyses: list[PhotoAnalysis], usable: str) -> int:
@@ -230,11 +244,14 @@ def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:
             for r in results]
 
 
-def _save(run_dir: Path, filled: dict, run: dict, results: list[slotmod.SlotResult], store: FactStore) -> None:
+def _save(run_dir: Path, filled: dict, run: dict, results: list[slotmod.SlotResult], store: FactStore,
+          report: inspector.InspectReport | None = None) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     def write(name: str, data: Any) -> None:
         (run_dir / name).write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     write("slots.json", slot_dump(results))
+    if report is not None:
+        write("inspect.json", report.dump())
     write("fact_store.json", store.snapshot())
     write("filled_checklist.json", filled)
     write("run.json", run)
@@ -251,6 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--visit-id", default="adhoc")
     ap.add_argument("--mode", choices=["offline", "model", "cascade"], default="cascade")
     ap.add_argument("--no-double-check", action="store_true")
+    ap.add_argument("--no-inspect", action="store_true", help="skip stage 4 (photo facts, strong model)")
     ap.add_argument("--max-usd", type=float, default=0.0, help="new spend allowed; 0 = cached answers only")
     args = ap.parse_args(argv)
     if args.visit:
@@ -259,10 +277,11 @@ def main(argv: list[str] | None = None) -> int:
         visit = VisitInput.from_paths(args.visit_id, args.checklist, args.photos, args.transcript)
     else:
         ap.error("give a visit.json or --photos")
-    res = run_visit(visit, mode=args.mode, double_check=not args.no_double_check, max_usd=args.max_usd)
+    res = run_visit(visit, mode=args.mode, double_check=not args.no_double_check, inspect=not args.no_inspect,
+                    max_usd=args.max_usd)
     r = res.run
-    print(json.dumps({k: r[k] for k in ("visitId", "mode", "answeredItems", "checklistItems", "photos", "llm",
-                                         "contractErrors")}, indent=1))
+    print(json.dumps({k: r[k] for k in ("visitId", "mode", "answeredItems", "checklistItems", "photos",
+                                         "photoFacts", "llm", "contractErrors")}, indent=1))
     print(f"flags: {len(res.filled['flags'])}, follow-ups: {len(res.filled['followUps'])}")
     print(f"saved: {res.run_dir}")
     return 1 if r["contractErrors"] else 0

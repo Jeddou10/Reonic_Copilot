@@ -11,6 +11,7 @@ from PIL import Image
 
 from copilot.config import REPO_ROOT
 from copilot.llm import LLMResult
+from copilot.photos import inspect as I
 from copilot.photos import slots as S
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis, PhotoQuality, TriagedBy, TriageVLM
@@ -48,6 +49,10 @@ class FakeLLM:
             cat = "roof_overview" if "roof" in Path(image_path).name else "other"
             v = TriageVLM(primary_category=cat, secondary_categories=[], description="d", subject_visible="full",
                           issues=[], usable="good", confidence="high")
+        elif schema is I.InspectVLM:
+            v = I.InspectVLM(facts=[I.InspectFact(topic="roof.tile_type", value="slate", seen="present",
+                                                  certainty="high", region=None, what_shows_it="slate roof")],
+                             not_determinable=[], subject_issues=[])
         else:
             v = S.SlotCheckVLM(shows_subject="no", meets_requirement="not_applicable", reason="not it")
         return LLMResult(parsed=v, cache_hit=True, usd=0.0, model="fake")
@@ -62,6 +67,7 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     stages = {s["stage"]: s["status"] for s in res.run["stages"]}
     assert stages["ingest"] == stages["triage"] == stages["slots"] == "done"
     assert all(stages[n] == "not_implemented" for n, _ in NOT_IMPLEMENTED)
+    assert stages["photo_facts"] == "skipped" and "inspect.json" not in names  # offline: no model, no photo facts
     # Only Image items are answered today; nothing else is invented.
     types = {i["type"] for i in res.filled["items"].values()}
     assert types == {"Image"} and res.run["answeredItems"] == len(res.filled["items"])
@@ -78,6 +84,10 @@ def test_cascade_run_places_photos_and_flags_gaps(tmp_path):
     assert roof["category"] == "roof_overview" and len(roof["slots"]) == 2  # both roof parts
     assert any(f["category"] == "missing" for f in res.filled["flags"])
     assert any(stage == "slot_check" and strong for stage, _, strong, _ in llm.calls)  # double-check ran
+    # 4 photo facts: only the roof photo has photo topics; its fact is in the Fact Store, read by the strong model
+    assert [(n, strong) for stage, n, strong, _ in llm.calls if stage == "inspect"] == [("roof1.jpg", True)]
+    assert res.store.claim("roof:main", "roof.tile_type").value == "slate"
+    assert res.run["photoFacts"]["facts"] == 1 and res.inspect.skipped[0]["file"] == "misc.jpg"
 
 
 def test_not_applicable_slot_gives_no_answer_value_and_no_flags():
