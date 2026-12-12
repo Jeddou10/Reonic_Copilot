@@ -179,3 +179,81 @@ def test_a_corrected_id_read_after_sorry_supersedes_the_first_reading():
                                   "Sorry, not 1ESY1161204938."])
 def test_sorry_before_an_id_with_more_words_stays_refused(text):
     assert not analyst._id_not_corrected(text, "1ESY1161204938")
+
+
+# ------------------------------------------------------------------------------------------------ review of PR #102
+
+@pytest.mark.parametrize("second", ["Sorry, 1ESY1161204938. No wait, the last one is a nine.",
+                                    "Sorry, 1ESY1161204938. Wait, the last one is a nine.",
+                                    "Sorry, 1ESY1161204938, nine."])
+def test_a_reread_id_corrected_again_in_its_turn_stays_refused(second):
+    wrong, right = "1ESY1161204937", "1ESY1161204938"
+    store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {wrong}."), ("I", second)], [
+        candidate(2, wrong, topic="meter.number", value=wrong),
+        candidate(3, right, topic="meter.number", value=right, replaces=anchor(2, wrong),
+                  context=anchor(2, f"The meter number is {wrong}."))])
+    assert all(c.value != right or c.status != "resolved" for c in store.resolve("meter:main", "meter.number")), \
+        report.refused
+
+
+@pytest.mark.parametrize("after", [
+    [("H", "Did you say seven at the end?"), ("I", "No, eight. Sorry.")],
+    [("H", "Seven at the end?"), ("I", "No, eight.")],
+    [("I", "The last digit is actually an eight, not a seven.")],
+    [("I", "Hang on, the last digit is an eight.")],
+    [("I", "Scratch that, the last digit is an eight.")],
+])
+def test_a_meter_id_corrected_after_a_question_or_mid_turn_is_held(after):
+    store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {MAIN}"), *after], [
+        candidate(2, MAIN, topic="meter.number", value=MAIN_ID)])
+    assert not store.facts and report.refused["corrected_next_turn"] == 1, report.refused
+
+
+def test_a_meter_id_corrected_by_wait_in_its_own_turn_is_refused():
+    text = f"The meter number is {MAIN} Wait, the last digit is an eight."
+    store, report = _run([INSTALLER, OWNER, ("I", text)], [candidate(2, MAIN, topic="meter.number", value=MAIN_ID)])
+    assert not store.facts, report.refused
+
+
+@pytest.mark.parametrize("next_turn", ["Sorry, which one is the main one?", "Actually, one more question.",
+                                       "Sorry, one second, my phone."])
+def test_a_meter_id_followed_by_a_question_or_a_bare_one_is_kept(next_turn):
+    store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {MAIN}"), ("I", next_turn)], [
+        candidate(2, MAIN, topic="meter.number", value=MAIN_ID)])
+    assert [f.value for f in store.facts.values()] == [MAIN_ID], report.refused
+
+
+def test_a_question_after_the_quote_in_a_later_sentence_still_asks():
+    store, report = _run([INSTALLER, OWNER, ASKED, ASAP, ("H", "Actually, two, three months. Would that work?")], [
+        candidate(3, "As soon as possible.", topic="customer.timeline", value="asap", kind="wish",
+                  context=anchor(2, "When would you want it done?")),
+        candidate(4, "two, three months", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?"), replaces=anchor(3, "As soon as possible."))])
+    assert not any(f.supersedes for f in store.facts.values()), report.refused
+
+
+def test_a_wish_asked_as_a_question_next_to_a_stated_wish_settles_nothing():
+    """The model sends no `replaces`: the question still does not win over "As soon as possible"."""
+    store, report = _run([INSTALLER, OWNER, ASKED, ASAP, ("H", "Actually, could you do it in two, three months?")], [
+        candidate(3, "As soon as possible.", topic="customer.timeline", value="asap", kind="wish",
+                  context=anchor(2, "When would you want it done?")),
+        candidate(4, "two, three months", topic="customer.timeline", value="2_3_months", kind="wish",
+                  context=anchor(2, "When would you want it done?"))])
+    assert not store.facts and report.refused["asked_wish"] == 1, report.refused
+
+
+def test_the_customers_old_house_is_another_property():
+    text = "The customer's old house had a 35 degree roof."
+    store, report = _run([INSTALLER, OWNER, ("I", text)], [candidate(2, text, value=35)])
+    assert not store.facts and report.refused["scope_needs_review"] == 1, report.refused
+
+
+def test_an_answer_after_a_clarifying_question_keeps_its_context():
+    """c-003: "A what?" right before the answer is no change of subject (a review proposal to refuse it lost this
+    true 2.8.0 reading on the cached eval)."""
+    segments = [INSTALLER, OWNER, ("I", "Does yours show a two-point-eight-point-zero?"), ("H", "A what?"),
+                ("I", "What goes back into the grid. Let me scroll... there. One hundred twelve kilowatt hours.")]
+    store, report = _run(segments, [
+        candidate(4, "One hundred twelve kilowatt hours.", topic="meter.reading_2_8_0", value=112, unit="kWh",
+                  context=anchor(2, "Does yours show a two-point-eight-point-zero?"))])
+    assert [f.value for f in store.facts.values()] == [112], report.refused

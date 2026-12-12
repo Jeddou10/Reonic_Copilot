@@ -13,7 +13,17 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - Refusing a far context whenever a question from someone else sits in between. On the cached eval it lost 3 true facts: the c-001 solar tank 300 L ("Twenty-two? That's a lot…" in between), and the c-002 and c-003 smart-energy answers ("Why not?").
   - A bare "No" as a correction opener. "No two point eight point zero, obviously" means there is none; it lost the c-002 meter reading. Now "no" needs a pause mark, as `CORRECTION` already requires.
   - Treating "No." after a question as a correction. It lost the c-002 distance of 14 m ("Is the noise going to be an issue?" / "No. … At fourteen metres …").
-- **Evidence:** 28 regression tests in `backend/tests/test_transcript_grounding_tricky.py`, including the three real passages above. Cached eval before and after: 0 inventions, status right 234/287, fully right 209/287. The set of recorded transcript facts is identical on all 10 visits.
+- **After the adversarial review (PR #102):**
+  - **Fixed:** "Sorry, <id>. No wait, …" was accepted. Now the sentence after the cues must read back as exactly the id, and every later sentence with a cue, an opener or "not <number>" must only confirm the reading.
+  - **Fixed:** "Did you say seven?" / "No, eight." now corrects. A question that itself names numbers is not answered away.
+  - **Fixed:** "… an eight, not a seven" counts as a correction anywhere in the turn. "Hang on", "scratch that", "oops" and "my mistake" now count as cues.
+  - **Fixed:** a turn that is a question corrects nothing, and a bare "one" is no number ("which one", "one second").
+  - **Fixed:** a question after the quote anywhere in its turn counts as asking. A wish asked as a question next to the same speaker's other wish holds the topic (`asked_wish`).
+  - **Fixed:** "the customer's old/former/holiday … house" is another property.
+  - **Rejected again:** refusing a context when someone else's question sits right before the quote. It lost the true c-003 2.8.0 reading ("Does yours show a 2.8.0?" / "A what?" / "… one hundred twelve kWh").
+  - **Known gap:** M3 is fixed for common answer words only. A far context shared through another generic word ("roughly", "prefer") still reaches; a question-position rule costs true facts.
+  - **Not changed (pre-existing):** a number corrected later in the same turn by number words ("35 degrees. Wait, thirty.") still needs a digit after the cue (`CORRECTED_AFTER`).
+- **Evidence:** 44 regression tests in `backend/tests/test_transcript_grounding_tricky.py`, including the four real passages above. Cached eval on main 7e3039d before and after: 0 inventions, status right 235/307, fully right 209/307. The recorded transcript facts and the refusal counts are identical on all 10 visits.
 - Owner: C2 transcript grounding.
 ## 2026-12-12 — VisitLens recovers API visits after a reload or an API restart (D3)
 

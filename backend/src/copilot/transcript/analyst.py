@@ -26,7 +26,8 @@ from copilot.transcript.sources import WINDOW_CHARS, Turn, locate, turns, window
 PROMPTS = Path(__file__).with_name("prompts")
 MODEL_ERRORS = (BudgetExceeded, LLMConfigError, LLMTextError)
 OBJECT_KEY = re.compile(r"[a-z][a-z0-9_-]{0,39}")
-CORRECTION = re.compile(r"\b(?:correction|sorry|i mean|not|instead|actually|nein|nicht|korrig\w*)\b|\bno[,!.]|"
+CORRECTION = re.compile(r"\b(?:correction|sorry|i mean|not|instead|actually|wait|hang on|hold on|scratch that|oops|"
+                        r"my mistake|nein|nicht|korrig\w*)\b|\bno[,!.]|"
                         + LOCAL_CORRECTION,
                         re.IGNORECASE)
 LINK_CUE = re.compile(r"\b(?:correction|sorry|i mean|instead|actually)\b|\bno[,!.]|" + LOCAL_CORRECTION,
@@ -42,6 +43,8 @@ POINT_QUALIFIER = re.compile(r"\b(?:front|back|left|right|first|second|vorder\w*
 # "the customer's roof" in an installer memo is the visited house; "that/another customer's" is not
 OTHER_PROPERTY = re.compile(r"\b(?:neighbou?r|brother|sister|friend|"
                             r"(?:that|another|other|previous|last|one|a)\s+customer)(?:'s|’s)\b|"
+                            r"\bcustomer(?:'s|’s)\s+(?:\w+\s+){0,2}?(?:old|other|former|previous|second|holiday|"
+                            r"parents)\b|"
                             r"\b(?:nachbar\w*|bruders?|schwester|voisin\w*|chez (?:mon|ma|mes|le|la|les)|"
                             r"الجار|جاري|جارنا|جيران\w*)\b", re.IGNORECASE)
 # Hedge words near the quote: a "stated"/"measured" label on a guess would resolve at full confidence.
@@ -94,15 +97,20 @@ DIGIT_WORDS = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "
                "eight": "8", "nine": "9", "null": "0", "eins": "1", "zwei": "2", "drei": "3", "vier": "4",
                "fünf": "5", "sechs": "6", "sieben": "7", "acht": "8", "neun": "9"}
 CORRECTION_OPENS = re.compile(r"^\W*(?:(?:oh|ah|uh|um|hm+|okay|ok)\W+)?(?:(?:wait|sorry|correction|nope|i mean|"
-                              r"actually|make that|hold on|moment|entschuldigung|korrektur|ich meine|pardon|attends)\b|"
+                              r"actually|make that|hold on|hang on|scratch that|oops|my mistake|moment|entschuldigung|"
+                              r"korrektur|ich meine|pardon|attends)\b|"
                               r"(?:no|nein|non)\s*[,!.:;])", re.IGNORECASE)
 """A turn that opens with a correction; a bare "No two point eight point zero" says there is none."""
-NUMBER_TALK = re.compile(r"\d|\b(?:" + "|".join(DIGIT_WORDS) + r"|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+NUMBER_TALK = re.compile(r"\d|\b(?:" + "|".join(w for w in DIGIT_WORDS if w not in {"one", "eins"}) + r"|ten|eleven|twelve|thirteen|fourteen|fifteen|"
                          r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|"
                          r"hundred|zehn|elf|zwölf|zwanzig|dreißig|vierzig|fünfzig|hundert|digits?|numbers?|letters?|"
                          r"ziffer\w*|zahl\w*|nummer\w*|buchstabe\w*|chiffre\w*|lettre\w*)\b", re.IGNORECASE)
+"""Digits and numbers in a turn; a bare "one" is a word ("which one", "one more thing")."""
 NUMBER_TALK_LETTER = re.compile(r"\b[B-HJ-Z]\b")
 """A single capital letter is talk about an id ("the Y is a Z"); 'A' and 'I' are words."""
+NOT_NUMBER = re.compile(r"\b(?i:not)\s+(?i:an?\s+|the\s+)?(?:\d|[B-HJ-Z]\b|(?i:" + "|".join(DIGIT_WORDS)
+                        + r"|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b)")
+"""A correction anywhere in the turn: "The last digit is actually an eight, not a seven."."""
 CORRECTION_REACH = 2
 """How many following turns may correct an id or a number ("... three seven." / "Wait, sorry, the last digit is an
 eight, not a seven.")."""
@@ -255,7 +263,8 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
 def _context_out_of_reach(context: Turn, turn: Turn, quote: str) -> bool:
     """A context turn 4-8 segments away is in reach only when the quote names the same thing ("And the tank next to
     it" ... "And the tank, three hundred litres"): in between, anyone may have changed the subject. Verbs and fillers
-    of any answer (CONTENT_STOP: "want", "think") name nothing."""
+    of any answer (CONTENT_STOP: "want", "think") name nothing. A question in between is no sign of a new subject: a
+    clarifying one ("Twenty-two?", "A what?") is answered by the same thread (DECISIONS 2026-12-12)."""
     distance = abs(context.index - turn.index)
     return distance > CONTEXT_FAR_SEGMENTS or (distance > CONTEXT_MAX_SEGMENTS
                                                and not _content_words(quote) & _content_words(context.text))
@@ -302,11 +311,10 @@ def _answer_revised(g: Grounded) -> bool:
 
 
 def _asked(g: Grounded) -> bool:
-    """The quoted words are part of a question: the speaker asks, they do not decide ("Actually, could you do it in
-    two, three months?" changes no wish, whatever correction word it carries)."""
-    quote = g.candidate.evidence.quote
-    end = re.search(r"[.!?؟]", g.turn.text[g.offset + len(quote.rstrip(".!?؟ ")):])
-    return bool(end and end.group() in "?؟")
+    """The quoted words come before a question in their turn: the speaker asks, they do not decide ("Actually, could
+    you do it in two, three months?", "Actually, two, three months. Would that work?" change no wish, whatever
+    correction word they carry)."""
+    return bool(re.search(r"[?؟]", g.turn.text[g.offset:]))
 
 
 def _content_words(text: str) -> set[str]:
@@ -370,7 +378,8 @@ def _id_not_corrected(text: str, value: str) -> bool:
     sentences = re.split(r"(?<=[.!?])\s+", text)
     at = next(i for i, part in enumerate(sentences) if value in spoken_ids(part) or value in part.upper())
     return all(_only_cue_then_id(part, value) for part in sentences[:at + 1] if CORRECTION.search(part)) and all(
-        ID_CONFIRMED.match(part) for part in sentences[at + 1:] if CORRECTION.search(part))
+        ID_CONFIRMED.match(part) for part in sentences[at + 1:]
+        if CORRECTION.search(part) or CORRECTION_OPENS.search(part) or NOT_NUMBER.search(part))
 
 
 ID_LEAD = re.compile(r"^\W*(?:(?:sorry|correction|i mean|actually|wait|make that|no|nein|korrektur|ich meine|"
@@ -379,13 +388,13 @@ ID_LEAD = re.compile(r"^\W*(?:(?:sorry|correction|i mean|actually|wait|make that
 
 def _only_cue_then_id(sentence: str, value: str) -> bool:
     """A sentence up to the id with nothing but correction cues before it: "Sorry.", "Sorry, 1ESY1161204938." re-reads
-    the id. Any other word ("Sorry, not ...", "Sorry, the Y is a Z.") keeps it refused."""
+    the id: after the cues, the sentence reads back as exactly the id, or nothing. Any other word ("Sorry, not ...",
+    "Sorry, the Y is a Z.", "Sorry, <id>, nine.") keeps it refused."""
     lead = ID_LEAD.match(sentence)
     if lead is None:
         return False
-    rest = sentence[lead.end():]
-    words = re.findall(r"[^\W_]+", rest)
-    return all(w.lower() in DIGIT_WORDS or w.isdigit() or len(w) == 1 or w.upper() == value for w in words)
+    words = re.findall(r"[^\W_]+", sentence[lead.end():])
+    return "".join(DIGIT_WORDS.get(w.lower(), w.upper()) for w in words) in {"", value}
 
 
 def _about_neighbours(topic) -> bool:
@@ -552,6 +561,13 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             else:
                 replacements[id(g)] = matches[0]
 
+    for g in selected:  # a wish asked as a question next to the same person's other wish settles nothing
+        if (g.candidate.kind == "wish" and _asked(g) and (g.entity, g.candidate.topic) not in held
+                and any(o is not g and o.entity == g.entity and o.candidate.topic == g.candidate.topic
+                        and o.turn.speaker == g.turn.speaker for o in selected)):
+            held.add((g.entity, g.candidate.topic))
+            report.refused["asked_wish"] += 1
+
     corrected = {id(old) for old in replacements.values()}  # a verified correction link already settles these
     for g in selected:
         if (id(g) not in corrected and (g.entity, g.candidate.topic) not in held
@@ -587,8 +603,9 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
 
 def _corrected_next(g: Grounded, source: Sequence[Turn]) -> bool:
     """One of the next turns opens with a correction and talks digits, letters or numbers: it may fix this id or
-    number ("Wait, sorry, the last digit is an eight, not a seven."), which then needs a human. A turn right after
-    someone else's question answers it ("Is the noise an issue?" / "No. ... At fourteen metres ..."). Within one turn,
+    number ("Wait, sorry, the last digit is an eight, not a seven."), which then needs a human; so does "not <a number>"
+    anywhere in it. A turn right after someone else's question without numbers answers it ("Is the noise an issue?" /
+    "No. ... At fourteen metres ..."); a turn that is itself a question corrects nothing. Within one turn,
     CORRECTED_AFTER and `_id_not_corrected` decide."""
     at = next((i for i, t in enumerate(source) if t.ref == g.turn.ref), None)
     if at is None:
@@ -597,9 +614,12 @@ def _corrected_next(g: Grounded, source: Sequence[Turn]) -> bool:
         t, before = source[i], source[i - 1]
         if t.index - g.turn.index > CONTEXT_MAX_SEGMENTS:
             break
-        answers = before.speaker != t.speaker and before.text.rstrip().endswith(("?", "؟"))
-        if (not answers and CORRECTION_OPENS.search(t.text)
-                and (NUMBER_TALK.search(t.text) or NUMBER_TALK_LETTER.search(t.text))):
+        if t.text.rstrip().endswith(("?", "؟")):
+            continue  # "Sorry, which one is the main one?" asks, it corrects nothing
+        answers = (before.speaker != t.speaker and before.text.rstrip().endswith(("?", "؟"))
+                   and not NUMBER_TALK.search(before.text))  # "Did you say seven?" / "No, eight." still corrects
+        opens = CORRECTION_OPENS.search(t.text) and (NUMBER_TALK.search(t.text) or NUMBER_TALK_LETTER.search(t.text))
+        if NOT_NUMBER.search(t.text) or (opens and not answers):
             return True
     return False
 
