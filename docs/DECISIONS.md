@@ -11,6 +11,20 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Rejected:** a model text judge, re-inspection and transcript-search loops, ranges and lower bounds, truth-discovery libraries (`docs/research/cross-check.md`).
 - **Eval (cache only, $0):** no change to the 10 visits: flag recall 25/40 before and after, inventions 0, 128/128 status right. Stage-5 transcript facts are not cached yet, so talk-vs-photo cases are not exercised; the cases above are unit tests on real quotes.
 - Owner: Cross-Check (stage 6); Fact Store owner reviews.
+## 2026-12-12 — Flag photo-vs-talk disputes on topics no item asks about (C5, Cross-Check rule C, X2)
+
+- **Decided:** the generic conflict flag also fires for a claim with `crossSourceDisagreement` on a topic that no checklist item links. It goes on the in-scope items that ask about a topic of the **same entity type**. Its evidence comes from both sides (`claim_evidence` on each side), so grounding keeps the flag. c-001: 2 collectors on both roof photos vs "Three. Flat collectors." (#183) is flagged on the "Solar thermal" item; the key wants a "collector" flag. Before, it was dropped silently, against AGENTS rule 3.
+- `covered` keeps its meaning: topics of a rule that fired get no generic flag.
+- **Not flagged:** photo-vs-photo ties on unlinked topics (noise, e.g. two meter readings), and entity types no in-scope item asks about.
+- **Rejected:** flagging every unlinked disputed topic (no item to attach to, so grounding would show it without context).
+- **Eval (cache only, $0):** unchanged, flag recall 25/40. Stage-5 transcript facts are not cached, so no photo-vs-talk dispute exists in the eval runs yet.
+- Owner: Cross-Check (stage 6); C5 owner reviews.
+## 2026-12-12 — Flag numbers come from the settled claim (C5)
+
+- **Decided:** `flags.rules._number` (neighbour distance, passage width and height) uses the claim's value when the claim is settled and undisputed; only a disputed or unsettled claim falls back to the smallest value anyone gave, worded "not confirmed".
+- **Why:** p-002: the consultant's tape measure (6.20 m) beats the homeowner's guess (3 m), yet the flag said "about 3 m" because it took the minimum over every value said, the losing guess included (reported by the Cross-Check session while building #71).
+- **Rejected:** always the minimum (states a value the resolver rejected as if it were the reading).
+- Owner: C5 (supervisor session).
 
 ## 2026-12-12 — Transcript facts run before photo slots (stage order fix)
 

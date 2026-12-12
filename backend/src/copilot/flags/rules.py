@@ -13,7 +13,7 @@ from the claim's value and status, never from raw model output:
 | outdoor_unit_close_to_neighbour | hp_outdoor.distance_to_neighbour_m | under 10 m (DOMAIN buckets "<5", "5-10") |
 | listed_building | property.listed_building | True |
 | existing_system_undocumented | pv_existing.present / solar_thermal.present | True, but no photo shows it |
-| (generic) conflict | any topic | sources disagree (`conflict` or `crossSourceDisagreement`) and no rule above covers it |
+| (generic) conflict | any topic | sources disagree (`conflict` or `crossSourceDisagreement`) and no rule above covers it; a photo-vs-talk dispute on a topic no item links goes on the items of the same entity type |
 
 A rule only fires when this checklist asks about the topic (an item links it) and the customer has not declined that
 item's product; safety rules (asbestos, listed building) fire regardless. Evidence comes from the facts behind the
@@ -107,7 +107,14 @@ def _disputed(claim: Claim | None) -> bool:
 
 
 def _number(store: FactStore, claim: Claim | None) -> float | None:
-    vals = [v for v in [*_values(claim), *_said(store, claim)] if isinstance(v, int | float) and not isinstance(v, bool)]
+    """The number a flag talks about: the claim's value when it is settled and undisputed (a tape measure of 6.20 m
+    beats a guess of 3 m, so the flag says 6.2); otherwise the smallest value anyone gave (the safe side for distances
+    and passages, worded "not confirmed")."""
+    def num(v: object) -> bool:
+        return isinstance(v, int | float) and not isinstance(v, bool)
+    if claim is not None and not _disputed(claim) and num(claim.value):
+        return float(claim.value)
+    vals = [v for v in [*_values(claim), *_said(store, claim)] if num(v)]
     return min(vals) if vals else None
 
 
@@ -311,6 +318,24 @@ def _topic_items(item_map: ItemTopicMap, store: FactStore) -> dict[str, list[str
     return out
 
 
+def _items_by_entity_type(store: FactStore, topic_items: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Entity type (e.g. solar_thermal) -> in-scope item ids that ask about any topic of that type."""
+    out: dict[str, list[str]] = {}
+    for key, ids in topic_items.items():
+        topic = store.catalog.get(key)
+        if topic is not None:
+            out.setdefault(topic.entity, [])
+            out[topic.entity] += [i for i in ids if i not in out[topic.entity]]
+    return out
+
+
+def _both_sides(store: FactStore, claim: Claim, per_side: int = 2) -> list[dict]:
+    """Evidence of the winning side and of the losing side (`claim_evidence` on each), so both stay visible."""
+    win = claim_evidence(store, [claim.model_copy(update={"opposing": []})], per_side)
+    lose = claim_evidence(store, [claim.model_copy(update={"fact_ids": []})], per_side)
+    return win + [e for e in lose if e not in win]
+
+
 def run(store: FactStore, item_map: ItemTopicMap,
         photo_items: dict[str, list[str]] | None = None) -> tuple[list[dict], list[dict]]:
     """(flags, follow-ups) from the Fact Store, in contract shape (contracts/filled_checklist.schema.json).
@@ -342,16 +367,27 @@ def run(store: FactStore, item_map: ItemTopicMap,
             followups.append({"itemIds": item_ids, "audience": hit.audience, "question": hit.question})
             questioned.update(topics)
 
+    by_entity = _items_by_entity_type(store, topic_items)
     for claim in store.claims():  # generic: disputed topics no rule covers
         if claim.topic in covered or not (claim.status == "conflict" or claim.cross_source_disagreement):
             continue
-        if claim.topic not in ctx.in_scope_topics:
-            continue
+        if claim.topic in ctx.in_scope_topics:
+            evidence = claim_evidence(store, [claim])
+            item_ids = items_for((claim.topic,), evidence)
+        else:
+            # A photo-vs-talk dispute on a topic no item asks about (c-001: 2 collectors on the photos, "Three." said)
+            # must not stay silent (AGENTS rule 3): it goes on the items that ask about the same kind of thing (the
+            # "Solar thermal" item). Photo-vs-photo ties on such topics stay quiet; so do kinds no item asks about.
+            topic = store.catalog.get(claim.topic)
+            linked = by_entity.get(topic.entity, []) if topic is not None else []
+            if not (claim.cross_source_disagreement and linked):
+                continue
+            evidence = _both_sides(store, claim)
+            item_ids = list(dict.fromkeys([*linked, *items_for((), evidence)]))
         sides = " vs ".join(str(v) for v in _said(store, claim)) or "different values"
         flags.append({"id": f"rule-conflict-{claim.topic}", "level": "medium", "category": "conflict",
                       "text": f"Sources disagree on the {_label(claim.topic)} ({claim.topic}): {sides}.",
-                      "itemIds": items_for((claim.topic,), claim_evidence(store, [claim])),
-                      "evidence": claim_evidence(store, [claim]),
+                      "itemIds": item_ids, "evidence": evidence,
                       "suggestedAction": "Check which source is right; a photo usually beats a spoken guess."})
 
     asked = {q["question"] for q in followups}
