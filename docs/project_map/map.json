@@ -1566,7 +1566,7 @@
               "title": "Corrections linked with supersedes (same speaker)",
               "status": "partial",
               "task": "C2",
-              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
+              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; an id or number corrected in one of the next two turns (\"Wait, sorry, the last digit is an eight\") is held for a human; a question never links a correction or stands as a revised wish; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
               "detect": {
                 "grep": "def _correction_targets",
                 "path": "backend/src/copilot/transcript/analyst.py"
@@ -1574,7 +1574,8 @@
               "tests": [
                 "backend/tests/test_transcript_analyst.py",
                 "backend/tests/test_transcript_review_fixes.py",
-                "backend/tests/test_transcript_grounding_followups.py"
+                "backend/tests/test_transcript_grounding_followups.py",
+                "backend/tests/test_transcript_grounding_tricky.py"
               ],
               "updated": "2026-12-12"
             },
@@ -1603,7 +1604,7 @@
               "title": "Facts about other houses do not answer the visit",
               "status": "partial",
               "task": "C2",
-              "detail": "Non-visit scopes are withheld; other-property cues in English, German, French and Arabic, checked in the evidence and the context turn (neighbour-distance topics exempt, from the catalog). Full semantic scope accuracy not measured.",
+              "detail": "Non-visit scopes are withheld; other-property cues in English, German, French and Arabic, checked in the evidence and the context turn (neighbour-distance topics exempt, from the catalog); \"the customer's\" is the visited house, \"that/another customer's\" is not. Full semantic scope accuracy not measured.",
               "detect": {
                 "grep": "unverified_scope_or_object",
                 "path": "backend/src/copilot/transcript/analyst.py"

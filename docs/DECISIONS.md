@@ -2,6 +2,30 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Tricky dialogue resolves no wrong value (C2 transcript grounding, M3/M4/M5)
+
+- **Decided**, all in `transcript/analyst.py` after the model call (extract prompt and LLM cache unchanged, eval $0):
+  - **M3:** `CONTENT_STOP` gains the verbs and fillers of any answer (want, think, maybe, know, mean, guess, really, ...; German and French equivalents). "We would want ten" no longer reaches a far PV-size question through "want".
+  - **M4:** a quote inside a question (`_asked`: the sentence holding it ends in "?") links no correction and does not stand as a revised wish. "Actually, could you do it in two, three months?" no longer supersedes "As soon as possible"; the topic is held.
+  - **M5:** `_corrected_next` holds an id or number when one of the next 2 turns (within 3 segments) opens with a correction cue and talks digits, letters or numbers ("Wait, sorry, the last digit is an eight, not a seven"). The topic is held, so a human reads it. Exempt: a fact a verified correction link already supersedes, and a turn right after someone else's question (it answers that question).
+  - **Minors:** "the customer's" is the visited house (only "that/another/other/previous/last/one/a customer's" is another property). "Sorry, <id>" / "Sorry. <id>" re-reads the id when nothing but correction cues come before it.
+- **Rejected:**
+  - Refusing a far context whenever a question from someone else sits in between. On the cached eval it lost 3 true facts: the c-001 solar tank 300 L ("Twenty-two? That's a lot…" in between), and the c-002 and c-003 smart-energy answers ("Why not?").
+  - A bare "No" as a correction opener. "No two point eight point zero, obviously" means there is none; it lost the c-002 meter reading. Now "no" needs a pause mark, as `CORRECTION` already requires.
+  - Treating "No." after a question as a correction. It lost the c-002 distance of 14 m ("Is the noise going to be an issue?" / "No. … At fourteen metres …").
+- **After the adversarial review (PR #102):**
+  - **Fixed:** "Sorry, <id>. No wait, …" was accepted. Now the sentence after the cues must read back as exactly the id, and every later sentence with a cue, an opener or "not <number>" must only confirm the reading.
+  - **Fixed:** "Did you say seven?" / "No, eight." now corrects. A question that itself names numbers is not answered away.
+  - **Fixed:** "… an eight, not a seven" counts as a correction anywhere in the turn. "Hang on", "scratch that", "oops" and "my mistake" now count as cues.
+  - **Fixed:** a turn that is a question corrects nothing, and a bare "one" is no number ("which one", "one second").
+  - **Fixed:** a question after the quote anywhere in its turn counts as asking. A wish asked as a question next to the same speaker's other wish holds the topic (`asked_wish`).
+  - **Fixed:** "the customer's old/former/holiday … house" is another property.
+  - **Rejected again:** refusing a context when someone else's question sits right before the quote. It lost the true c-003 2.8.0 reading ("Does yours show a 2.8.0?" / "A what?" / "… one hundred twelve kWh").
+  - **Known gap:** M3 is fixed for common answer words only. A far context shared through another generic word ("roughly", "prefer") still reaches; a question-position rule costs true facts.
+  - **Not changed (pre-existing):** a number corrected later in the same turn by number words ("35 degrees. Wait, thirty.") still needs a digit after the cue (`CORRECTED_AFTER`).
+- **Evidence:** 44 regression tests in `backend/tests/test_transcript_grounding_tricky.py`, including the four real passages above. Cached eval on main 7e3039d before and after: 0 inventions, status right 235/307, fully right 209/307. The recorded transcript facts and the refusal counts are identical on all 10 visits.
+- Owner: C2 transcript grounding.
+
 ## 2026-12-12 — The date of birth is read by code after the transcript analyst; asked but not given is `needs_human` (C2)
 
 - **Decided:** a deterministic reader, `copilot.transcript.personal`, runs right after the transcript analyst (it needs the speaker roles) and fills `person.date_of_birth`. This supersedes the gap "The date of birth has no topic, because personal-data topics are excluded" (entry "Transcript grounding keeps true facts ...", below): the model still never sees personal-data topics. The reader:
