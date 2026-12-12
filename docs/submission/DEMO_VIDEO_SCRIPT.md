@@ -17,7 +17,7 @@ The shooting script for the submission video. It is also the fallback if the liv
    Other ports if 3000 or 8000 are taken: `VISITLENS_PORT=3210 VISITLENS_API=http://127.0.0.1:8010 node server.mjs` (start the API with `--port 8010`).
 3. Spending stays off: `COPILOT_API_MAX_USD` is 0 (the default), so every run replays from the LLM cache. Never type a budget into the UI.
 4. "Run the copilot" took 5 to 29 s in the UI (OneDrive disk). Run Becker once before recording, or cut the wait in the edit.
-5. **Do not reload the Becker page** between the tile fix and showing "Changes": the UI keeps that list in page memory.
+5. A reload is safe: "Changes" and the planner's edits come back from the API. Still, show "Changes" right after the tile fix; it keeps the take short.
 6. Only add photos the cache has seen (the optional nameplate shot uses a cached photo).
 7. Have the 5 Brandl files ready in one folder: the photos listed in `data/testcases/s-002-brandl-farmhouse-pv-wallbox/visit.json` (`Gemini_Generated_Image_qonin4qonin4qoni.jpeg`, `..._n3dyrxn3dyrxn3dy.jpeg`, `..._j2dsl7j2dsl7j2ds.jpeg`, `..._qej4l7qej4l7qej4.jpeg`, `..._r6syotr6syotr6sy.jpeg`) and its `transcript.json`.
 8. Do one dry run of the whole click path. Then open the board again, so the recording starts clean.
@@ -65,7 +65,7 @@ The shooting script for the submission video. It is also the fallback if the liv
 - Point at **Medium · Missing**: "Main fuse rating unknown: the service connection box is closed. It decides whether a heat pump or wallbox fits the grid connection."
 - Point at **Medium · Conflict** on the tile type: Homeowner 19:29 "They're beaver tails, I think" vs. Installer 19:34 "…These are concrete, Frankfurt pan tiles", plus the photos [06b-conflict-flag].
 - **The fix.** Click **Checklist**. Roof card → row **Tile type** (Conflicting) [06-conflict] → click **Frankfurt pan tile**. The row says "Frankfurt pan tile · Entered by the installer". The Roof header goes from "1 to resolve" to "All settled". Progress goes from 26/45 · 18 to **27/45 · 17**. The status line says "1 answer changed · 1 flag resolved".
-- Roof card → **See all details** → scroll to **Changes**: the old AI draft struck through → Frankfurt pan tile, Installer [07-planner-edit]. Do not reload before this.
+- Roof card → **See all details** → scroll to **Changes**: the old AI draft struck through → Frankfurt pan tile, Installer [07-planner-edit].
 - Click **Flags**: 8 flags now [07b-flags-after-edit].
 - Optional, if time allows: Heating panel → **Add nameplate photo** with a cached photo. The "Required photo missing … Nameplate" flag goes, progress moves to 29/45 · 15.
 

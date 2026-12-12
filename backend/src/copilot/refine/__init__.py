@@ -163,7 +163,9 @@ def user_answer(edit: Edit, item: dict, value: dict | None, previous: dict | Non
     history = list((previous or {}).get("history") or [])
     if previous is not None:
         history.append({"status": previous.get("status"), "value": previous.get("value"),
-                        "evidence": previous.get("evidence", []), "note": previous.get("note"), "replacedAt": at})
+                        "evidence": previous.get("evidence", []), "note": previous.get("note"), "replacedAt": at,
+                        # a replaced conflict keeps its other sides, so the UI can say what the sources disagreed on
+                        **({"alternatives": previous["alternatives"]} if previous.get("alternatives") else {})})
     return {"itemId": item["id"], "type": item["type"], "status": edit.status, "value": value,
             "confidence": 1.0 if edit.status == "filled" else None, "evidence": evidence,
             "note": f"Set by {edit.author.strip()}." + (f" {edit.note}" if edit.note else ""), "history": history}

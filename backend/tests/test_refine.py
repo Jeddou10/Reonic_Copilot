@@ -7,7 +7,7 @@ import pytest
 
 from copilot.config import REPO_ROOT
 from copilot.pipeline import VisitInput, contract_errors, run_visit
-from copilot.refine import Edit, refine
+from copilot.refine import Edit, refine, user_answer
 
 VISIT = REPO_ROOT / "data" / "testcases" / "c-001-hoffmann-heatpump" / "visit.json"
 pytestmark = pytest.mark.skipif(not VISIT.is_file() or not (REPO_ROOT / "data" / "raw" / "images").is_dir(),
@@ -250,3 +250,17 @@ def test_flag_without_verified_evidence_is_removed_in_run_and_refine(monkeypatch
                       mode="offline")
     assert "rule-ghost" not in {f["id"] for f in new.filled["flags"]} and new.run["grounding"]["flagsRemoved"] == 1
     assert "rule-ghost" not in rep.flags_removed and "rule-gap" not in rep.flags_removed
+
+
+def test_a_replaced_conflict_keeps_its_sides_in_history():
+    """The UI rebuilds "Changes" from history after a reload; a conflict's other sides must survive the edit."""
+    item = {"id": "d9a11fbf-0000-0000-0000-000000000000", "type": "Radio"}
+    sides = [{"source": "talk", "partIds": ["p-beaver"], "value": "Beaver tail", "evidence": [{"type": "transcript", "segments": [3]}]}]
+    conflict = {"status": "conflict", "value": {"partIds": ["p-frankfurt"]}, "evidence": [], "note": "two sides",
+                "alternatives": sides}
+    answer = user_answer(Edit(item_id=item["id"], author="Planner", value={"partIds": ["p-frankfurt"]}), item,
+                         {"partIds": ["p-frankfurt"]}, conflict)
+    assert answer["history"][-1]["alternatives"] == sides and answer["history"][-1]["status"] == "conflict"
+    plain = user_answer(Edit(item_id=item["id"], author="Planner", value={"text": "x"}), item, {"text": "x"},
+                        {"status": "filled", "value": {"text": "y"}, "evidence": []})
+    assert "alternatives" not in plain["history"][-1]

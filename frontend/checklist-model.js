@@ -6,6 +6,20 @@ import { checklistLayout } from './checklist-layout.js';
 
 export const needsAttention = (field) => ['Missing', 'Conflicting', 'Needs review'].includes(field.status);
 
+// A field in one line, for "Changes" and "What the AI drafted". A conflict without a chosen
+// value lists its distinct sides ("Conflicting: Frankfurt pan tile vs Beaver tail"), so the
+// history says what the sources disagreed on, not just "Photo".
+export function describeField(field) {
+  const format = (value) => (Array.isArray(value) ? value.join(', ') : value);
+  let value = format(field.value);
+  if (!value && field.status === 'Conflicting' && field.options?.length) {
+    value = [...new Set(field.options.map((option) => format(option.value)).filter(Boolean))].join(' vs ');
+  }
+  value ||= field.image ? 'Photo' : '';
+  if (!field.status) return value || 'Answered';
+  return value ? `${field.status}: ${value}` : field.status;
+}
+
 // Until the pipeline says it is done (`finalized`), a question without an answer is still
 // being worked on rather than missing.
 function defaultField(required, finalized) {
