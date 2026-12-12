@@ -249,17 +249,20 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         spend_check(max_usd, spend)
         return max_usd
 
-    def note_allowance() -> float:
-        """Most one voice note may spend: 0 offline; with a server cap, min(cap, NOTE_MAX_USD); open (user decision
-        12 Dec) = what the laptop's budget guards still allow, so the note is not cut by a fixed per-note cap."""
+    def note_allowance() -> float | None:
+        """Most one voice note may spend: 0 offline; the server cap if one is set; otherwise what the laptop's budget
+        guards still allow, None when none is set (user decision 12 Dec: no upper limit, a note must not fail on
+        spend)."""
         if mode == "offline":
             return 0.0
-        return notes.headroom_usd() if note_spend is None else min(note_spend, notes.NOTE_MAX_USD)
+        return notes.headroom_usd() if note_spend is None else note_spend
 
-    def check_note_spend(max_usd: float) -> None:
+    def note_spend_for(max_usd: float | None) -> float | None:
+        """A note request's cap: the maxUsd sent (checked) or, when omitted, the server's note allowance."""
+        if max_usd is None:
+            return note_allowance()
         spend_check(max_usd, 0.0 if mode == "offline" else note_spend)
-        if note_spend is not None and max_usd > notes.NOTE_MAX_USD:
-            raise HTTPException(422, f"A voice note can spend at most ${notes.NOTE_MAX_USD:.2f}.")
+        return max_usd
 
     # ---------------------------------------------------------------------------------------------- health
 
@@ -267,7 +270,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     def health() -> dict[str, Any]:
         from copilot.pipeline import PIPELINE_VERSION
 
-        note_cap = note_allowance()
+        note_cap = note_allowance()  # None = no limit
         # Do not offer to buy transcription when the second (extraction) step cannot run.
         note_stt = settings.copilot_voice_note_stt_model or settings.copilot_stt_model
         note_stt_price = (settings.copilot_voice_note_stt_price_per_min if settings.copilot_voice_note_stt_model
@@ -693,8 +696,8 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     @app.post("/api/visits/{visit_id}/voice-notes", status_code=202, response_model=NoteStatus)
     async def add_voice_note(visit_id: str, audio: Annotated[UploadFile, File()],
-                             max_usd: Annotated[float, Form(alias="maxUsd", allow_inf_nan=False)] = 0.0) -> dict:
-        check_note_spend(max_usd)
+                             max_usd: Annotated[float | None, Form(alias="maxUsd", allow_inf_nan=False)] = None) -> dict:
+        max_usd = note_spend_for(max_usd)
         state = with_result(visit_id)
         cap = min(file_cap, notes.NOTE_MAX_BYTES)
         data = await audio.read(cap + 1)
@@ -719,8 +722,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     @app.post("/api/visits/{visit_id}/voice-notes/{note_id}/retry", status_code=202, response_model=NoteStatus)
     def retry_voice_note(visit_id: str, note_id: str, body: Annotated[NoteSpendIn | None, Body()] = None) -> dict:
-        max_usd = body.maxUsd if body else 0.0
-        check_note_spend(max_usd)
+        max_usd = note_spend_for(body.maxUsd if body else None)
         return queue_voice_note(with_result(visit_id), visits.retry_note, note_id, max_usd)
 
     @app.get("/api/visits/{visit_id}/voice-notes/{note_id}/audio")
