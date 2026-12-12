@@ -2,6 +2,27 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — The customer's corrected timeline: change of mind, revision chain, earlier wish not recorded (C2)
+
+- **Decided:** three rules in `copilot/transcript/analyst.py`, all for customer topics only (wishes, timeline, budget: one customer, only the homeowner speaks). Object facts keep the stricter rules.
+  1. **Change of mind.** "Let's be realistic", "realistically", "on second thought", "to be honest", "realistisch" and "eigentlich" link a later wish to the earlier one, as a correction word does. They do not count when a hedge is in the turn ("Eigentlich egal, vielleicht auch später").
+  2. **Revision chain.** A revised wish whose question is 4–8 turns back is in reach through the answer it revises, when every step is within 3 turns and from the same speaker. p-003: "When would you want it done?" → "As soon as possible." → "Let's be realistic. Two, three months from now." It is kept only when that earlier answer is a recorded fact and the correction link verifies.
+  3. **Earlier wish not recorded.** When the model links a correction to an earlier, same-speaker wish that is not a recorded fact in that window, the later wish stands as said, without `supersedes`. Before, this held back every fact on the topic (s-002). A link to a later turn or another speaker still holds the topic.
+- **Why:** the corrected timeline was missing or stale in five visits. Cache-only eval on main 48a9669 ($0): p-003 and s-002 now right; status right 228 → 229 of 287, fully right 203 → 205, choice right 60 → 62 of 94, 0 inventions, evidence 656/656.
+- **Review:** an independent review rejected a first version that let a far question (4–8 turns) count for customer topics whenever the consultant asked nothing in between. It recorded wrong timelines after:
+  - a homeowner's own question ("How long until the subsidy is paid out?" → "Six to twelve months");
+  - a question without "?";
+  - another person asking;
+  - a consultant statement changing the subject;
+  - a sister's plan.
+
+  Those cases are now tests and stay refused.
+- **Left open:**
+  - c-002 and p-001 still show the stale "as soon as possible". The revision ("four, five, six months") comes 7 turns after the question, with a homeowner question in between, and the model did not link it to the earlier answer. No rule tells that dialogue from a change of subject.
+  - c-003 stays missing: its earlier answer is not a recorded fact.
+  - Fixing these needs the model to link the correction: a prompt change, which changes the transcript cache keys and needs a paid re-fill (ask first).
+- **Rejected:** far questions for customer topics without the chain (see the review above); revision words for object corrections ("Let's be realistic, 30 degrees" is no measured correction).
+- Owner: C2 grounding.
 ## 2026-12-12 — Langfuse: one trace per visit with a span per stage; text and voice calls traced too (A1)
 
 - **Decided:** `run_visit` wraps every visit in one `site-visit` trace (session = visit id, user from `LANGFUSE_USER_ID`, environment from `LANGFUSE_ENVIRONMENT`, default `development`). The input is a visit summary (counts and file names, no transcript text) and the output is the checklist outcome (statuses, flags, grounding, contract errors, cost). Each stage is a span, and every model call is a generation inside its stage: `vision_json` as before, now also `text_json` (instructions and window as system/user messages) and `transcribe_audio` (audio type and length only, never the recording or its file name). Thread pools in triage and the inspector use `copilot.llm.context_map`, so calls made in worker threads stay inside the trace.
