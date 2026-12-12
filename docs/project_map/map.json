@@ -3450,7 +3450,8 @@
               "files": ["frontend/site-inputs.js", "backend/src/copilot/api/input_routes.py", "backend/src/copilot/api/submissions.py", "contracts/site_submission.schema.json"],
               "tests": ["backend/tests/test_shared_submissions.py", "frontend/test-site-input-proxy.mjs"],
               "detect": {"grep": "def list_submissions", "path": "backend/src/copilot/api/input_routes.py"},
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/92"
             },
             {
               "id": "ui.whatsapp",
@@ -3461,7 +3462,8 @@
               "files": ["backend/src/copilot/api/whatsapp.py", "frontend/site-inputs.js", "frontend/server.mjs"],
               "tests": ["backend/tests/test_whatsapp_webhook.py", "backend/tests/test_shared_submissions.py", "frontend/test-site-input-proxy.mjs"],
               "detect": {"grep": "def whatsapp_router", "path": "backend/src/copilot/api/whatsapp.py"},
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/92"
             },
             {
               "id": "ui.checklist",
