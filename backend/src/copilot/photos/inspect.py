@@ -131,7 +131,7 @@ class PhotoReport:
     second_reads: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
     usd: float = 0.0
-    cache_hit: bool = True
+    cache_hit: bool = False
 
     def dump(self) -> dict[str, Any]:
         return {"file": self.file, "topics": self.topics, "recorded": self.recorded, "refused": self.refused,
@@ -224,8 +224,10 @@ def to_fact_in(f: InspectFact, topic: Topic, file: str, quality: list[str], mode
     region = None
     if f.region is not None:
         r = f.region
-        x, y = max(0.0, min(r.x, 1.0)), max(0.0, min(r.y, 1.0))
-        w, h = min(r.w, 1.0 - x), min(r.h, 1.0 - y)
+        # clamp both corners, so a box that pokes out of the image keeps its far edge
+        x0, y0 = max(0.0, min(r.x, 1.0)), max(0.0, min(r.y, 1.0))
+        x1, y1 = max(0.0, min(r.x + r.w, 1.0)), max(0.0, min(r.y + r.h, 1.0))
+        x, y, w, h = x0, y0, x1 - x0, y1 - y0
         if w > 0.005 and h > 0.005:
             region = {"x": round(x, 4), "y": round(y, 4), "w": round(w, 4), "h": round(h, 4)}
     ev: dict[str, Any] = {"type": "photo", "file": file, "note": f.what_shows_it[:200]}
@@ -369,17 +371,30 @@ def infer_cabinet_replacement(store: FactStore) -> list[str]:
 
 
 def close_unanswerable(store: FactStore, reports: list[PhotoReport]) -> list[dict[str, str]]:
-    """Inspector questions that a photo said it cannot answer become consultant follow-ups, with the reason."""
+    """Inspector questions that the photos said they cannot answer become consultant follow-ups, with the reason.
+
+    A question is closed only when (1) it is about the entity the inspector writes to (`<type>:main`), (2) no photo
+    gave a fact on that entity and topic (one photo saying "too small" never overrides another that shows it), and
+    (3) every candidate photo the question names said it cannot answer (no candidates: any photo saying so is enough).
+    """
     why: dict[str, list[str]] = {}
+    said_no: dict[str, set[str]] = {}
     for rep in reports:
         for n in rep.not_determinable:
             why.setdefault(n["topic"], []).append(f"{rep.file}: {n['reason']}")
+            said_no.setdefault(n["topic"], set()).add(rep.file)
     closed = []
     for q in store.open_questions("inspector"):
-        if q.topic in why:
-            note = "; ".join(why[q.topic])[:400]
-            store.mark_unanswerable(q.id, note)
-            closed.append({"question": q.id, "topic": q.topic, "note": note})
+        topic = store.catalog.get(q.topic)
+        if q.topic not in why or topic is None or q.entity != topic.default_entity():
+            continue
+        if any(f.source == "photo" and f.status == "active" for f in store.facts_for(q.entity, q.topic)):
+            continue
+        if q.candidate_photos and not set(q.candidate_photos) <= said_no[q.topic]:
+            continue
+        note = "; ".join(why[q.topic])[:400]
+        store.mark_unanswerable(q.id, note)
+        closed.append({"question": q.id, "topic": q.topic, "note": note})
     return closed
 
 
@@ -396,7 +411,7 @@ def run(analyses: list[PhotoAnalysis], store: FactStore, photo_paths: Mapping[st
         if a.quality.usable == "unusable":
             skipped.append({"file": a.file, "why": "unusable photo (a retake is flagged instead)"})
         elif not topics:
-            skipped.append({"file": a.file, "why": f"no photo topics for categories {', '.join(a.categories)}"})
+            skipped.append({"file": a.file, "why": f"no photo topics for categories {', '.join(a.categories or [a.category])}"})
         elif a.file not in photo_paths:
             skipped.append({"file": a.file, "why": "photo file not found"})
         else:

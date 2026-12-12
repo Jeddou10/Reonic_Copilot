@@ -227,3 +227,50 @@ def test_medium_certainty_alone_goes_to_a_human(tmp_path, certainties, status):
     store = store_for(paths)
     I.run([analysis(n, ["roof_tile_closeup"]) for n in names], store, paths, llm)
     assert store.claim("roof:main", "roof.tile_type").status == status
+
+
+# ---------------------------------------------------------------------------------- review regressions (PR #26)
+
+def test_question_stays_open_when_another_photo_shows_the_value(tmp_path):
+    paths = make_photos(tmp_path, ["a.jpg", "b.jpg"])
+    llm = FakeLLM({"a.jpg": vlm([fact("scb.main_fuse_rating", "3 x 35 A", certainty="low")]),
+                   "b.jpg": vlm(nd=[("scb.main_fuse_rating", "digits too small")])})
+    store = store_for(paths)
+    q = store.ask("service_connection_box:main", "scb.main_fuse_rating", "missing", "inspector", "Main fuse?",
+                  asked_by="test")
+    rep = I.run([analysis("a.jpg", ["service_connection_box"]), analysis("b.jpg", ["service_connection_box"])],
+                store, paths, llm, crop_dir=tmp_path / "c")
+    assert rep.unanswerable == [] and store.questions[q.id].status == "open"
+
+
+def test_question_closed_only_when_every_candidate_photo_says_no(tmp_path):
+    paths = make_photos(tmp_path, ["a.jpg", "b.jpg"])
+    llm = FakeLLM({"a.jpg": vlm(nd=[("scb.main_fuse_rating", "cover closed")]), "b.jpg": vlm()})
+    store = store_for(paths)
+    q = store.ask("service_connection_box:main", "scb.main_fuse_rating", "missing", "inspector", "Main fuse?",
+                  asked_by="test", candidate_photos=["a.jpg", "b.jpg"])
+    I.run([analysis("a.jpg", ["service_connection_box"]), analysis("b.jpg", ["service_connection_box"])],
+          store, paths, llm)
+    assert store.questions[q.id].status == "open"  # b.jpg never said it cannot answer
+
+
+def test_question_about_another_entity_is_not_closed(tmp_path):
+    paths = make_photos(tmp_path, ["a.jpg"])
+    llm = FakeLLM({"a.jpg": vlm(nd=[("meter.number", "too small")])})
+    store = store_for(paths)
+    q = store.ask("meter:attic", "meter.number", "missing", "inspector", "Attic meter number?", asked_by="test")
+    I.run([analysis("a.jpg", ["meter_reading"])], store, paths, llm)
+    assert store.questions[q.id].status == "open"
+
+
+def test_region_poking_out_of_the_image_keeps_its_far_edge():
+    t = default_catalog().get("roof.tile_type")
+    fi = I.to_fact_in(fact("roof.tile_type", "slate", region={"x": -0.1, "y": 0.9, "w": 0.3, "h": 0.2}), t,
+                      "r.jpg", [], "m", "1")
+    assert fi["evidence"][0]["region"] == {"x": 0.0, "y": 0.9, "w": 0.2, "h": 0.1}
+
+
+def test_failed_photo_is_not_reported_as_a_cache_hit(tmp_path):
+    paths = make_photos(tmp_path, ["b.jpg"])
+    rep = I.run([analysis("b.jpg", ["roof_tile_closeup"])], store_for(paths), paths, FakeLLM({}, fail={"b.jpg"}))
+    assert rep.photos[0].error and rep.photos[0].cache_hit is False

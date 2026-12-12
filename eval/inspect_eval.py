@@ -47,7 +47,9 @@ def _yes_no(text: str) -> set:
 
 
 def _words(table):
-    return lambda text: {v for w, v in table if w in text.lower()} | ({"other"} if text.lower().startswith("other") else set())
+    # whole words only: "oil" must not match "boiler"
+    return lambda text: ({v for w, v in table if re.search(rf"\b{re.escape(w)}\b", text.lower())}
+                         | ({"other"} if text.lower().startswith("other") else set()))
 
 
 def _hot_water(text: str) -> set:
@@ -186,7 +188,10 @@ def main() -> int:
             counts[key][v] += 1
             rows.append({"file": a.file, "hint": key, "catalog": text, "got": got, "verdict": v})
         if reading:
-            want = float(re.match(r"[\d.]+", reading).group())
+            m = re.search(r"\d+(?:\.\d+)?", reading)
+            if m is None:  # e.g. "unclear": nothing to score
+                continue
+            want = float(m.group())
             first = photo_values(store, a.file, "meter.reading_1_8_0")
             second = photo_values(store, a.file, "meter.reading_1_8_0", ocr=True)
             v = ("agree" if any(abs(float(x) - want) < 1 for x, _ in first) else "wrong") if first else "abstained"
@@ -201,7 +206,8 @@ def main() -> int:
     s = report.summary()
     out_dir = RESULTS / (datetime.now().strftime("%Y%m%d-%H%M%S") + "-inspect" + (f"-{args.label}" if args.label else ""))
     out_dir.mkdir(parents=True, exist_ok=True)
-    metrics = {"triage": str(tri_path.relative_to(REPO_ROOT)), "summary": s, "verdicts": counts,
+    triage_name = str(tri_path.relative_to(REPO_ROOT)) if tri_path.is_relative_to(REPO_ROOT) else str(tri_path)
+    metrics = {"triage": triage_name, "summary": s, "verdicts": counts,
                "claimStatus": {st: sum(c["status"] == st for c in claims) for st in ("resolved", "conflict",
                                                                                       "needs_human")}}
     (out_dir / "inspect_metrics.json").write_text(json.dumps(metrics, indent=1), encoding="utf-8")
