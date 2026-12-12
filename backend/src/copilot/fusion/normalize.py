@@ -136,6 +136,40 @@ def unit_then_number(text: str) -> bool:
     return bool(_UNIT_THEN_NUMBER.search(t))
 
 
+# "a metre twenty", "a meter and twenty", "Metre. Ninety.", "a kilowatt twenty": a length or power unit followed by
+# another number is ONE value (1.20 m), whichever spelling and whatever `unit` the extractor declares. Units tied to
+# the number before them are left alone ("thirty-five kilowatt, 1997").
+_NUMBER_RUN = (r"(?:\d[\d.,]*|(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True))
+               + r")\b(?:[\s-]+(?:and[\s-]+)?(?:" + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r")\b)*)")
+_COMPOUND_UNIT = re.compile(r"\b(?:met(?:re|er)s?|kilowatt[ -]?peak|kwp|kilowatts?|kw)\b[\s,.;:!?-]+(?:(?:and|plus)\s+)?"
+                            + _NUMBER_RUN)
+
+
+def _without_tied_units(t: str) -> str:
+    """Units right after their number masked with '|' of the same length (positions stay valid): such a unit closes
+    its number and must not start a compound with the next one."""
+    for pattern, _ in _UNIT_WORDS:
+        t = pattern.sub(lambda m: "|" * len(m.group(0)), t)
+    return t
+
+
+def compound_unit_value(text: str) -> str | None:
+    """The "unit then another number" phrase in the text ("metre twenty"), or None. Such a value cannot be read
+    safely from the words: refuse it rather than store 20 m for 1.20 m."""
+    hit = _COMPOUND_UNIT.search(_without_tied_units(norm_text(str(text)).replace("°", " deg ")))
+    return hit.group(0) if hit else None
+
+
+def strip_compound_units(quote: str) -> str:
+    """The quote without its "unit then number" phrases, for the round-trip check: "a metre twenty" must not verify
+    a value of 20 (with `unit: m`), while other numbers in the same quote still count."""
+    t = norm_text(str(quote)).replace("°", " deg ")
+    spans = [m.span() for m in _COMPOUND_UNIT.finditer(_without_tied_units(t))]
+    for start, end in reversed(spans):
+        t = t[:start] + " | " + t[end:]
+    return t
+
+
 def meter_after_number_word(text: str) -> bool:
     """True for "meter(s)" right after a number word: "two meters in here", "one meter for the whole house" are
     electricity meters in our transcripts (a distance is said as "metres"), so the value is not a distance."""

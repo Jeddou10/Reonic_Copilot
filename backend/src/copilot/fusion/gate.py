@@ -12,6 +12,7 @@ from copilot.fusion.context import VisitContext
 from copilot.fusion.models import FactIn
 from copilot.fusion.normalize import (
     clean_number,
+    compound_unit_value,
     meter_after_number_word,
     norm_enum,
     norm_id,
@@ -151,6 +152,12 @@ def normalize_value(topic: Topic, fi: FactIn) -> tuple[Any, list[Any], str | Non
             return None, [], topic.unit, []
         if isinstance(raw_value, str) and topic.special and norm_enum(raw_value) in topic.special:
             return norm_enum(raw_value), [], topic.unit, []
+        # "a metre twenty" / "a meter twenty" is one value (1.20 m): refuse it whatever `unit` says, never store 20
+        compound = compound_unit_value(raw_value) if isinstance(raw_value, str) else None
+        if compound:
+            why = (f"{topic.key}: the unit in {raw_value!r} is unclear ({compound!r} is one value, like 'a metre "
+                   f"twenty' = 1.20 m): leave it to a human; setting `unit` does not help")
+            return None, [], None, [why]
         # the unit: the `unit` field, else a unit word inside the value ("seventy centimetres"), else the topic's
         given = fi.unit
         if given is None and isinstance(raw_value, str) and topic.unit:

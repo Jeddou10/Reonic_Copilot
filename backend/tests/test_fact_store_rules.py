@@ -523,3 +523,28 @@ def test_round_trip_rescales_only_by_the_units_the_quote_names():
     store2 = store_with([("Speaker 1", "Seventy.")], {"Speaker 1": "consultant"})
     fid = ok(store2, said("hp_outdoor.distance_to_neighbour_m", "seventy", "measured", 0, "Seventy.", unit="cm"))
     assert store2.fact(fid).value == 0.7
+
+
+def test_unit_then_number_is_refused_whatever_the_unit_field_or_spelling():
+    """Fast check on PR #29 (blockers still on main at 18b0781): "a metre twenty" with `unit: m` was stored as 20 m,
+    "a metre ninety" with `unit: m` as 9000 cm, and the spelling "a meter twenty" as 20 m. Sending "twenty" with
+    `unit: m` for that quote must not verify either; other numbers in the same quote still do."""
+    quote = "To the neighbour's wall it's a metre twenty."
+    lines = [("Speaker 1", quote), ("Speaker 1", "A meter and twenty."), ("Speaker 1", "Meter. Ninety."),
+             ("Speaker 1", "Fourteen metres to the wall, a metre twenty to the fence."),
+             ("Speaker 1", "Thirty-five kilowatt, 1997.")]
+    store = store_with(lines, {"Speaker 1": "consultant"})
+    for topic, value, seg, unit in [("hp_outdoor.distance_to_neighbour_m", "a metre twenty", 0, "m"),
+                                    ("hp_indoor.passage_height_cm", "a metre twenty", 0, "m"),
+                                    ("heating.power_kw", "a kilowatt twenty", 0, "kw"),
+                                    ("hp_outdoor.distance_to_neighbour_m", "a meter and twenty", 1, None),
+                                    ("hp_indoor.passage_height_cm", "Meter. Ninety.", 2, None)]:
+        kw = {"unit": unit} if unit else {}
+        res = store.record_fact(said(topic, value, "measured", seg, lines[seg][1], **kw))
+        assert not res.ok, (topic, value, unit)
+    res = store.record_fact(said("hp_outdoor.distance_to_neighbour_m", "twenty", "measured", 0, quote, unit="m"))
+    assert not res.ok and "cannot be derived" in " ".join(res.reasons)
+    fid = ok(store, said("hp_outdoor.distance_to_neighbour_m", 14, "measured", 3, lines[3][1]))
+    assert store.fact(fid).value == 14
+    fid = ok(store, said("heating.power_kw", "thirty-five kilowatt", "measured", 4, lines[4][1]))  # unit tied to 35
+    assert store.fact(fid).value == 35
