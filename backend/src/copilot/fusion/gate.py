@@ -18,6 +18,7 @@ from copilot.fusion.normalize import (
     parse_date,
     parse_number,
     parse_spelled_id,
+    stray_unit_word,
     unit_factor,
     unit_in_text,
 )
@@ -150,6 +151,11 @@ def normalize_value(topic: Topic, fi: FactIn) -> tuple[Any, list[Any], str | Non
         # the unit: the `unit` field, else a unit word inside the value ("seventy centimetres"), else the topic's
         given = fi.unit
         if given is None and isinstance(raw_value, str) and topic.unit:
+            stray = stray_unit_word(raw_value)
+            if stray:
+                why = (f"{topic.key}: the unit in {raw_value!r} is unclear ({stray!r} is not right after a number, or "
+                       f"'meter' may be the device): give the number with its unit ('2 m') or set `unit`")
+                return None, [], None, [why]
             given = unit_in_text(raw_value)
         factor = unit_factor(given, topic.unit)
         if factor is None:
