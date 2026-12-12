@@ -39,7 +39,8 @@
         "customer.other_wish",
         "customer.battery_wish",
         "customer.wallbox_wish"
-      ]
+      ],
+      "partialFill": true
     },
     {
       "title": "Is the building listed (heritage protection)?",
@@ -70,7 +71,8 @@
         "property.build_year",
         "property.type",
         "property.scaffolding_note"
-      ]
+      ],
+      "partialFill": true
     },
     {
       "title": "Roof pitch",
@@ -136,7 +138,8 @@
         "hot_water.system",
         "hot_water.tank_volume_l",
         "hot_water.note"
-      ]
+      ],
+      "partialFill": true
     },
     {
       "title": "What are the dimensions of the narrowest and lowest passage",
@@ -154,7 +157,8 @@
         "heating.brand_model",
         "heating.install_year",
         "heating.power_kw"
-      ]
+      ],
+      "partialFill": true
     },
     {
       "title": "How far is the heat pump's location from neighbouring buildings?",

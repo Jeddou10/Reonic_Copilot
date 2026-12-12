@@ -332,3 +332,41 @@ def test_bad_conditions_are_refused():
     hint = Hint(title=MERGED, topics=["meter.number"], only_if={"topic": "meters.merge_needed"})
     item_map, report = build_item_topic_map([item(MERGED)], hints=[hint])
     assert item_map.get(item(MERGED)["id"]) is None and any("onlyIf" in p for p in report.problems)
+    for wrong in ({"topic": "meters.merge_needed", "equals": "yes"}, {"topic": "meters.nope", "equals": True},
+                  {"topic": "meters.merge_needed", "equals": None}):
+        item_map, report = build_item_topic_map([item(MERGED)], hints=[Hint(title=MERGED, topics=["meter.number"],
+                                                                             only_if=wrong)])
+        assert item_map.get(item(MERGED)["id"]) is None, wrong  # a wrong condition drops the link, loudly
+        assert any("does not fit" in p for p in report.problems)
+
+
+# ---------------------------------------------------------------------------------- 11. partial fill is opt-in (#43)
+
+
+def test_only_catch_all_items_fill_from_their_settled_parts():
+    """Review of #43: the passage item asks for both dimensions; a settled width must not hide an unsure height."""
+    item_map = ItemTopicMap.load()
+    partial = {link.title for link in item_map.links.values() if link.partial_fill}
+    assert partial == {"Other customer wishes", "More information about the building",
+                       "More information about the hot water", "Anything else noticeable"}
+    store = make_store([(600.0, "Speaker 2", "The door is eighty wide. About one ninety high, I think.")])
+    ok(store, talk("hp_indoor.passage_width_cm", 80, "stated", 0, "The door is eighty wide."))
+    ok(store, talk("hp_indoor.passage_height_cm", 190, "hedged", 0, "About one ninety high, I think."))
+    passage = next(link for link in item_map.links.values() if link.topics == ["hp_indoor.passage_width_cm",
+                                                                               "hp_indoor.passage_height_cm"])
+    draft = draft_for_item(store, passage)
+    assert draft.status == "needs_human" and not draft.unsure
+
+
+def test_both_meter_numbers_item_is_not_filled_with_one_meter():
+    """Review of #43: the merge item reads `all meter`; a second meter that is only an unconfirmed photo digit must
+    keep the item needs_human, not fill it with the main meter alone."""
+    store = meter_store(True)
+    store.context.photos.add("meter2.jpeg")
+    store.add_entity("meter:second")
+    ok(store, {"topic": "meter.number", "entity": "meter:second", "value": "1APA9988776655", "kind": "observed",
+               "confidence": 0.85, "extractedBy": {"stage": "photo_inspector"},
+               "evidence": [{"type": "photo", "file": "meter2.jpeg"}]})
+    assert store.claim("meter:second", "meter.number").status == "needs_human"
+    draft = ItemTopicMap.load().draft(store, item(MERGED)["id"])
+    assert draft.status == "needs_human" and not draft.unsure

@@ -141,6 +141,10 @@
         "path": { "type": "string", "description": "block.segment.item index, for humans" },
         "itemType": { "type": "string" },
         "title": { "type": "string" },
+        "partialFill": {
+          "type": "boolean",
+          "description": "Catch-all Freetext item ('More information about the hot water'): filled from its settled parts while other parts are unsure (listed in the draft's `unsure`). Without it, one needs_human part makes the item needs_human"
+        },
         "onlyIf": {
           "type": "object",
           "description": "Conditional item ('If meters are merged: ...'): it applies only when this topic's claim on its main entity equals `equals`. Resolved to another value -> suggested not_applicable; not known -> never filled from facts",

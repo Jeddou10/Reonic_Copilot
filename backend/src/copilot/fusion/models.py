@@ -208,6 +208,7 @@ class ItemTopicLink(ContractModel):
     item_type: str | None = None
     title: str | None = None
     only_if: ItemCondition | None = None
+    partial_fill: bool | None = None
 
 
 class WriteResult(BaseModel):

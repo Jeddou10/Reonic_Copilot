@@ -81,7 +81,7 @@ draft = draft_for_item(store, item_map.get(item_id))                            
 
 A resolved value that has no checklist option (for example `terraced`) becomes `needs_human` in `draft_for_item`. It is never forced into a wrong option.
 
-A Freetext item with several claims is `filled` from its resolved claims even when one is `needs_human`; that one goes to `draft.unsure` (not to `claims` or `fact_ids`). Radio and Checkbox items stay `needs_human`; a conflict on any part keeps the item a `conflict`. An item with `onlyIf` (`{"topic": "meters.merge_needed", "equals": true}`, set in the hint) is suggested `not_applicable` when the condition resolves to another value and is never `filled` while the condition is not settled.
+A catch-all Freetext item (hint `partialFill`: "More information about the hot water", building, other wishes, anything else noticeable) is `filled` from its resolved claims even when one is `needs_human`; that one goes to `draft.unsure` (not to `claims` or `fact_ids`): mention it only as unconfirmed, cite its `factIds` and add a follow-up to confirm it. Other items (the passage dimensions, "both meter numbers") stay `needs_human` when any part is unsure. Radio and Checkbox items stay `needs_human`; a conflict on any part keeps the item a `conflict`. An item with `onlyIf` (`{"topic": "meters.merge_needed", "equals": true}`, set in the hint) is suggested `not_applicable` when the condition resolves to another value and is never `filled` while the condition is not settled.
 
 ## Changing topics or shapes
 

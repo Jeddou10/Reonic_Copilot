@@ -44,7 +44,7 @@ class ItemDraft:
     alternatives: list[dict[str, Any]] = field(default_factory=list)
     """The other side of a disagreement: [{topic, entity, value, source, factIds}], shown next to the suggestion."""
     unsure: list[dict[str, Any]] = field(default_factory=list)
-    """Freetext items only: parts of a `filled` item that are not settled (a lone hedge, an ambiguous id, a photo
+    """Freetext items only: parts of a `filled` item that are not settled (a lone hedge, a value below `min_confidence`, a photo
     digit without a second reading): [{topic, entity, value, candidates, confidence, factIds, why}]. Never written as
     a fact: the Item Answerer may mention them only as unconfirmed ("160 L, not confirmed"). Not in `claims` or
     `fact_ids`, which hold only the settled parts."""
@@ -163,7 +163,7 @@ class ItemTopicMap:
                 cond = catalog.get(link.only_if.topic)
                 if cond is None:
                     errors.append(f"{item_id}: unknown condition topic {link.only_if.topic}")
-                elif not _value_fits(cond, link.only_if.equals):
+                elif not value_fits(cond, link.only_if.equals):
                     errors.append(f"{item_id}: condition value {link.only_if.equals!r} does not fit {cond.key}")
         return errors
 
@@ -174,7 +174,7 @@ def _is_required(item: dict) -> bool:
     return any(p.get("required") for p in item.get("parts", []) if isinstance(p, dict))
 
 
-def _value_fits(topic, value: Any) -> bool:
+def value_fits(topic, value: Any) -> bool:
     if topic.value_type == "bool":
         return isinstance(value, bool)
     if topic.value_type == "number":
@@ -279,7 +279,7 @@ def draft_for_item(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     (e.g. "More information about the hot water") is filled when any of them is known. A resolved value with no
     checklist option (e.g. 'terraced') is `needs_human` for the planner, never forced into a wrong option.
 
-    Freetext items with several claims: a `needs_human` part (a lone hedge such as "a hundred and sixty litres, I
+    Catch-all Freetext items (`link.partial_fill`, "More information about the hot water"): a `needs_human` part (a lone hedge such as "a hundred and sixty litres, I
     think") does not block the settled parts. The item is `filled` from the resolved claims and the unsettled ones go
     to `unsure`, to be mentioned only as unconfirmed. A conflict on any part still makes the item a `conflict`: the
     planner must see the disagreement. Radio, Checkbox and Number items stay `needs_human`: a tick cannot say "maybe".
@@ -317,14 +317,14 @@ def _draft_from_claims(store: FactStore, link: ItemTopicLink) -> ItemDraft:
     if "conflict" in statuses:
         draft.status = "conflict"
         draft.suggested = all(c.status != "conflict" for c in claims) and bool(known)
-    elif unsure and not (link.item_type == "Freetext" and known):
+    elif unsure and not (link.item_type == "Freetext" and link.partial_fill and known):
         draft.status = "needs_human"
     elif known:
         draft.status = "filled"
     if draft.status == "filled" and unsure:
         draft.claims = [c for c in claims if c not in unsure]
         draft.unsure = [_unsure(c) for c in unsure]
-        draft.note = (f"Not confirmed: {', '.join(u['topic'] for u in draft.unsure)}. Mention only as unconfirmed, "
+        draft.note = (f"Not confirmed: {', '.join(u['topic'] + ' on ' + u['entity'] for u in draft.unsure)}. Mention only as unconfirmed, "
                       "never as a fact.")
     for c in draft.claims:
         draft.fact_ids += [fid for fid in c.fact_ids if fid not in draft.fact_ids]
