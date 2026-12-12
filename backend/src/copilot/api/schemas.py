@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from copilot.config import REPO_ROOT, settings
+from copilot.config import REPO_ROOT, settings, spend_limit
 
 
 class RunIn(BaseModel):
@@ -45,7 +45,8 @@ class EditIn(BaseModel):
 
 class NoteSpendIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    maxUsd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    maxUsd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    """Omitted = the server's note allowance (no limit by default); 0 = cached answers only."""
 
 
 class NoteDelta(BaseModel):
@@ -66,15 +67,28 @@ class NoteStatus(BaseModel):
     resultRevision: str | None = None
     newSpendUsd: float = 0.0
     hasTranscript: bool = False
+    channel: Literal["whatsapp", "email"] | None = None
+    """Set for a written note (a WhatsApp or email message); None for a recording."""
 
 
-def budget() -> dict[str, float]:
+class TextNoteIn(BaseModel):
+    """Body of `POST /api/visits/{id}/text-notes`: one WhatsApp or email message's text."""
+    model_config = ConfigDict(extra="forbid")
+    channel: Literal["whatsapp", "email"]
+    text: str = Field(min_length=1, max_length=8000)
+    submissionId: str | None = Field(default=None, max_length=200)
+    """The intake submission it came from (website, WhatsApp or email inbox); informational."""
+    maxUsd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    """Most this note may spend; omitted = the server's note allowance, like a voice note."""
+
+
+def budget() -> dict[str, float | None]:
     """This machine's spend so far (the LLM cost log) and the global cap every uncached call checks."""
     from copilot.llm import CostLog
 
     spent = CostLog(settings.copilot_cache_dir / "cost_log.jsonl").total_usd()
     return {"spentUsd": round(spent, 4),
-            "limitUsd": min(settings.copilot_budget_usd, settings.copilot_machine_budget_usd)}
+            "limitUsd": spend_limit(settings)}  # None = no limit
 
 
 def _stage(run: dict, name: str) -> dict:
@@ -115,7 +129,7 @@ def cost_safety(run: dict, *, rebuilt: bool = False) -> dict[str, Any]:
                    "run the visit to fill them)")
         elif max_usd == 0:
             why = "spending is off (maxUsd 0)"
-        elif (b := budget())["spentUsd"] >= b["limitUsd"]:
+        elif (b := budget())["limitUsd"] is not None and b["spentUsd"] >= b["limitUsd"]:
             why = (f"the budget ran out (${b['spentUsd']:.2f} of ${b['limitUsd']:.2f} spent on this machine; "
                    "COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD)")
         elif max_usd is not None and new_spend >= max_usd:

@@ -181,7 +181,7 @@ def test_blank_env_values_keep_defaults(tmp_path):
                    "LANGFUSE_PUBLIC_KEY=\nLANGFUSE_SECRET_KEY=\nCOPILOT_TRACING=\n", encoding="utf-8")
     c = Settings(_env_file=env)
     assert c.copilot_vision_price_in_per_m == 0.0 and c.copilot_temperature is None
-    assert c.copilot_budget_usd == 60.0 and c.copilot_tracing is True
+    assert c.copilot_budget_usd is None and c.copilot_tracing is True  # None = no limit (12 Dec)
     assert not Tracer(c).enabled
 
 
