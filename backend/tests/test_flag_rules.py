@@ -481,3 +481,13 @@ def test_same_text_flags_and_questions_are_merged_once():
          "question": "Please confirm the build year: the evidence is weak (a poor photo or a hedged statement)."}])
     assert [q["question"].split(":")[1].strip()[:4] for q in qs] == ["1959", "the "]
     assert qs[1]["itemIds"] == ["z"]
+
+
+def test_dedupe_keeps_one_specific_question_per_object():
+    from copilot.pipeline import dedupe_followups
+    qs = dedupe_followups([
+        {"itemIds": ["m"], "audience": "consultant", "question": "Please confirm the meter number: 1ESY1 (not confirmed)."},
+        {"itemIds": ["m"], "audience": "consultant", "question": "Please confirm the meter number: 7EBZ2 (not confirmed)."},
+        {"itemIds": ["m"], "audience": "consultant",
+         "question": "Please confirm the meter number: it could be read in more than one way."}])
+    assert [q["question"].split(": ")[1][:5] for q in qs] == ["1ESY1", "7EBZ2"]  # both meters asked, generic dropped

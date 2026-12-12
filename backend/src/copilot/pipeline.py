@@ -246,8 +246,10 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     timer.stages[-1].update(grounding.summary())
     # 9 assembly: conditions (hidden items -> not_applicable), Signature items, follow-ups for required items still
     # missing, required-task progress per segment
-    flags, followups = merge_same_text(flags, "text"), dedupe_followups(followups)
     assembly = timer.stage("assembly", lambda: checklist_engine.assemble(visit.checklist, answers, flags, followups))
+    # after assembly: entries for hidden items are gone, so a merged entry never names a not_applicable item
+    assembly.flags[:] = merge_same_text(assembly.flags, "text")
+    assembly.followups[:] = dedupe_followups(assembly.followups)
     timer.stages[-1].update(assembly.summary())
     return Checked(answers, assembly.flags, assembly.followups, grounding, assembly, slot_results)
 
@@ -495,19 +497,26 @@ def merge_same_text(entries: list[dict], key: str) -> list[dict]:
     return list(out.values())
 
 
+GENERIC_CONFIRM_TAILS = tuple(t.split("{label}", 1)[1] for t in flag_rules.QUESTION_WORDING.values()
+                              if t.startswith("Please confirm the {label}"))
+"""The Fact Store's generic wordings ("...: the evidence is weak ..."): dropped when the same item already has a
+"Please confirm the <label>:" question, which names the unsure value."""
+
+
 def dedupe_followups(followups: list[dict]) -> list[dict]:
-    """Same question text once; and one "Please confirm the <label>: ..." per item and label. The answer's own
-    question (it names the unsure value) comes first and stays; the Fact Store's generic "the evidence is weak"
-    question for the same thing is dropped (c-002 asked for the build year twice)."""
-    seen: set[tuple] = set()
+    """Same question text once; and the Fact Store's generic "Please confirm the <label>: the evidence is weak"
+    is dropped when an earlier question already asks to confirm that label on the same items (c-002 asked for the
+    build year twice). Specific questions are all kept: an item about two meters asks once per meter."""
+    asked: set[tuple] = set()
     kept = []
     for q in followups:
         text = q.get("question") or ""
         if text.startswith("Please confirm the ") and ":" in text:
-            key = (tuple(sorted(q.get("itemIds") or [])), text.split(":", 1)[0])
-            if key in seen:
+            head, tail = text.split(":", 1)
+            key = (tuple(sorted(q.get("itemIds") or [])), head)
+            if key in asked and any(tail == t.split(":", 1)[-1] for t in GENERIC_CONFIRM_TAILS):
                 continue
-            seen.add(key)
+            asked.add(key)
         kept.append(q)
     return merge_same_text(kept, "question")
 
