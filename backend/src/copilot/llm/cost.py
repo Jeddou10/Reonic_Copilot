@@ -44,10 +44,11 @@ class CostLog:
     def total_usd(self) -> float:
         return sum(float(r.get("usd", 0.0)) for r in self.records() if not r.get("cacheHit"))
 
-    def check_budget(self, limit_usd: float) -> None:
+    def check_budget(self, limit_usd: float, *, estimated_usd: float = 0.0) -> None:
         spent = self.total_usd()
-        if spent >= limit_usd:
+        if spent >= limit_usd or spent + estimated_usd > limit_usd:
             raise BudgetExceeded(
-                f"LLM spend on this machine is {spent:.4f} USD, limit {limit_usd:.2f} USD "
+                f"LLM spend on this machine is {spent:.4f} USD, next call estimated at {estimated_usd:.4f} USD, "
+                f"limit {limit_usd:.4f} USD "
                 "(min of COPILOT_BUDGET_USD and COPILOT_MACHINE_BUDGET_USD). Cached calls still work."
             )

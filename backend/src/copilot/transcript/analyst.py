@@ -1,0 +1,380 @@
+"""Stage 5: propose and ground facts from a meeting and each installer memo, independently."""
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from copilot.fusion import FactStore
+from copilot.fusion.context import VOICE_PREFIX
+from copilot.fusion.gate import normalize_value
+from copilot.fusion.localized import (
+    LOCAL_CORRECTION,
+    comma_decimal_locale,
+    english_separator_misread,
+    needs_quantity_review,
+)
+from copilot.fusion.models import Evidence, ExtractedBy, FactIn, SpeakerRoleName
+from copilot.fusion.normalize import norm_text, roundtrip_readings
+from copilot.llm import LLM, BudgetExceeded, LLMConfigError, load_prompt
+from copilot.llm.client import LLMTextError
+from copilot.transcript.models import FactBatch, FactCandidate, RoleBatch
+from copilot.transcript.sources import WINDOW_CHARS, Turn, locate, turns, windows
+
+PROMPTS = Path(__file__).with_name("prompts")
+MODEL_ERRORS = (BudgetExceeded, LLMConfigError, LLMTextError)
+OBJECT_KEY = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+CORRECTION = re.compile(r"\b(?:correction|sorry|i mean|not|instead|actually|nein|nicht|korrig\w*)\b|\bno[,!.]|"
+                        + LOCAL_CORRECTION,
+                        re.IGNORECASE)
+LINK_CUE = re.compile(r"\b(?:correction|sorry|i mean|instead|actually)\b|\bno[,!.]|" + LOCAL_CORRECTION,
+                      re.IGNORECASE)
+_POINT_TERMS = {
+    "beam": r"beam|balken|poutre|عارضة", "door": r"door(?:way)?|(?:keller)?tür(?:öffnung)?|porte|(?:ال)?باب",
+    "frame": r"frame|türrahmen|cadre", "stairs": r"stairs?|treppe|escalier", "step": r"step|stufe|marche",
+    "lintel": r"lintel|türsturz|linteau", "hatch": r"hatch|luke|trappe",
+}
+POINT = re.compile(r"\b(?:" + "|".join(f"(?P<{k}>{v})" for k, v in _POINT_TERMS.items()) + r")\b", re.IGNORECASE)
+POINT_QUALIFIER = re.compile(r"\b(?:front|back|left|right|first|second|vorder\w*|hinter\w*|link\w*|recht\w*|"
+                             r"erst\w*|zweit\w*|gauche|droite)\b", re.IGNORECASE)
+OTHER_PROPERTY = re.compile(r"\b(?:neighbou?r|brother|sister|friend|customer)(?:'s|’s)\b|"
+                            r"\b(?:nachbar\w*|bruders?|schwester|voisin\w*|chez (?:mon|ma|mes|le|la|les)|"
+                            r"الجار|جاري|جارنا|جيران\w*)\b", re.IGNORECASE)
+# Hedge words near the quote: a "stated"/"measured" label on a guess would resolve at full confidence.
+HEDGE = re.compile(r"\b(?:i think|i guess|i believe|maybe|perhaps|probably|roughly|approximately|about|around|"
+                   r"glaube|vielleicht|wahrscheinlich|ungefähr|ungefaehr|etwa|circa|ca\.|schätz\w*|"
+                   r"je pense|je crois|peut-être|environ|à peu près|probablement|"
+                   r"أعتقد|ربما|تقريبا|تقريبًا|حوالي)(?!\w)", re.IGNORECASE)
+# A consultant suggesting something is not a statement about the house.
+SUGGESTION = re.compile(r"\b(?:we would|we'd|i would|i'd|could|should|recommend\w*|suggest\w*|"
+                        r"wir würden|würde ich|ich würde|könnten|sollten|empfehle\w*|schlage\w* vor|"
+                        r"on pourrait|je propose|je conseille|nous pourrions|نقترح|ننصح)(?!\w)", re.IGNORECASE)
+# A correction cue after the quoted number, followed by another number: the quoted number was corrected away.
+CORRECTED_AFTER = re.compile(r"(?:\b(?:correction|sorry|i mean|actually|make that|wait|ich meine|eigentlich|"
+                             r"je veux dire|plutôt)\b|\bno[,!.]|" + LOCAL_CORRECTION + r").*?\d",
+                             re.IGNORECASE | re.DOTALL)
+HEDGE_WINDOW = 60
+METER_ID_CUE = re.compile(r"\b(?:meter\s+(?:cabinet\s+)?(?:number|id)|zählernummer|zählerschranknummer)\b",
+                          re.IGNORECASE)
+LIGHTING = re.compile(r"\b(?:beleuchtung\w*|leuchten?|lighting|lux|éclairage|إضاءة|الإضاءة|لوكس)\b", re.IGNORECASE)
+
+
+@dataclass
+class TranscriptReport:
+    sources: int = 0
+    roles: dict[str, str] = field(default_factory=dict)
+    windows: int = 0
+    completed_windows: int = 0
+    recorded: list[str] = field(default_factory=list)
+    refused: Counter[str] = field(default_factory=Counter)
+    errors: list[dict] = field(default_factory=list)
+
+    def summary(self) -> dict:
+        return {"sources": self.sources, "rolesMapped": sum(r != "unknown" for r in self.roles.values()),
+                "windows": self.windows, "completedWindows": self.completed_windows, "facts": len(self.recorded),
+                "refused": sum(self.refused.values()), "errors": len(self.errors)}
+
+    def dump(self) -> dict:
+        return {**self.summary(), "roles": self.roles, "recorded": self.recorded,
+                "refusals": dict(self.refused), "failures": self.errors}
+
+
+@dataclass
+class Grounded:
+    candidate: FactCandidate
+    entity: str
+    turn: Turn
+    offset: int
+    old: tuple[Turn, int] | None
+    model: str
+
+
+def _speaker_sample(meeting: list[Turn]) -> list[Turn]:
+    if sum(len(t.text) for t in meeting) <= 4 * WINDOW_CHARS:
+        return meeting
+    by_speaker: dict[str, list[int]] = defaultdict(list)
+    for i, turn in enumerate(meeting):
+        by_speaker[turn.speaker].append(i)
+    indices = {j for group in by_speaker.values() for i in (group[0], group[len(group) // 2], group[-1])
+               for j in range(max(i - 1, 0), min(i + 2, len(meeting)))}
+    return [meeting[i] for i in sorted(indices)]
+
+
+def _map_roles(meeting: list[Turn], store: FactStore, llm: LLM, report: TranscriptReport, cache_only: bool) -> None:
+    labels = sorted({t.speaker for t in meeting if t.speaker and not t.speaker.startswith(VOICE_PREFIX)})
+    if not labels:
+        return
+    sample = {t.ref: t for t in _speaker_sample([t for t in meeting if len(t.text) <= WINDOW_CHARS])}
+    anchors: dict[str, dict[SpeakerRoleName, set[int]]] = defaultdict(lambda: defaultdict(set))
+    try:
+        batch = llm.text_json(stage="transcript_roles", prompt=load_prompt(PROMPTS / "speakers.md"), schema=RoleBatch,
+                              payload={"labels": labels, "turns": [t.as_input() for t in sample.values()]},
+                              cache_only=cache_only)
+    except MODEL_ERRORS as exc:
+        report.errors.append({"step": "roles", "reason": type(exc).__name__})
+    else:
+        for candidate in batch.parsed.roles:
+            matches = [locate(a, sample) for a in candidate.anchors]
+            if candidate.label not in labels or candidate.role == "unknown":
+                continue
+            cited = [m[0] for m in matches if m is not None]
+            if not cited or len(cited) != len(matches):
+                continue
+            if candidate.role != "media" and not any(t.speaker == candidate.label for t in cited):
+                continue
+            anchors[candidate.label][candidate.role].update(t.index for t in cited)
+    for label in labels:
+        by_role = anchors[label]
+        if len(by_role) == 1:
+            role, indices = next(iter(by_role.items()))
+            store.set_speaker(label, role, segments=indices)
+        elif label not in store.speakers:
+            store.set_speaker(label, "unknown")
+        report.roles[label] = store.speakers[label].role
+
+
+def _topics(store: FactStore) -> dict:
+    return {t.key: {"type": t.value_type, "entity": t.entity, "unit": t.unit, "values": t.values,
+                    "special": t.special, "kinds": t.eligible_kinds, "notes": t.notes}
+            for t in store.catalog.topics.values() if "talk" in t.sources and not t.personal_data}
+
+
+def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str, str], topics: dict,
+            model: str, report: TranscriptReport) -> Grounded | None:
+    c = candidate
+    support = locate(c.evidence, allowed)
+    context = locate(c.context, allowed) if c.context else None
+    old = locate(c.replaces, allowed) if c.replaces else None
+    topic = topics.get(c.topic)
+    if topic is None:
+        report.refused["unsupported_topic"] += 1
+    elif c.scope != "visited_property" or not c.object_key or not OBJECT_KEY.fullmatch(c.object_key):
+        report.refused["unverified_scope_or_object"] += 1
+    elif not support or (c.context and not context):
+        report.refused["invalid_quote_or_reference"] += 1
+    else:
+        turn, offset = support
+        role = roles.get(turn.speaker)
+        if role not in {"consultant", "homeowner", "other_present"}:
+            report.refused["unverified_speaker"] += 1
+        elif (c.kind == "proposal" or c.kind not in topic["kinds"]
+              or ((c.kind == "wish" or topic["entity"] == "customer") and role != "homeowner")):
+            report.refused["unsupported_kind"] += 1
+        elif ((c.topic != "hp_outdoor.distance_to_neighbour_m"
+               and any(OTHER_PROPERTY.search(t.text) for t in (turn, context and context[0]) if t))
+              or (topic["unit"] in {"kW", "kWh", "kWp"} and LIGHTING.search(turn.text))):
+            report.refused["scope_needs_review"] += 1
+        elif (role == "consultant" and c.kind in {"stated", "announced"}
+              and SUGGESTION.search(_near(turn.text, offset, c.evidence.quote))):
+            report.refused["consultant_suggestion"] += 1
+        elif c.kind in {"stated", "measured"} and HEDGE.search(_near(turn.text, offset, c.evidence.quote)) \
+                and "hedged" not in topic["kinds"]:
+            report.refused["hedge_needs_review"] += 1
+        elif topic["type"] == "number" and CORRECTED_AFTER.search(turn.text[offset + len(c.evidence.quote):]):
+            report.refused["corrected_in_turn"] += 1
+        elif topic["type"] == "id" and not (METER_ID_CUE.search(turn.text)
+                                            or (context and METER_ID_CUE.search(context[0].text))):
+            report.refused["identifier_needs_context"] += 1
+        elif _needs_locale_review(topic["type"], turn.text, c.value):
+            report.refused["quantity_needs_locale_review"] += 1
+        elif topic["type"] == "number" and isinstance(c.value, bool):
+            report.refused["invalid_value"] += 1
+        else:
+            if c.kind in {"stated", "measured"} and HEDGE.search(_near(turn.text, offset, c.evidence.quote)):
+                c = c.model_copy(update={"kind": "hedged"})  # a guess is capped like one (fusion KIND_CAPS)
+            return Grounded(c, f"{topic['entity']}:{c.object_key}", turn, offset, old, model)
+    return None
+
+
+def _near(text: str, offset: int, quote: str) -> str:
+    """The quote plus the words just before it, where a hedge or a suggestion qualifies it."""
+    return text[max(0, offset - HEDGE_WINDOW):offset + len(quote)]
+
+
+def _needs_locale_review(topic_type: str, text: str, value: object) -> bool:
+    """Separators are checked only in comma-decimal turns: "4,500 kWh" in English is 4500. In English turns a value
+    that only fits the other reading ("4,500" taken as 4.5) is refused too."""
+    if topic_type not in {"number", "id"}:
+        return False
+    comma_decimal = comma_decimal_locale(text)
+    if needs_quantity_review(text, check_separator=comma_decimal):
+        return True
+    return topic_type == "number" and not comma_decimal and english_separator_misread(text, value)
+
+
+def _locally_supported(g: Grounded, store: FactStore) -> bool:
+    """A correct number elsewhere in the turn cannot verify the quoted assertion."""
+    c = g.candidate
+    topic = store.catalog.topics[c.topic]
+    if topic.value_type == "text":
+        return isinstance(c.value, str) and bool(c.value.strip()) and c.value.strip() in c.evidence.quote
+    if topic.value_type not in {"number", "id"}:
+        return True
+    # Normalization depends on the value and unit; no model-supplied candidates are accepted.
+    probe = FactIn(topic=c.topic, value=c.value, unit=c.unit, kind=c.kind,
+                   extracted_by=ExtractedBy(stage="transcript_analyst"),
+                   evidence=[Evidence(type="transcript", segments=[g.turn.index], quote=c.evidence.quote)])
+    normalized, _, _, errors = normalize_value(topic, probe)
+    if errors:
+        return False
+    if topic.value_type == "id":
+        # The candidate must carry the spoken identifier, not a reassembled or guessed string.
+        if not isinstance(c.value, str) or not c.value.strip() or CORRECTION.search(g.turn.text):
+            return False
+        pattern = r"(?<!\w)" + re.escape(c.value.strip()) + r"(?!\w)"
+        return bool(re.search(pattern, c.evidence.quote)) and len(re.findall(pattern, g.turn.text)) == 1
+    if not isinstance(normalized, (int, float)):
+        return normalized in (topic.special or [])
+
+    def matches(text: str, *, include_retracted: bool = False) -> int:
+        readings = roundtrip_readings(text, topic.unit, year=topic.is_year, include_retracted=include_retracted)
+        return sum(any(abs(value * factor - normalized) <= 1e-6 for value in values for factor in factors)
+                   for values, factors in readings)
+
+    # Disambiguate the occurrence before honoring retractions. The same value elsewhere in this
+    # turn must never license an anchor that cites a negated or withdrawn reading.
+    return (matches(g.turn.text, include_retracted=True) == 1
+            and matches(g.turn.text) == 1 and matches(c.evidence.quote) == 1)
+
+
+def _correction_targets(correction: Grounded, old: Grounded, store: FactStore) -> bool:
+    if not correction.old or correction.candidate.replaces is None:
+        return False
+    turn, offset = correction.old
+    assert turn.ref == old.turn.ref
+    support = correction.candidate.replaces.quote
+    if (turn.speaker != correction.turn.speaker or (turn.index, turn.start) >= (correction.turn.index, correction.turn.start)
+            or not LINK_CUE.search(correction.turn.text) or old.offset >= offset + len(support)
+            or offset >= old.offset + len(old.candidate.evidence.quote)):
+        return False
+    if store.catalog.topics[correction.candidate.topic].aggregate == "min":
+        before, after = ({hit.lastgroup for hit in POINT.finditer(g.turn.text)} for g in (old, correction))
+        qualifiers = [set(POINT_QUALIFIER.findall(g.turn.text.lower())) for g in (old, correction)]
+        if len(before) != 1 or before != after or qualifiers[0] != qualifiers[1]:
+            return False
+    return True
+
+
+def _commit(source: str | None, facts: list[Grounded], store: FactStore, report: TranscriptReport,
+            version: str) -> None:
+    # Different interpretations of one occurrence are not independent witnesses. Withhold disputed ones.
+    groups: dict[tuple, dict[tuple, list[Grounded]]] = defaultdict(lambda: defaultdict(list))
+    held: set[tuple[str, str]] = set()
+    for fact in facts:
+        c = fact.candidate
+        if not _locally_supported(fact, store):
+            report.refused["unsupported_value"] += 1
+            if c.replaces:
+                held.add((fact.entity, c.topic))
+            continue
+        topic = store.catalog.topics[c.topic]
+        key = (fact.turn.index, fact.turn.start, fact.entity, c.topic, fact.offset if topic.multi else 0)
+        groups[key][(c.kind, type(c.value), c.value, c.unit)].append(fact)
+
+    selected: list[Grounded] = []
+    for key in sorted(groups):
+        group = groups[key]
+        if len(group) != 1:
+            report.refused["disputed_occurrence"] += 1
+            held.add((key[2], key[3]))
+            continue
+        variants = next(iter(group.values()))
+        # A window that did not contain the old turn cannot vote down a linked correction.
+        linked = {(g.old[0].ref, g.old[1]): g for g in variants if g.old}
+        if not linked and any(g.candidate.replaces for g in variants):
+            report.refused["unverified_correction"] += 1
+            held.add((key[2], key[3]))
+            continue
+        if len(linked) > 1:
+            report.refused["disputed_correction"] += 1
+            held.add((key[2], key[3]))
+            continue
+        selected.append(next(iter(linked.values())) if linked else variants[0])
+
+    mentions: dict[tuple[str, str, str], list[Grounded]] = defaultdict(list)
+    for g in selected:
+        mentions[(g.turn.ref, g.entity, g.candidate.topic)].append(g)
+    replacements: dict[int, Grounded] = {}
+    for g in selected:
+        c = g.candidate
+        original = store.context.voice_segment(source, g.turn.index) if source else store.context.segment(g.turn.index)
+        ordered_quote = norm_text(g.turn.text).strip(" .,!?;:\"'")
+        if original and ordered_quote and norm_text(original.text).count(ordered_quote) > 1:
+            held.add((g.entity, c.topic))
+            report.refused["ambiguous_occurrence"] += 1
+        if g.old:
+            matches = [old for old in mentions[(g.old[0].ref, g.entity, c.topic)]
+                       if _correction_targets(g, old, store)]
+            if len(matches) != 1:
+                held.add((g.entity, c.topic))
+                report.refused["unverified_correction"] += 1
+            else:
+                replacements[id(g)] = matches[0]
+
+    accepted: dict[int, str] = {}
+    for g in selected:
+        c, turn = g.candidate, g.turn
+        if (g.entity, c.topic) in held:
+            continue
+        previous = replacements.get(id(g))
+        supersedes = accepted.get(id(previous)) if previous else None
+        if previous and not supersedes:
+            report.refused["unverified_correction"] += 1
+            continue
+        evidence = Evidence(type="voice_note" if source else "transcript", file=source,
+                            segments=[turn.index], time=turn.time, quote=turn.text)
+        result = store.record_fact(FactIn(topic=c.topic, entity=g.entity, kind=c.kind, value=c.value, unit=c.unit,
+                                          evidence=[evidence], supersedes=supersedes,
+                                          extracted_by=ExtractedBy(stage="transcript_analyst", model=g.model,
+                                                                   prompt_version=version)))
+        if result.ok and result.fact_id is not None:
+            accepted[id(g)] = result.fact_id
+            if not result.duplicate:
+                report.recorded.append(result.fact_id)
+        else:
+            report.refused["fact_store_rejected" if result.fact_id else "fact_store_refused"] += 1
+
+
+def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptReport:
+    """Only the adapter writes to the shared store; the model has no tools or write access."""
+    report = TranscriptReport()
+    ctx = store.context
+    meeting = turns(ctx.segments)
+    _map_roles(meeting, store, llm, report, cache_only)
+    topic_catalog = _topics(store)
+    prompt = load_prompt(PROMPTS / "extract.md")
+    sources = [(None, meeting), *((name, turns(segments, split_sentences=True))
+                                  for name, segments in sorted(ctx.voice_notes.items()))]
+    for file, source in sources:
+        if not source:
+            continue
+        report.sources += 1
+        roles = {t.speaker: "consultant" for t in source} if file else report.roles
+        if not any(role in {"consultant", "homeowner", "other_present"} for role in roles.values()):
+            report.errors.append({"step": "extract", "file": file, "reason": "no_verified_speakers"})
+            continue
+        rows: list[Grounded] = []
+        for turn in source:
+            if len(turn.text) > WINDOW_CHARS:
+                report.errors.append({"step": "extract", "file": file, "start": turn.index,
+                                      "reason": "oversized_turn"})
+        for window in windows([t for t in source if len(t.text) <= WINDOW_CHARS]):
+            report.windows += 1
+            allowed = {t.ref: t for t in window}
+            try:
+                batch = llm.text_json(stage="transcript_extract", prompt=prompt, schema=FactBatch,
+                                      payload={"source": "voice_note" if file else "meeting", "roles": roles,
+                                               "catalogVersion": store.catalog.version, "topics": topic_catalog,
+                                               "turns": [t.as_input() for t in window]}, cache_only=cache_only)
+            except MODEL_ERRORS as exc:
+                report.errors.append({"step": "extract", "file": file, "start": window[0].index,
+                                      "reason": type(exc).__name__})
+                continue
+            report.completed_windows += 1
+            for candidate in batch.parsed.facts:
+                fact = _ground(candidate, allowed, roles, topic_catalog, batch.model, report)
+                if fact:
+                    rows.append(fact)
+        _commit(file, rows, store, report, prompt.version)
+    return report

@@ -871,9 +871,14 @@
             },
             {
               "id": "ingest.audio",
-              "title": "Accept a voice note instead of a transcript",
-              "status": "stretch",
-              "task": "C6"
+              "title": "Accept raw voice notes in the visit pipeline CLI",
+              "status": "done",
+              "task": "C6",
+              "detail": "Repeat --voice-note to transcribe and register recordings, optionally alongside a meeting. Cache-only by default; missing transcripts produce no evidence.",
+              "files": ["backend/src/copilot/pipeline.py", "backend/src/copilot/transcript/voice_notes.py"],
+              "detect": {"grep": "def _ingest_recordings", "path": "backend/src/copilot/pipeline.py"},
+              "tests": ["backend/tests/test_recording_pipeline.py"],
+              "updated": "2026-12-12"
             }
           ]
         },
@@ -1479,28 +1484,40 @@
             {
               "id": "tr.module",
               "title": "Transcript module implemented (not a stub)",
-              "status": "todo",
+              "status": "partial",
+              "detail": "C1/C2 stage and C6 sidecar generation implemented. Live quality and targeted transcript search remain open.",
               "detect": {
                 "module": "backend/src/copilot/transcript"
-              }
+              },
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.roles",
               "title": "Speaker roles: consultant, homeowner, other person, media",
-              "status": "todo",
-              "task": "C1"
+              "status": "partial",
+              "task": "C1",
+              "detail": "Separate role pass with exact anchors and unknown fallback, exercised offline; live accuracy not measured.",
+              "detect": {"grep": "def _map_roles", "path": "backend/src/copilot/transcript/analyst.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.windows",
-              "title": "Extraction in overlapping time windows",
-              "status": "todo",
-              "task": "C2"
+              "title": "Extraction in overlapping windows",
+              "status": "done",
+              "task": "C2",
+              "detect": {"grep": "def windows", "path": "backend/src/copilot/transcript/sources.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.quotes",
               "title": "Every fact cites segment indices and a verbatim quote",
-              "status": "todo",
-              "task": "C2"
+              "status": "done",
+              "task": "C2",
+              "detect": {"grep": "def locate", "path": "backend/src/copilot/transcript/sources.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.kinds",
@@ -1511,8 +1528,12 @@
             {
               "id": "tr.corrections",
               "title": "Corrections linked with supersedes (same speaker)",
-              "status": "todo",
-              "task": "C2"
+              "status": "partial",
+              "task": "C2",
+              "detail": "Links anchored corrections within a recording and recognizes selected localized cues; unresolved links and distinct passage points are held. No separate long-range search.",
+              "detect": {"grep": "def _correction_targets", "path": "backend/src/copilot/transcript/analyst.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.wishes",
@@ -1522,9 +1543,13 @@
             },
             {
               "id": "tr.otherprop",
-              "title": "Facts about other houses recorded as other_property",
-              "status": "todo",
-              "task": "C2"
+              "title": "Facts about other houses do not answer the visit",
+              "status": "partial",
+              "task": "C2",
+              "detail": "Non-visit scopes are withheld in V1. Full semantic scope accuracy has not been measured.",
+              "detect": {"grep": "unverified_scope_or_object", "path": "backend/src/copilot/transcript/analyst.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.announced",
@@ -1541,8 +1566,24 @@
             {
               "id": "tr.voice",
               "title": "Voice note: speech-to-text into the transcript format",
-              "status": "stretch",
-              "task": "C6"
+              "status": "partial",
+              "task": "C6",
+              "detail": "A completed consultant memo becomes a sidecar with original wording and optional detectedLanguages, no invented quote times. C2 ingests it alongside meetings; live recognition quality is pending.",
+              "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
+              "tests": ["backend/tests/test_voice_notes.py", "backend/tests/test_recording_pipeline.py"],
+              "detect": {"grep": "def transcribe_voice_note", "path": "backend/src/copilot/transcript/voice_notes.py"},
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "tr.local-quantities",
+              "title": "Verify supported localized digits, units, and retractions without rewriting evidence",
+              "status": "partial",
+              "task": "C2",
+              "detail": "Deterministic common written units and explicit cues tested. No general number-word coverage outside English or live accuracy claim.",
+              "files": ["backend/src/copilot/fusion/localized.py", "backend/src/copilot/fusion/normalize.py"],
+              "tests": ["backend/tests/test_localized_measurements.py", "backend/tests/test_transcript_analyst.py"],
+              "detect": {"grep": "def measurement_text", "path": "backend/src/copilot/fusion/localized.py"},
+              "updated": "2026-12-12"
             }
           ]
         },
@@ -2692,7 +2733,8 @@
             {
               "id": "rf.module",
               "title": "Refine module implemented (not a stub)",
-              "status": "todo",
+              "status": "done",
+              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; UI and API endpoint still to do (D3, A5).",
               "detect": {
                 "module": "backend/src/copilot/refine"
               }
@@ -2734,19 +2776,22 @@
             {
               "id": "rf.history",
               "title": "History of old values on every item",
-              "status": "todo",
+              "status": "done",
+              "detail": "A planner edit keeps the replaced answer in `history[]` (status, value, evidence, note, replacedAt).",
               "task": "D3"
             },
             {
               "id": "rf.recompute",
               "title": "Recompute only affected items and flags",
-              "status": "todo",
+              "status": "done",
+              "detail": "Edits rerun only the code stages (flag rules, grounding, assembly); triage, slots and photo facts are reused; a scope change reruns slots.",
               "task": "D3"
             },
             {
               "id": "rf.addphoto",
               "title": "Add a missing photo and re-run its stages",
-              "status": "todo",
+              "status": "done",
+              "detail": "New photos: triage and photo facts on those only, slot assignment over all photos (`refine(..., new_photos=[...])`).",
               "task": "D3"
             }
           ]
@@ -2771,14 +2816,25 @@
                 "grep": "def vision_json",
                 "path": "backend/src/copilot/llm/client.py"
               },
-              "detail": "vision_json with default and strong tier and reasoning effort. Text and speech-to-text calls not built yet.",
+              "detail": "vision_json for two vision tiers, transcribe_audio for completed notes, and cached text_json for C1/C2. Text API acceptance not tested live.",
               "files": [
                 "backend/src/copilot/llm/client.py"
               ],
               "tests": [
                 "backend/tests/test_llm.py"
               ],
-              "updated": "2026-12-11"
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "llm.stt",
+              "title": "File speech-to-text with language hints, cache, and budget guard",
+              "status": "done",
+              "task": "A1",
+              "detail": "Sends original audio without a translation pass. Rejects unreadable or silent files; logs duration, not audio or transcript content.",
+              "files": ["backend/src/copilot/llm/audio.py", "backend/src/copilot/llm/client.py"],
+              "tests": ["backend/tests/test_voice_notes.py"],
+              "detect": {"grep": "def transcribe_audio", "path": "backend/src/copilot/llm/client.py"},
+              "updated": "2026-12-12"
             },
             {
               "id": "llm.structured",

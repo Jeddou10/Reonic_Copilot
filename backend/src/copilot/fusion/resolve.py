@@ -168,7 +168,9 @@ def resolve_topic(
     value, candidates = _cluster_value(topic, win)
     questions: list[OpenQuestion] = []
     # a planner's edit settles the question: the losers stay in `opposing`, but there is nothing left to dispute
-    cross_source = winner.source != "user" and any(m.fact.source != winner.source for c in opposed for m in c.members)
+    winning_sources = {_disagreement_source(m.fact) for m in win.members}
+    opposing_sources = {_disagreement_source(m.fact) for c in opposed for m in c.members}
+    cross_source = winner.source != "user" and any(a != b for a in winning_sources for b in opposing_sources)
     # points measured by different people or sources may be the same point measured twice: the lowest still wins
     # (the safe side), but the planner sees the other reading, as for any disagreement between sources
     if points and winner.source != "user" and len({_observer(m.fact, ctx) for c in points for m in c.members}) > 1:
@@ -354,12 +356,12 @@ def _resolve_multi(
                      f"{', '.join(map(str, unsure))}.")
     if tied:
         notes.append(f"Equally strong sources disagree on: {', '.join(map(str, tied))}.")
-    # Photo and talk name different values and share none ("a small heater under the sink" vs a photo of a tank).
+    # Distinct sources name different values and share none ("a small heater under the sink" vs a photo of a tank).
     # Both may be true, so the union stays the suggested answer, but the planner has to confirm it.
     by_source: dict[str, set] = {}
     for f in eligible:
         if f.kind != "absent_observed" and not low(f):
-            by_source.setdefault(f.source, set()).update(v for v in values_of(f) if v in present)
+            by_source.setdefault(_disagreement_source(f), set()).update(v for v in values_of(f) if v in present)
     disjoint = sorted(
         (a, b) for a in by_source for b in by_source if a < b and by_source[a] and by_source[b]
         and not by_source[a] & by_source[b]
@@ -405,6 +407,12 @@ def _one_photo(facts: list[Fact]) -> bool:
 def _observer(f: Fact, ctx: VisitContext) -> str:
     """Who produced a reading: the speaker for talk, else the source (photo, ocr, document)."""
     return f"talk:{'|'.join(sorted(speaker_labels(f, ctx)))}" if f.source == "talk" else f.source
+
+
+def _disagreement_source(fact: Fact) -> str:
+    """Distinguish recordings for disagreements without changing talk precedence or confidence."""
+    files = sorted({ev.file for ev in fact.evidence if ev.type == "voice_note" and ev.file})
+    return "voice_note:" + ",".join(files) if fact.source == "talk" and files else fact.source
 
 
 def _time_or_inf(f: Fact, ctx: VisitContext) -> float:
