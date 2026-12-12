@@ -97,10 +97,31 @@ h1 { font-size: clamp(28px, 3vw, 38px); line-height: 1.1; font-weight: 600; lett
 .back-link:hover { color: var(--ink); }
 .visit-note { max-width: 62ch; margin-top: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink-2); font-size: 13.5px; }
 .visit-status { display: flex; align-items: center; gap: 12px; }
-.whatsapp-open { display: inline-grid; place-items: center; width: 34px; height: 34px; margin: 12px 0 0 6px; padding: 0; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); vertical-align: top; cursor: pointer; }
-.whatsapp-open[hidden] { display: none; }
-.whatsapp-open:hover { border-color: #25D366; background: #25d3661a; }
-.whatsapp-open:disabled { opacity: .5; cursor: progress; }
+/* WhatsApp and mail icons in the top bar (channel-inbox.js): a count badge and a short popover per channel */
+.channel-icons { display: flex; align-items: center; gap: 2px; flex: none; }
+.channel-icons[hidden] { display: none; }
+.channel-box { position: relative; }
+.channel-button { position: relative; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink-2); cursor: pointer; transition: background-color .15s, color .15s; }
+.channel-button:hover, .channel-button[aria-expanded="true"] { background: var(--neutral); color: var(--ink); }
+.channel-badge { position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
+.channel-badge[hidden] { display: none; }
+.channel-pop { position: absolute; top: calc(100% + 8px); right: -40px; z-index: 30; width: min(360px, calc(100vw - 24px)); max-height: min(60vh, 440px); overflow: auto; padding: 12px 14px; border: 1px solid var(--card-border); border-radius: var(--radius); background: var(--surface); color: var(--ink); box-shadow: 0 16px 40px -18px #0f172a59; text-align: left; }
+.channel-pop[hidden] { display: none; }
+.channel-pop-title { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+.channel-empty { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+.channel-list { margin: 0; padding: 0; list-style: none; }
+.channel-item { padding: 8px 0; border-top: 1px solid var(--line); }
+.channel-item:first-child { border-top: 0; padding-top: 0; }
+.channel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: var(--ink-2); font-size: 12.5px; }
+.channel-status, .channel-note { padding: 1px 7px; border-radius: 999px; background: var(--neutral); color: var(--ink-2); font-size: 11.5px; font-weight: 600; }
+.channel-status[data-state="failed"], .channel-note[data-state="failed"] { color: var(--red); }
+.channel-note[data-state="applied"] { color: var(--done-ink); }
+.channel-note[data-state="not_analysed"] { color: var(--amber); }
+.channel-note[data-state="running"] { color: var(--accent-ink); background: var(--accent-wash); }
+.channel-text { margin: 3px 0 0; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.channel-facts { margin: 2px 0 0; color: var(--ink-2); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.channel-action { margin-top: 10px; padding: 6px 12px; border: 1px solid #25D366; border-radius: 999px; background: #25d3661a; color: var(--ink); font-size: 13px; font-weight: 600; cursor: pointer; }
+.channel-action:disabled { opacity: .5; cursor: progress; }
 
 .site-inputs { margin-top: 40px; }
 .site-inputs h2 { margin-bottom: 12px; font-size: 23px; }
@@ -858,6 +879,7 @@ dialog::backdrop { background: #0f172aa6; }
 .assistant-hint { color: var(--ink-2); font-size: 12.5px; line-height: 1.4; }
 .assistant-timer { color: var(--red); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .assistant-timer::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--red); vertical-align: 1px; }
+.assistant-photo { margin-left: auto; }
 .assistant-context { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-wash); color: var(--accent-ink); font-size: 13px; line-height: 1.4; }
 .assistant-context .icon { margin-top: 1px; }
 .assistant-draft { display: grid; gap: 8px; }

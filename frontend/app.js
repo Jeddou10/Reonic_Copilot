@@ -16,6 +16,7 @@ import {
 import { mountAssistant } from './site-assistant.js';
 import { checklistOverview } from './checklist-overview.js';
 import { createSiteInputs } from './site-inputs.js';
+import { mountChannelInbox } from './channel-inbox.js';
 import { cleanText } from './text-summary.js';
 import { summaryText } from './summary-disclosure.js';
 
@@ -1721,7 +1722,8 @@ const assistant = mountAssistant(document.querySelector('#site-assistant'), {
     if (entry) openDetail(entry.component, { field: entry.key });
     else navigate('#flags');
   },
-  addPhoto: () => (api.id ? openInputs('photos') : uploadOpen.click()),
+  // 'camera' from the recorder (a running recording continues), 'photos' from a review row.
+  addPhoto: (mode = 'photos') => (api.id ? openInputs(mode) : (uploadOpen.click(), true)),
   evidence: (flag) => {
     const entries = flag.evidence ?? [];
     const photo = entries.find((e) => e.type === 'photo' && e.file);
@@ -2306,6 +2308,14 @@ function connectLive() {
 // and arrive through run-adapter.js like a pipeline run would, labelled "Simulated".
 // The standalone demo still simulates checklist updates when FastAPI is unavailable.
 const siteInputs = createSiteInputs(visit?.id, visit && { name: visit.name ?? '', address: visit.address ?? '' });
+// WhatsApp and mail icons in the top bar: counts and short summaries of what came in on each channel. Ready text
+// messages are forwarded to the copilot API as text notes; once one is applied the checklist reloads like a voice note.
+const channelInbox = mountChannelInbox(document.querySelector('.topbar-inner'), {
+  apiId: () => api.id,
+  onApplied: (id, note) => apiQueue.then(() => refreshAssistantResult(id, note)).catch(() => {}),
+  openWhatsApp: () => siteInputs.openWhatsApp(),
+});
+siteInputs.onUpdate((result) => channelInbox.update(result));
 const uploadDialog = document.querySelector('#upload-dialog');
 const uploadForm = uploadDialog.querySelector('form');
 const uploadInput = uploadDialog.querySelector('#upload-input');
@@ -2705,7 +2715,7 @@ function showInputsError(problems = [], warnings = []) {
 }
 
 function openInputs(mode) {
-  if (api.busy || inputsSending || !ADD_MODES[mode]) return;
+  if (api.busy || inputsSending || !ADD_MODES[mode]) return false;
   inputsDialog.dataset.mode = mode;
   inputsDialog.querySelector('.inputs-title-icon').replaceChildren(icon(ADD_MODES[mode].icon));
   inputsDialog.querySelector('.inputs-title-text').textContent = ADD_MODES[mode].title;
@@ -2723,6 +2733,7 @@ function openInputs(mode) {
     : 'The copilot reads the visit again with the new files, and the page fills when it is done.';
   inputsDialog.showModal();
   if (mode === 'camera') startCamera();
+  return true;
 }
 
 function closeInputs() {
@@ -3193,7 +3204,11 @@ inputsFormNode.addEventListener('submit', async (event) => {
   const added = response.added ?? { photos: files.photos.map((file) => file.name), transcript: files.transcript?.name ?? null, voiceNotes: files.voiceNotes.map((file) => file.name) };
   api.inputs = mergeInputs(api.inputs, added);
   showEmptyState(false);
-  await followInputsRun(added, response.warnings ?? []);
+  // A Site Assistant note sent meanwhile (e.g. one recorded while taking this photo) waits for this run instead of
+  // getting "This visit is already being updated".
+  const run = followInputsRun(added, response.warnings ?? []);
+  apiQueue = apiQueue.then(() => run).catch(() => {});
+  await run;
 });
 
 // After a 202 from /inputs: the visit runs again; the page fills from the new result as after a run,

@@ -27,9 +27,11 @@ class Settings(BaseSettings):
     copilot_text_max_output_tokens: int = 16000
     """Output cap for structured text calls. Reasoning tokens count against it; a cut-off answer is paid but not
     cached, so a cap that is too low makes every rerun pay again."""
-    copilot_budget_usd: float = Field(default=60.0, ge=0, allow_inf_nan=False)
-    # The cost log lives on each laptop, so the guard only sees local spend: give each machine a share.
-    copilot_machine_budget_usd: float = Field(default=15.0, ge=0, allow_inf_nan=False)
+    # User decision 12 Dec evening: no upper limit on spend. Unset (the default) = no budget guard; the cost log
+    # still records every call. A number sets a limit again (0 = cached answers only, as the eval uses).
+    copilot_budget_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    # The cost log lives on each laptop, so the guard only sees local spend.
+    copilot_machine_budget_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     copilot_temperature: float | None = None
     """Sent only when set: some models reject a temperature parameter."""
     copilot_vision_reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = None
@@ -61,14 +63,14 @@ class Settings(BaseSettings):
 
     # API (copilot.api, task A5). User decision 12 Dec: spending is open unless the person running the server caps it.
     copilot_api_max_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    """The most one API run or edit may spend. Unset (None) = open: no per-run cap, only the budget guards
-    COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD limit spend. A number > 0 is the cap (a request above it gets
-    422). 0 = off: cached answers only, a request asking to spend gets 403."""
+    """The most one API run or edit may spend. Unset (None) = open: no per-run cap (and with COPILOT_BUDGET_USD /
+    COPILOT_MACHINE_BUDGET_USD unset, no limit at all). A number > 0 is the cap (a request above it gets 422).
+    0 = off: cached answers only, a request asking to spend gets 403."""
     copilot_voice_note_max_seconds: int = Field(default=120, ge=1, le=600)
     copilot_voice_note_stt_model: str = ""
     copilot_voice_note_stt_price_per_min: float = Field(default=0.0, ge=0, allow_inf_nan=False)
-    copilot_api_voice_note_max_usd: float | None = Field(default=None, ge=0, le=0.10, allow_inf_nan=False)
-    """Optional cap for explicit voice-note requests only. Unset inherits the normal API allowance."""
+    copilot_api_voice_note_max_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    """Optional cap for voice notes only. Unset inherits the normal API allowance (open by default)."""
     copilot_api_cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     """Comma-separated browser origins allowed to call the API (the Node UI); no credentials are sent."""
     copilot_api_max_file_mb: float = Field(default=25.0, gt=0, allow_inf_nan=False)
@@ -79,7 +81,8 @@ class Settings(BaseSettings):
     # Shared website and WhatsApp intake. These model overrides only affect intake.
     openai_model: str = ""
     openai_transcription_model: str = ""
-    copilot_input_max_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    copilot_input_max_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    """Most the intake (website, WhatsApp, email submissions) may spend. Unset = open; 0 = cached answers only."""
     copilot_input_price_in_per_m: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     copilot_input_price_out_per_m: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     whatsapp_access_token: str = Field(default="", repr=False)
@@ -139,6 +142,18 @@ class Settings(BaseSettings):
     data_catalog: Path = REPO_ROOT / "data" / "catalog"
     testcases: Path = REPO_ROOT / "data" / "testcases"
     runs_dir: Path = REPO_ROOT / "out" / "runs"
+
+
+def spend_limit(cfg: Settings) -> float | None:
+    """The budget guard's limit: the smaller of COPILOT_BUDGET_USD and COPILOT_MACHINE_BUDGET_USD, or None (no
+    limit) when neither is set."""
+    limits = [v for v in (cfg.copilot_budget_usd, cfg.copilot_machine_budget_usd) if v is not None]
+    return min(limits) if limits else None
+
+
+def lowered(limit: float | None, ceiling: float) -> float:
+    """A machine budget lowered to `ceiling` for one operation (a run cap, a note cap); no limit -> the ceiling."""
+    return ceiling if limit is None else min(limit, ceiling)
 
 
 settings = Settings()
