@@ -21,6 +21,14 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
+**After C4 item answering (2026-12-12, `feat/C4-item-answerer` after review, cache only, $0):** inventions 0 of 97 answered at-risk
+items; evidence 443/443; scored items answered 128 -> 172 of 307; status right 148/172 of answered (86%); conflict recall
+1/2 (p-001 tile). The 5 hot water Checkboxes are `needs_human` until transcript facts exist (photos see the tank, not the
+instantaneous heater the key adds at c-001, c-002, p-001, p-002). Radio/Checkbox/Freetext answers come only from photo facts in this eval: the LLM cache holds no
+transcript (text) calls, so talk-only items are left out and the 19 status misses are all `needs_human` where the key
+wants a value said in the conversation (distance, property type, existing PV, hot water volume). The table below is the
+earlier photo-only baseline.
+
 Measured on 2026-12-12 after the LLM cache was rebuilt (one-off paid run, $3.12 for all 10 visits), then scored
 cache only, $0: 10 visits (dev: c-001, c-002, p-001, s-001, x-001; held out: c-003, p-002, p-003, a-001, s-002).
 Report: `eval/results/<time>-eval-rebuilt-cache/report.md` (local, not committed).
