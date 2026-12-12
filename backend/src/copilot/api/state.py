@@ -55,6 +55,10 @@ class NoResult(Exception):
     """The visit has no result to edit yet."""
 
 
+class NameTaken(Busy):
+    """A file name of an /inputs upload was taken by a request that finished in between (retry the upload)."""
+
+
 class HasTranscript(Exception):
     """The visit already has a transcript; a second one is refused."""
 
@@ -120,6 +124,8 @@ class VisitState:
     run_dir: str | None = None
     rebuilt: bool = False
     """The result was rebuilt after a restart (a cache-only rerun), not made by a run request."""
+    needs_rebuild: bool = False
+    """Loaded again after a restart without its rebuild (it had a result): the next `get(rebuild=True)` queues it."""
     job: Future | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
     """Serialises refine calls (edits, added photos) on this visit."""
@@ -191,12 +197,29 @@ class Visits:
 
     def get(self, visit_id: str, *, rebuild: bool = True) -> VisitState | None:
         """The visit, loaded again from disk when it is `stored`; with `rebuild` a visit that had a result is rerun
-        cache only. None when unknown."""
+        cache only (also when an earlier load skipped that rebuild). None when unknown."""
         with self._lock:
             state = self._visits.get(visit_id)
             if state is not None and state.status == "stored":
                 self._restore(state, rebuild=rebuild)
+            elif (state is not None and rebuild and state.needs_rebuild and state.result is None
+                  and state.status not in ACTIVE and not state.lock.locked() and state.visit is not None):
+                self._submit(state, 0.0, self._rebuild_mode(state), rebuild=True)
             return state
+
+    def peek(self, visit_id: str) -> VisitState | None:
+        """The registry entry as it is: never loads, restores or rebuilds (a `stored` visit stays `stored`)."""
+        with self._lock:
+            return self._visits.get(visit_id)
+
+    def has_transcript(self, state: VisitState) -> bool:
+        with self._lock:
+            return state.visit.transcript is not None if state.visit else bool(state.manifest.get("transcript"))
+
+    def _rebuild_mode(self, state: VisitState) -> str:
+        """The mode of the original run (same cache keys); an offline server stays offline."""
+        latest = state.manifest.get("latestRun") or {}
+        return "offline" if self.mode == "offline" else (latest.get("mode") or self.mode)
 
     def _restore(self, state: VisitState, *, rebuild: bool) -> None:
         m = state.manifest
@@ -216,8 +239,9 @@ class Visits:
         if latest:
             state.run_dir = latest.get("runDir")
             if rebuild:
-                mode = "offline" if self.mode == "offline" else (latest.get("mode") or self.mode)
-                self._submit(state, 0.0, mode, rebuild=True)  # same mode as the original run: same cache keys
+                self._submit(state, 0.0, self._rebuild_mode(state), rebuild=True)
+            else:  # a run request replaces it; anything else (a refused upload) leaves it for the next get()
+                state.needs_rebuild = True
 
     # -------------------------------------------------------------------------------------------- runs
 
@@ -241,6 +265,11 @@ class Visits:
             old = state.visit
             if transcript is not None and old.transcript is not None:
                 raise HasTranscript(visit_id)
+            # names were chosen outside this lock: a /photos call that finished in between may have taken one
+            taken = {n.casefold() for n in [*self.photo_paths(state), *self.voice_note_paths(state)]}
+            clash = [p.name for p in [*photos, *voice_notes] if p.name.casefold() in taken]
+            if clash:
+                raise NameTaken(", ".join(clash))
             kept = [w for w in old.warnings if not (photos and w == NO_PHOTOS_WARNING)]
             visit = replace(old, photos=[*old.photos, *photos], transcript=transcript or old.transcript,
                             raw_voice_notes=[*old.raw_voice_notes, *voice_notes],
@@ -267,6 +296,7 @@ class Visits:
 
     def _submit(self, state: VisitState, max_usd: float | None, mode: str, *, rebuild: bool) -> Future:
         state.status, state.error, state.queued_at = "queued", None, now()
+        state.needs_rebuild = False  # any run (or the rebuild itself) brings the result back
         state.started_at = state.finished_at = None
         state.job = self._pool.submit(self._job, state, max_usd, mode, rebuild)
         return state.job

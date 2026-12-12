@@ -62,7 +62,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from copilot.api import photo_check
 from copilot.api.schemas import EditIn, RunIn
-from copilot.api.state import Busy, HasTranscript, NoResult, RefineFn, RunFn, Visits, stamp
+from copilot.api.state import Busy, HasTranscript, NameTaken, NoResult, RefineFn, RunFn, Visits, stamp
 from copilot.config import REPO_ROOT, settings
 from copilot.ingest import MAX_PHOTOS, evidence_names, from_uploads, load_visit_json, slug_visit_id
 from copilot.ingest.photos import check_bytes, fold_name
@@ -73,6 +73,39 @@ MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
 MB = 1024 * 1024
 FORMAT_OF_SUFFIX = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".webp": "webp"}
 NOTHING_YET = "nothing to analyse yet: add photos, a transcript or a voice note"
+
+
+def digests(files: dict[str, Path]) -> dict[str, str]:
+    """sha256 -> name for the files that exist (run in a worker thread: up to 200 photos of 25 MB)."""
+    return {hashlib.sha256(p.read_bytes()).hexdigest(): n for n, p in files.items() if p.is_file()}
+
+
+def content_problems(photos: list[tuple[str, bytes]], notes: list[tuple[str, bytes]],
+                     transcript: tuple[str, bytes] | None) -> tuple[list[str], list[str | None]]:
+    """Every problem of an /inputs upload that needs no visit state: not a photo, not audio, an empty voice note, a
+    transcript that is not JSON or not in Reonic form (checked on a temp copy). Also each photo's format."""
+    from copilot.ingest.transcript import load_transcript
+
+    results = [check_bytes(data, name or "photo") for name, data in photos]
+    problems = [why for _fmt, why in results if why]
+    for name, data in notes:
+        if Path(name).suffix.lower() not in AUDIO_SUFFIXES:
+            problems.append(f"voice note {name} has an unsupported audio format; use {', '.join(sorted(AUDIO_SUFFIXES))}")
+        elif not data:
+            problems.append(f"voice note {name} is empty")
+    if transcript is not None:
+        name, data = transcript
+        try:
+            json.loads(data.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ValueError):
+            problems.append(f"{name or 'the transcript'} is not JSON: upload the transcript JSON (Reonic format) or add "
+                            "a voice note")
+        else:
+            with tempfile.TemporaryDirectory(prefix="copilot-transcript-") as tmp:
+                path = Path(tmp) / (fold_name(re.split(r"[\\/]", name or "")[-1]) or "transcript.json")
+                path.write_bytes(data)
+                problems += load_transcript(path).problems
+    return list(dict.fromkeys(problems)), [fmt for fmt, _why in results]
 
 
 def unique_name(name: str, fallback: str, taken: set[str]) -> str:
@@ -342,62 +375,50 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
                          voice_notes: Annotated[list[UploadFile] | None, File(alias="voiceNotes")] = None,
                          author: Annotated[str, Form(max_length=80)] = "Installer") -> dict[str, Any]:
         """Add files to a visit (created empty or not) and rerun the copilot on all its inputs (see the table)."""
-        state = known(visit_id, rebuild=False)  # the run below replaces the rebuild after a restart
-        if state.visit is None:
-            raise HTTPException(409, f"visit {visit_id} cannot take files: {state.error}")
+        peeked = visits.peek(visit_id)  # no restore before the upload is valid (a restore skips the rebuild)
+        if peeked is None:
+            raise HTTPException(404, f"unknown visit {visit_id}")
         busy = HTTPException(409, f"a run of visit {visit_id} is in progress; add files when it is done")
-        if state.status in ("queued", "running"):
+        if peeked.status in ("queued", "running"):
             raise busy
         has_transcript = HTTPException(409, "this visit already has a transcript")
-        if transcript is not None and state.visit.transcript is not None:
+        if transcript is not None and visits.has_transcript(peeked):
             raise has_transcript
         photo_files = [await read(f) for f in photos or []]
         note_files = [await read(f) for f in voice_notes or []]
         tr = await read(transcript) if transcript is not None else None
         if not (photo_files or note_files or tr):
             raise refuse(["nothing uploaded: add photos, a transcript or a voice note"], [])
-        problems: list[str] = []
+        # 1. content checks, no visit state needed: every problem at once, before the visit is touched
+        problems, formats = await run_in_threadpool(content_problems, photo_files, note_files, tr)
+        if problems:
+            raise refuse(problems, [])
+        # 2. the visit's own files: load it now (after a restart; a skipped rebuild is marked and done later)
+        state = known(visit_id, rebuild=False)
+        if state.visit is None:
+            raise HTTPException(409, f"visit {visit_id} cannot take files: {state.error}")
+        if transcript is not None and state.visit.transcript is not None:
+            raise has_transcript
         warnings: list[str] = []
-        # photos: content check, then byte-identical copies (of the visit's photos or within this upload) skipped
         existing = visits.photo_paths(state)
-        seen = {hashlib.sha256(p.read_bytes()).hexdigest(): n for n, p in existing.items() if p.is_file()}
-        kept: list[tuple[str, bytes, str]] = []
-        for name, data in photo_files:
-            fmt, why = check_bytes(data, name or "photo")
-            if why:
-                problems.append(why)
-                continue
+        note_paths = visits.voice_note_paths(state)
+        seen, heard = await run_in_threadpool(lambda: (digests(existing), digests(note_paths)))
+        kept: list[tuple[str, bytes, str]] = []  # byte-identical copies (of the visit's files or in this upload) skipped
+        for (name, data), fmt in zip(photo_files, formats, strict=True):
             digest = hashlib.sha256(data).hexdigest()
             if digest in seen:
                 warnings.append(f"{name} is already in this visit as {seen[digest]}; skipped")
                 continue
             seen[digest] = name
             kept.append((name, data, fmt or "jpeg"))
-        # voice notes: audio suffix, then byte-identical copies skipped
-        note_paths = visits.voice_note_paths(state)
-        heard = {hashlib.sha256(p.read_bytes()).hexdigest(): n for n, p in note_paths.items() if p.is_file()}
         notes: list[tuple[str, bytes]] = []
         for name, data in note_files:
-            if Path(name).suffix.lower() not in AUDIO_SUFFIXES:
-                problems.append(f"voice note {name} has an unsupported audio format; use "
-                                f"{', '.join(sorted(AUDIO_SUFFIXES))}")
-                continue
-            if not data:
-                problems.append(f"voice note {name} is empty")
-                continue
             digest = hashlib.sha256(data).hexdigest()
             if digest in heard:
                 warnings.append(f"{name} is already in this visit as {heard[digest]}; skipped")
                 continue
             heard[digest] = name
             notes.append((name, data))
-        if tr is not None:
-            try:
-                json.loads(tr[1].decode("utf-8-sig"))
-            except (UnicodeDecodeError, ValueError):
-                problems.append(f"{tr[0] or 'the transcript'} is not JSON: upload the transcript JSON (Reonic format) "
-                                "or add a voice note")
-                tr = None
         # unique, safe names against everything already in the visit (the file name is the evidence id)
         pairs = [(n, FORMAT_OF_SUFFIX.get(p.suffix.lower(), "jpeg")) for n, p in existing.items()]
         names = evidence_names([*pairs, *((re.split(r"[\\/]", name or "")[-1] or "photo", fmt)
@@ -422,6 +443,9 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
                               voice_notes=loaded.raw_voice_notes, warnings=loaded.warnings,
                               sources=loaded.photo_sources, author=author.strip() or "Installer",
                               max_usd=spend, mode=mode)  # the server's allowance, as /run with no body
+        except NameTaken as exc:
+            shutil.rmtree(dest, ignore_errors=True)
+            raise HTTPException(409, f"{exc} was just added to this visit by another request; upload again") from None
         except (Busy, HasTranscript) as exc:
             shutil.rmtree(dest, ignore_errors=True)
             raise (busy if isinstance(exc, Busy) else has_transcript) from None
@@ -450,11 +474,12 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     async def check_photos(visit_id: str, photos: Annotated[list[UploadFile] | None, File()] = None,
                            check: Annotated[str, Query(alias="mode", pattern="^(code|full)$")] = "full",
                            ) -> dict[str, Any]:
-        known(visit_id, rebuild=False)  # a check needs no result and must not start the rebuild
+        if not visits.exists(visit_id):  # no restore: a check never touches the visit (nor skips its rebuild)
+            raise HTTPException(404, f"unknown visit {visit_id}")
         uploads = [await read(f) for f in photos or []]
         if not uploads:
             raise refuse(["no photo uploaded (field 'photos')"], [])
-        checked = [(name, data, *check_bytes(data, name or "photo")) for name, data in uploads]
+        checked = await run_in_threadpool(lambda: [(n, d, *check_bytes(d, n or "photo")) for n, d in uploads])
         if problems := [why for *_rest, why in checked if why]:
             raise refuse(problems, [])
 
@@ -554,17 +579,17 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             raise refuse(["give both itemId and partId to put the photos in a photo slot, or neither"], [])
         if item_id and item_id not in {i["id"] for i in state.result.items}:
             raise HTTPException(404, f"no item {item_id} in the checklist of visit {visit_id}")
-        checked = [(name, data, *check_bytes(data, name or "photo")) for name, data in uploads]
+        checked = await run_in_threadpool(lambda: [(n, d, *check_bytes(d, n or "photo")) for n, d in uploads])
         problems = [why for *_rest, why in checked if why]
         if problems:
             raise refuse(problems, [])
         existing = visits.photo_paths(state)
-        digests = {hashlib.sha256(p.read_bytes()).hexdigest(): n for n, p in existing.items() if p.is_file()}
+        known_digests = await run_in_threadpool(digests, existing)
         batch: dict[str, str] = {}
         for name, data, _fmt, _why in checked:
             digest = hashlib.sha256(data).hexdigest()
-            if digest in digests:
-                raise HTTPException(409, f"{name} is already in this visit as {digests[digest]}")
+            if digest in known_digests:
+                raise HTTPException(409, f"{name} is already in this visit as {known_digests[digest]}")
             if digest in batch:
                 raise refuse([f"{batch[digest]} and {name} are the same photo; upload it once"], [])
             batch[digest] = name

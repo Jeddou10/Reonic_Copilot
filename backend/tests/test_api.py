@@ -1103,3 +1103,74 @@ def test_every_photo_issue_has_a_plain_sentence_and_tip():
 
     assert set(get_args(PhotoIssue)) <= set(PROBLEMS)
     assert all(p and t and "_" not in p + t for p, t in PROBLEMS.values())
+
+
+# ------------------------------------------------------------------------------------------------ review fixes
+
+def restarted_with_result(tmp_path) -> TestClient:
+    first = make(tmp_path)
+    upload(first, "v1")
+    assert first.post("/api/visits/v1/run?wait=true").json()["status"] == "done"
+    return make(tmp_path)  # a new process on the same out/
+
+
+def result_after_rebuild(c: TestClient, visit_id: str = "v1"):
+    c.get(f"/api/visits/{visit_id}")  # touching it queues the $0 rebuild
+    c.app.state.visits.wait(visit_id, timeout=20)
+    return c.get(f"/api/visits/{visit_id}/result")
+
+
+def test_photo_check_after_a_restart_keeps_the_rebuild_and_writes_nothing(tmp_path):
+    c = restarted_with_result(tmp_path)
+    inputs = tmp_path / "out" / "visits" / "v1" / "inputs"
+    before = sorted(p.name for p in inputs.iterdir())
+    assert check(c, "v1", files=[("a.jpg", jpeg(30))], mode="code").status_code == 200
+    assert c.get("/api/visits").json()[0]["status"] == "stored"  # the check did not load the visit
+    assert sorted(p.name for p in inputs.iterdir()) == before  # no restore-<stamp> copy
+    r = result_after_rebuild(c)
+    assert r.status_code == 200 and r.json()["run"]["rebuilt"] is True
+
+
+@pytest.mark.parametrize("files", [
+    [("photos", ("notes.jpg", b"not a photo", "image/jpeg"))],
+    [("transcript", ("transcript.json", as_json(SEGMENTS), "application/json"))],  # a second transcript: 409
+    [("photos", ("IMG_1.jpg", jpeg(1), "image/jpeg")), ("voiceNotes", ("memo.txt", b"x", "text/plain"))],
+])
+def test_refused_inputs_after_a_restart_keep_the_rebuild(tmp_path, files):
+    c = restarted_with_result(tmp_path)
+    assert c.post("/api/visits/v1/inputs", files=files).status_code in (409, 422)
+    r = result_after_rebuild(c)
+    assert r.status_code == 200 and r.json()["run"]["rebuilt"] is True
+
+
+def test_a_restore_without_its_rebuild_is_rebuilt_on_the_next_get(tmp_path):
+    c = restarted_with_result(tmp_path)
+    visits = c.app.state.visits
+    state = visits.get("v1", rebuild=False)  # e.g. an /inputs upload refused after the visit was loaded
+    assert state.status == "created" and state.needs_rebuild is True
+    r = result_after_rebuild(c)
+    assert r.status_code == 200 and state.needs_rebuild is False
+
+
+def test_inputs_name_taken_in_between_is_409(tmp_path):
+    c = make(tmp_path, run_fn=InputsRun())
+    upload(c, "v1")
+    other = tmp_path / "elsewhere" / "IMG_1.jpg"
+    other.parent.mkdir()
+    other.write_bytes(jpeg(40))
+    from copilot.api.state import NameTaken
+
+    with pytest.raises(NameTaken):
+        c.app.state.visits.add_inputs("v1", photos=[other], transcript=None, voice_notes=[], warnings=[], sources={},
+                                      author="Installer", max_usd=0.0, mode="offline")
+    assert c.get("/api/visits/v1").json()["inputs"]["photos"] == ["IMG_1.jpg", "IMG_2.jpg"]
+
+
+def test_cost_safety_of_a_rebuild_does_not_blame_the_spend_switch():
+    from copilot.api.schemas import cost_safety
+
+    run = {"mode": "cascade", "maxUsd": 0.0, "llm": {"calls": 3, "cacheHits": 2, "newSpendUsd": 0.0},
+           "photos": {"modelFailed": ["a.jpg"]}, "stages": [], "voiceNotes": []}
+    msg = cost_safety(run, rebuilt=True)["message"]
+    assert "cache-only rebuild after a restart" in msg and "spending is off" not in msg
+    assert "spending is off" in cost_safety(run)["message"]

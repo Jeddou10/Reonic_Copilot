@@ -56,9 +56,10 @@ def _stage(run: dict, name: str) -> dict:
     return next((s for s in run.get("stages", []) if s.get("stage") == name), {})
 
 
-def cost_safety(run: dict) -> dict[str, Any]:
+def cost_safety(run: dict, *, rebuilt: bool = False) -> dict[str, Any]:
     """New spend, calls, cache hits and what was refused (photos whose model call failed, photo facts not read, the
-    transcript analysis incomplete, voice notes not transcribed), with `complete` and one human sentence."""
+    transcript analysis incomplete, voice notes not transcribed), with `complete` and one human sentence. `rebuilt`:
+    the result is the cache-only rebuild after a restart (its maxUsd 0 is not the server's spend switch)."""
     llm = run.get("llm") or {}
     photos = list((run.get("photos") or {}).get("modelFailed", []))
     facts = list((run.get("photoFacts") or {}).get("failed", []))
@@ -84,6 +85,9 @@ def cost_safety(run: dict) -> dict[str, Any]:
         if missing:  # no model answer can be read, not even a cached one: spending is not the cause
             why = (f"the model names are not set ({', '.join(missing)} empty in .env), so no model answer could be "
                    "read, not even from the cache")
+        elif max_usd == 0 and rebuilt:
+            why = ("this is the cache-only rebuild after a restart (answers not in the cache are not asked again; "
+                   "run the visit to fill them)")
         elif max_usd == 0:
             why = "spending is off (maxUsd 0)"
         elif (b := budget())["spentUsd"] >= b["limitUsd"]:
@@ -120,4 +124,4 @@ def run_summary(filled: dict, run: dict, run_dir: Path | str | None, *, rebuilt:
             "startedAt": run.get("startedAt"), "durationS": (filled.get("stats") or {}).get("durationS"),
             "answeredItems": run.get("answeredItems"), "checklistItems": run.get("checklistItems"),
             "photos": run.get("photos"), "llm": run.get("llm"), "warnings": run.get("warnings", []),
-            "contractErrors": run.get("contractErrors", []), "costSafety": cost_safety(run)}
+            "contractErrors": run.get("contractErrors", []), "costSafety": cost_safety(run, rebuilt=rebuilt)}
