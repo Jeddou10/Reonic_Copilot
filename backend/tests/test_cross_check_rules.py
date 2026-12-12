@@ -88,6 +88,37 @@ def test_talks_strongest_statement_losing_is_a_dispute_even_if_a_weaker_one_agre
     assert claim.value == 2 and claim.cross_source_disagreement
 
 
+def test_one_speaker_agreeing_with_the_photo_does_not_hide_another_speaker():
+    """Review of #71: photo 2 collectors, the consultant says 2, the homeowner says 3: the homeowner still disputes."""
+    store = store_with([("Speaker 1", "Two collectors."), ("Speaker 2", "Three.")],
+                       {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    seen(store, "solar_thermal.collector_count", 2, "roof1.jpeg")
+    said(store, "solar_thermal.collector_count", 2, "stated", 0, "Two collectors.")
+    three = said(store, "solar_thermal.collector_count", 3, "stated", 1, "Three.")
+    claim = store.claim("solar_thermal:main", "solar_thermal.collector_count")
+    assert claim.value == 2 and claim.cross_source_disagreement and three in claim.opposing
+
+
+def test_two_speakers_alone_are_no_cross_source_dispute():
+    """Consultant against homeowner with no photo: precedence decides, as before Cross-Check (talk vs talk)."""
+    store = store_with([("Speaker 1", "Two collectors."), ("Speaker 2", "Three.")],
+                       {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    said(store, "solar_thermal.collector_count", 2, "stated", 0, "Two collectors.")
+    said(store, "solar_thermal.collector_count", 3, "stated", 1, "Three.")
+    claim = store.claim("solar_thermal:main", "solar_thermal.collector_count")
+    assert claim.value == 2 and not claim.cross_source_disagreement
+
+
+def test_one_photo_agreeing_with_a_measurement_does_not_hide_another_photo():
+    """Review of #71: measured 3.6, garden.jpeg sees 3.6, roof1.jpeg sees 8: roof1.jpeg still disputes."""
+    store = store_with([("Speaker 1", "Three sixty.")], {"Speaker 1": "consultant"})
+    said(store, "hp_outdoor.distance_to_neighbour_m", 3.6, "measured", 0, "Three sixty.")
+    seen(store, "hp_outdoor.distance_to_neighbour_m", 3.6, "garden.jpeg", confidence=0.9)
+    far = seen(store, "hp_outdoor.distance_to_neighbour_m", 8, "roof1.jpeg", confidence=0.6)
+    claim = store.claim("hp_outdoor_site:main", "hp_outdoor.distance_to_neighbour_m")
+    assert claim.value == 3.6 and claim.cross_source_disagreement and far in claim.opposing
+
+
 # ------------------------------------------------------------------------------------------- D2: measured vs guesses
 
 
@@ -168,6 +199,17 @@ def test_a_self_correction_still_supersedes():
     assert claim.status == "resolved" and claim.value is True and no in claim.superseded
 
 
+def test_a_photo_behind_the_statement_outweighs_the_speakers_later_hedge():
+    """Review of #71: a photo sees 2, the homeowner says 2, then "Three, I think.": filled 2, the dispute shown."""
+    store = store_with([("Speaker 2", "Two collectors."), ("Speaker 2", "Three, I think.")], {"Speaker 2": "homeowner"})
+    seen(store, "solar_thermal.collector_count", 2, "roof1.jpeg")
+    said(store, "solar_thermal.collector_count", 2, "stated", 0, "Two collectors.")
+    hedge = said(store, "solar_thermal.collector_count", 3, "hedged", 1, "Three, I think.")
+    claim = store.claim("solar_thermal:main", "solar_thermal.collector_count")
+    assert claim.status == "resolved" and claim.value == 2
+    assert claim.cross_source_disagreement and hedge in claim.opposing and "later hedged" in claim.explanation
+
+
 def test_another_speakers_hedge_is_not_a_retraction():
     store = store_with([("Speaker 2", "No, we don't have panels."), ("Speaker 3", "Maybe the balcony one, I think.")],
                        {"Speaker 2": "homeowner", "Speaker 3": "other_present"})
@@ -189,6 +231,26 @@ def test_roof_photos_not_showing_pv_do_not_dispute_a_stated_balcony_kit():
     claim = store.claim("pv_existing:main", "pv_existing.present")
     assert claim.status == "resolved" and claim.value is True and not claim.cross_source_disagreement
     assert {a, b} <= set(claim.opposing) and "roof1.jpeg" in claim.explanation
+
+
+def test_a_stated_balcony_kit_with_only_roof_photos_is_still_flagged_as_undocumented():
+    """Review of #71: the roof photo that did not see the kit documents nothing, so the "no photo shows it" flag
+    still fires (it was the generic disagreement flag before rule B)."""
+    store = store_with([("Speaker 2", "Jonas has that plug-in thing on his balcony.")], {"Speaker 2": "homeowner"})
+    seen(store, "pv_existing.present", False, "roof1.jpeg", kind="absent_observed")
+    said(store, "pv_existing.present", True, "stated", 0, "Jonas has that plug-in thing on his balcony.")
+    link = ItemTopicLink(item_id="pv", topics=["pv_existing.present"], item_type="Radio")
+    flags, _ = flag_rules.run(store, ItemTopicMap([link]))
+    assert any(f["id"] == "rule-existing_system_undocumented" for f in flags), [f["id"] for f in flags]
+
+
+def test_a_roof_photo_that_shows_the_system_documents_it():
+    store = store_with([("Speaker 2", "We have panels on the roof.")], {"Speaker 2": "homeowner"})
+    seen(store, "pv_existing.present", True, "roof1.jpeg")
+    said(store, "pv_existing.present", True, "stated", 0, "We have panels on the roof.")
+    link = ItemTopicLink(item_id="pv", topics=["pv_existing.present"], item_type="Radio")
+    flags, _ = flag_rules.run(store, ItemTopicMap([link]))
+    assert not any(f["id"] == "rule-existing_system_undocumented" for f in flags)
 
 
 def test_a_hedged_presence_does_not_outrank_photos_that_saw_nothing():

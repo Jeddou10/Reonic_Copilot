@@ -241,7 +241,9 @@ def undocumented_system(c: Ctx) -> Hit | None:
         claim = c.claim(topic)
         if claim is None or claim.status not in SETTLED or claim.value is not True or not (c.asked(topic) or c.products):
             continue
-        if any(f.source == "photo" for f in _facts(c.store, claim)):
+        # only a photo that SHOWS the system documents it: a roof photo that did not see a balcony kit does not
+        if any(f.source == "photo" and f.kind != "absent_observed" and f.id in claim.fact_ids
+               for f in _facts(c.store, claim)):
             continue
         hits.append((name, claim))
     if not hits:
