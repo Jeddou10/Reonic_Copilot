@@ -210,3 +210,20 @@ def test_failing_photo_is_reported_and_others_continue(tmp_path):
     assert s["inspected"] == 2 and s["failed"] == ["b.jpg"] and s["skipped"] == 2 and s["facts"] == 1
     assert "not inspected" in next(p for p in rep.photos if p.file == "b.jpg").error
     assert not any(name in {"bad.jpg", "doc.jpg"} for _, name, _ in llm.calls)
+
+
+# ---------------------------------------------------------------------------------- certainty policy
+
+@pytest.mark.parametrize(("certainties", "status"), [
+    (["high"], "resolved"),
+    (["medium"], "needs_human"),          # a lone medium read goes to a human (decided 2026-12-12)
+    (["medium", "medium"], "resolved"),   # two photos that agree combine above 0.5
+    (["low", "low"], "needs_human"),
+])
+def test_medium_certainty_alone_goes_to_a_human(tmp_path, certainties, status):
+    names = [f"tile{i}.jpg" for i in range(len(certainties))]
+    paths = make_photos(tmp_path, names)
+    llm = FakeLLM({n: vlm([fact("roof.tile_type", "pantile", certainty=c)]) for n, c in zip(names, certainties)})
+    store = store_for(paths)
+    I.run([analysis(n, ["roof_tile_closeup"]) for n in names], store, paths, llm)
+    assert store.claim("roof:main", "roof.tile_type").status == status

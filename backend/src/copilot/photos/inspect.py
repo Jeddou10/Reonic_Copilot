@@ -68,7 +68,10 @@ DIGIT_WHAT = {
     "meter_cabinet.number": "the meter cabinet's number or label",
 }
 
-CERTAINTY_CONFIDENCE = {"high": 0.85, "medium": 0.65, "low": 0.4}  # below 0.5 the claim becomes needs_human
+# Below 0.5 (ResolveSettings.min_confidence) a claim is needs_human: a lone medium read goes to a human (decided with
+# the user, DECISIONS 2026-12-12); two independent sources that agree (two photos, or a photo and the talk) combine
+# above 0.5 and can fill.
+CERTAINTY_CONFIDENCE = {"high": 0.85, "medium": 0.45, "low": 0.2}  # two low reads (0.36) still do not fill
 
 # Domain rule (docs/DOMAIN.md, meter cabinet): old signs mean replacement is likely
 OLD_CABINET_SIGNS = {"wooden_board", "screw_fuses", "no_free_meter_space", "ferraris_meter", "no_rcd", "damaged_wiring"}

@@ -1225,7 +1225,7 @@
               "title": "Tile type and roof covering",
               "status": "done",
               "task": "B4",
-              "detail": "CATEGORY_TOPICS asks roof.tile_type on roof overview and close-up photos (sol). Measured on 48 catalog photos ($1.21): 12/12 clear catalog hints agree; 3 of 4 'unclear' roofs answered at medium certainty.",
+              "detail": "CATEGORY_TOPICS asks roof.tile_type on roof overview and close-up photos (sol). Measured on 48 catalog photos ($1.21), lone medium reads to a human: 7 of 16 tile hints filled and right, the rest (medium certainty, mostly distant roofs) go to a human.",
               "detect": {
                 "grep": "roof_tile_closeup",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1279,7 +1279,7 @@
               "title": "Meter cabinet age signs: wooden board, screw fuses, no free space",
               "status": "done",
               "task": "B4",
-              "detail": "Condition signs from sol; infer_cabinet_replacement: any old sign -> yes, 2+ modern signs -> no (kind inferred). Measured on 48 catalog photos ($1.21): 6 of 7 clear catalog hints agree; 2 'not sure' cabinets got a rule answer.",
+              "detail": "Condition signs from sol; infer_cabinet_replacement: any old sign -> yes, 2+ modern signs -> no (kind inferred). Measured on 48 catalog photos ($1.21), lone medium reads to a human: 5 cabinet hints right, 1 rule answer where the catalog is unsure, 3 go to a human.",
               "detect": {
                 "grep": "def infer_cabinet_replacement",
                 "path": "backend/src/copilot/photos/inspect.py"
@@ -1387,7 +1387,7 @@
               "title": "Outdoor unit surroundings and distances",
               "status": "done",
               "task": "B4",
-              "detail": "hp_outdoor.note and the neighbour distance as an estimated fact (never outranks a measurement). Measured on 48 catalog photos ($1.21): Distance 1/5: sol declines without a scale instead of guessing.",
+              "detail": "hp_outdoor.note and the neighbour distance as an estimated fact (never outranks a measurement). Measured on 48 catalog photos ($1.21), lone medium reads to a human: Distance: no answer filled (sol declines without a scale or reads at medium certainty); the planner confirms.",
               "detect": {
                 "grep": "ESTIMATED_TOPICS",
                 "path": "backend/src/copilot/photos/inspect.py"
