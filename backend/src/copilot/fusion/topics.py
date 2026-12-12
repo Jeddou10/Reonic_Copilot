@@ -30,6 +30,8 @@ class Topic(BaseModel):
     eligible_kinds: list[str]
     cardinality: str  # single | multi
     aggregate: str | None = None  # None | min (see AGGREGATES)
+    object_id: bool = False
+    """The id names one physical object (a meter's number): a different id is another object, never a correction."""
     personal_data: bool = False
     unit: str | None = None
     values: list[str] | None = None
@@ -41,6 +43,8 @@ class Topic(BaseModel):
 
     @model_validator(mode="after")
     def _check_aggregate(self) -> Topic:
+        if self.object_id and self.value_type != "id":
+            raise ValueError(f"{self.key}: objectId needs an id topic")
         if self.aggregate is None:
             return self
         if self.aggregate not in AGGREGATES:
