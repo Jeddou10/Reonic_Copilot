@@ -218,7 +218,7 @@ def test_zero_spend_llm_refuses_uncached_calls(tmp_path):
     (cache / "cost_log.jsonl").write_text(json.dumps({"usd": 0.5, "cacheHit": False}) + "\n", encoding="utf-8")
     cfg = Settings(_env_file=None, copilot_cache_dir=cache, copilot_vision_model="fake-vision",
                    copilot_vision_price_in_per_m=1.0, copilot_vision_price_out_per_m=10.0,
-                   langfuse_public_key="pk", langfuse_secret_key="sk-test", copilot_tracing=True)
+                   langfuse_public_key="pk", langfuse_secret_key="fake-langfuse-secret", copilot_tracing=True)
     photo = tmp_path / "p.jpg"
     Image.new("RGB", (64, 64), (1, 2, 3)).save(photo)
     llm, counter = ev.zero_spend_llm(cfg, cost_dir=tmp_path / "costs", client=SimpleNamespace(responses=_NeverCall()))

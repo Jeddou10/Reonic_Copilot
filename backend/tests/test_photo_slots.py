@@ -55,6 +55,55 @@ def test_unknown_part_is_reported_not_guessed():
     assert slots == [] and "no category map entry" in warnings[0]
 
 
+def test_another_checklist_with_new_ids_gets_its_photo_slots_by_title():
+    """Tester's report: the map is keyed by the example checklist's part ids, so a checklist with other ids got no
+    photo slots at all. Parts are now found by title too; a match that is not word-for-word is reported."""
+    import copy
+
+    other = copy.deepcopy(ITEMS)
+    for n, item in enumerate(other):
+        item["id"] = f"other-item-{n}"
+        for k, part in enumerate(item.get("parts", [])):
+            part["id"] = f"other-part-{n}-{k}"
+            if part.get("title") == "Roof tile":
+                part["title"] = "Roof tiles"
+    base, _ = S.load_slots(ITEMS)
+    slots, warnings = S.load_slots(other)
+    assert [(s.categories, s.required, s.verify) for s in slots] == [(s.categories, s.required, s.verify) for s in base]
+    assert all(s.part_id.startswith("other-part-") for s in slots)
+    assert len(warnings) == 1 and "matched by title to 'Roof tile' (same words)" in warnings[0]
+
+
+def test_a_title_shared_by_parts_with_different_categories_is_not_guessed(tmp_path):
+    """Review: a title whose entries disagree must not fall through to a near title ("Overviews ...")."""
+    links = [{"partId": "a", "partTitle": "Overview", "categories": ["roof_overview"]},
+             {"partId": "b", "partTitle": "Overview", "categories": ["meter_cabinet_open"]},
+             {"partId": "c", "partTitle": "Overviews of the scaffolding area", "categories": ["scaffolding_area"]}]
+    path = tmp_path / "map.json"
+    path.write_text(json.dumps({"links": links}), encoding="utf-8")
+    item = {"id": "x", "type": "Image", "title": "Overview", "parts": [{"id": "new", "title": "Overview"}]}
+    slots, warnings = S.load_slots([item], path)
+    assert slots == [] and "no category map entry" in warnings[0]
+
+
+@pytest.mark.parametrize("title", ["Location of the heat pump outdoor unit", "Meter 3.8.0", "Meter 1.8.0",
+                                   "Meter 2.8.0 (readable meter number and reading)", "Wall penetration",
+                                   "Roof surface"])
+def test_a_sibling_title_is_never_matched_to_its_neighbour(title):
+    """Review: with a similarity ratio, "outdoor unit" took the indoor categories and "Meter 1.8.0" the 2.8.0
+    `verify`. Only the same words, or a long map title the part title starts with, match."""
+    item = {"id": "x", "type": "Image", "title": title, "parts": [{"id": "new", "title": title}]}
+    slots, warnings = S.load_slots([item])
+    assert slots == [] and "no category map entry" in warnings[0], (title, [s.part_title for s in slots])
+
+
+def test_a_part_title_that_extends_a_long_map_title_matches_it():
+    title = "Location of the heat pump indoor unit, with the floor"
+    item = {"id": "x", "type": "Image", "title": title, "parts": [{"id": "new", "title": title}]}
+    slots, warnings = S.load_slots([item])
+    assert [s.categories for s in slots] == [("hp_indoor_location",)] and "(prefix)" in warnings[0]
+
+
 # ------------------------------------------------------------------ assignment
 
 def test_secondary_category_counts_and_primary_ranks_first():
@@ -243,7 +292,10 @@ def test_image_answers_and_flags_match_the_contract():
 
     for a in answers:
         validate(a, "ItemAnswer")
-        if a["status"] != "missing":
+        if a["status"] == "needs_human" and not a["evidence"]:
+            # personal document nobody provided (AGENTS.md rule 5): no evidence, a note says why
+            assert a["confidence"] is None and "Personal document" in a["note"], a
+        elif a["status"] != "missing":
             assert a["evidence"], a
         else:
             assert a["confidence"] is None
@@ -262,3 +314,14 @@ def test_item_status_missing_only_when_required_part_empty(missing):
     photos = [] if missing else [photo("roof.jpg", ["roof_overview"])]
     answers = S.image_answers(S.assign(photos, roof_parts), ITEMS)
     assert answers[0]["status"] == ("missing" if missing else "filled")
+
+
+def test_a_personal_document_slot_without_a_photo_is_for_a_human_not_missing():
+    """Tester's report (a-001): the power-of-attorney items came out "missing"; AGENTS.md rule 5 says personal data
+    without an explicit source is `needs_human`. No "Required photo missing" flag either."""
+    slots, _ = S.load_slots(ITEMS)
+    poa = [s for s in slots if "power_of_attorney" in s.categories]
+    results = S.assign([], poa)
+    assert poa and all(r.status == "needs_human" and "Personal document" in r.notes[0] for r in results)
+    answers = S.image_answers(results, ITEMS)
+    assert answers and all(a["status"] == "needs_human" for a in answers)

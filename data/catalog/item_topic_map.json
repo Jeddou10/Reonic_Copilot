@@ -71,7 +71,8 @@
       ],
       "path": "0.0.5",
       "itemType": "Freetext",
-      "title": "Other customer wishes"
+      "title": "Other customer wishes",
+      "partialFill": true
     },
     {
       "itemId": "e38f2040-5ad2-462f-8bc6-6a44b1dc9762",
@@ -122,7 +123,8 @@
       ],
       "path": "0.1.6",
       "itemType": "Freetext",
-      "title": "More information about the building"
+      "title": "More information about the building",
+      "partialFill": true
     },
     {
       "itemId": "faf31360-166e-49e0-b2e1-0448c2138fc5",
@@ -213,7 +215,8 @@
       ],
       "path": "1.0.3",
       "itemType": "Freetext",
-      "title": "More information about the hot water"
+      "title": "More information about the hot water",
+      "partialFill": true
     },
     {
       "itemId": "4de79312-09c1-4786-af04-56ff91d32a12",
@@ -237,7 +240,8 @@
       ],
       "path": "1.1.6",
       "itemType": "Freetext",
-      "title": "Anything else noticeable"
+      "title": "Anything else noticeable",
+      "partialFill": true
     },
     {
       "itemId": "a2aa5384-bca5-49f5-8528-3055955fa440",
@@ -349,7 +353,11 @@
       "entitySelector": "all meter",
       "path": "2.0.9",
       "itemType": "Freetext",
-      "title": "If meters are merged: both meter numbers"
+      "title": "If meters are merged: both meter numbers",
+      "onlyIf": {
+        "topic": "meters.merge_needed",
+        "equals": true
+      }
     },
     {
       "itemId": "95a7efc3-2acd-4307-a42a-d973f618f6bc",

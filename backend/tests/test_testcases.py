@@ -40,7 +40,7 @@ def test_expected_validates_and_matches_folder(folder):
     jsonschema.Draft202012Validator(SCHEMA).validate(expected)
     assert expected["visitId"] == folder.name
     assert visit["visitId"] == folder.name
-    assert visit.get("kind") in {"composed", "perturbed", "synthetic", "adversarial", "other_checklist"}
+    assert visit.get("kind") in {"composed", "perturbed", "synthetic", "adversarial", "other-checklist"}
     assert isinstance(visit.get("heldOut"), bool)
 
 

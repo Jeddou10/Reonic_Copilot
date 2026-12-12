@@ -72,7 +72,7 @@ _AFTER_NUMBER = r"(?:(?<=\d)|\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, k
 # whole house", "two meters in here", "three meter slots"), while a distance is said as "metres" ("two metres wide").
 _AFTER_DIGIT = r"(?<=\d)\s?-?\s?"
 _UNIT_WORDS: list[tuple[re.Pattern, str]] = [
-    (re.compile(after + r"(?:" + p + r")\b"), u) for p, u, after in [
+    (re.compile(after + r"(?P<u>" + p + r")\b"), u) for p, u, after in [
         (r"kilowatt[ -]?hours?|kwh", "kwh", _AFTER_NUMBER), (r"megawatt[ -]?hours?|mwh", "mwh", _AFTER_NUMBER),
         (r"watt[ -]?hours?|wh", "wh", _AFTER_NUMBER), (r"kilowatt[ -]?peak|kwp", "kwp", _AFTER_NUMBER),
         (r"watt[ -]?peak|wp", "wp", _AFTER_NUMBER), (r"kilowatts?|kw", "kw", _AFTER_NUMBER),
@@ -257,28 +257,98 @@ def quote_conversion_factors(quote: str, topic_unit: str | None) -> set[float]:
     return {1.0} | {f for u in named if (f := unit_factor(u, topic_unit)) is not None}
 
 
-# a clause ends at punctuation followed by a space or the end ("7.4" and "48,213" stay whole)
-_CLAUSE_END = re.compile(r"[,.;:!?](?=\s|$)")
+# Units of another kind of quantity right after a number: an area, a volume, a share. They convert into no topic's
+# unit, so their number is never a reading ("0.3 cubic metres" is not 0.3 l, "fifty percent" is not a 50 deg pitch).
+# norm_text (NFKC) writes m² and m³ as m2 and m3; their 2 and 3 are not numbers either.
+_OTHER_KIND_UNITS: list[tuple[re.Pattern, str | None]] = [
+    (re.compile(_AFTER_NUMBER + r"(?P<u>(?:square|cubic|sq)\s?met(?:re|er)s?\b|sq\s?m\b|sqm\b|per\s?cent\b|%)"), "other"),
+    (re.compile(_AFTER_DIGIT + r"(?P<u>m[23])(?!\d)"), "other"),
+]
+# A unit word standing alone right after a number's clause: "Seventy. Centimetres.", "Sixty-six hundred. Kilowatt
+# hours." (a pause written as a full stop). It belongs to that number. The unit nouns are stray_unit_word's: the noun
+# "meter" alone is not one. Its unit is read from the word (None here).
+_UNIT_ALONE_AFTER_NUMBER: list[tuple[re.Pattern, str | None]] = [
+    (re.compile(_NUMBER_END + r"[.,;:!?]+\s+(?P<u>" + _UNIT_NOUNS.pattern + r")(?=\s*(?:[.,;:!?]|$))"), None),
+]
+
+
+# Two numbers joined as a range or a pair share the unit said after the second: "fourteen or sixteen centimetres",
+# "a sixteen or a nineteen kilowatt unit", "ten to twelve metres", "seventy maybe eighty centimetres", "70-80 cm",
+# "70/80 cm", "3x4 m", "three by four metres", "between seventy and eighty centimetres". A bare "and" does not: "the
+# roof is about 35 and 10 metres long" names two things.
+_RANGE_SEP = re.compile(r"\s(?:or\s+maybe|or|maybe|to|by|x)\s+(?:an?\s+)?|\s?[-/x]\s?")
+_BETWEEN = re.compile(r"\bbetween\s+(.+?)\s+and\s+(.+)$")
+
+
+def _shares_next_unit(chunk: str) -> bool:
+    """True when the text ends with two numbers joined as a range or a pair (_RANGE_SEP, _BETWEEN): the unit right
+    after the second then belongs to the first too."""
+    tail = chunk.strip()[-120:]  # only the end matters; keeps a long quote linear
+    mentions = find_numbers(tail)
+    if len(mentions) < 2:
+        return False
+
+    def last_number(x: str) -> bool:  # x is exactly the last number of the chunk ("five" is not "twenty-five")
+        found = find_numbers(x)
+        return (len(found) == 1 and found[0].text == mentions[-1].text and bool(re.match(_NUMBER_START, x))
+                and bool(_NUMBER_BEFORE.search(x)))
+
+    between = _BETWEEN.search(tail)
+    if between and last_number(between[2]) and len(find_numbers(between[1])) == 1 and _NUMBER_BEFORE.search(between[1]):
+        return True
+    return any(_NUMBER_BEFORE.search(tail, 0, m.start()) and last_number(tail[m.end():]) for m in _RANGE_SEP.finditer(tail))
+
+
+def _bound_units(t: str) -> list[tuple[int, int, str, bool]]:
+    """(start, end, unit, weak) of every unit word in the normalized text that belongs to the number right before it.
+    `weak`: a unit alone after a pause ("2019. Metres?") or "meter(s)" (in speech often the device, "the 2019 meter");
+    on a topic without a unit (a year, a count) such a word does not take the number's plain reading away."""
+    found = []
+
+    def mask(m: re.Match, unit: str | None, weak: bool) -> str:
+        s, e = m.span("u")
+        u = m.group("u")
+        found.append((s, e, unit or next(iter(units_mentioned(u))), weak or u.startswith("meter")))
+        return m.group(0)[:s - m.start()] + "|" * (e - s)  # 'kilowatt hours' must not also count as 'kilowatt'
+
+    for pattern, unit in [*_OTHER_KIND_UNITS, *_UNIT_WORDS, *_UNIT_ALONE_AFTER_NUMBER]:
+        weak = pattern is _UNIT_ALONE_AFTER_NUMBER[0][0]
+        t = pattern.sub(lambda m, unit=unit, weak=weak: mask(m, unit, weak), t)  # one pass per pattern, same length
+    return sorted(found)
 
 
 def roundtrip_readings(quote: str, topic_unit: str | None, year: bool = False) -> list[tuple[set[float], set[float]]]:
-    """(number readings, factors) per clause of the quote, for the round-trip check. A clause whose number carries its
-    own unit ("seventy centimetres", "8000 watts") is rescaled only by that unit's conversion: 70 must not verify on an
-    m topic, nor 8000 for a kWp wish. Other clauses use the quote-level factors ("Sixty-six hundred. Kilowatt hours.":
-    the unit is in the next clause)."""
+    """(readings, factors) per number of the quote, for the round-trip check. A number said with its own unit
+    ("seventy centimetres", "8000 watts", "Seventy. Centimetres.") is rescaled only by that unit's conversion into the
+    topic's unit, and is no reading at all when the unit cannot convert ("nine kW" on a distance, "fifty percent" on a
+    pitch, any unit on a topic without one). A number without a unit uses the quote-level factors: "About three from
+    the neighbour and the unit is 9 kW" still verifies 3 m, "seventy centimetres so 0.7 metres" no longer 70 m."""
+    t = strip_compound_units(quote, topic_unit)
     fallback = quote_conversion_factors(quote, topic_unit)
-    out = []
-    for clause in _CLAUSE_END.split(strip_compound_units(quote, topic_unit)):
-        cands = number_candidates(clause, year=year)
-        if not cands:
-            continue
-        t, tied = clause.replace("°", " deg "), set()
-        for pattern, unit in _UNIT_WORDS:
-            if pattern.search(t):
-                tied.add(unit)
-                t = pattern.sub(" ", t)  # 'kilowatt hours' must not also count as 'kilowatt'
-        factors = {f for u in tied if (f := unit_factor(u, topic_unit)) is not None} if tied else fallback
-        out.append((cands, factors))
+    out: list[tuple[set[float], set[float]]] = []
+
+    def add(chunk: str, unit: str | None, weak: bool = False) -> None:
+        mentions = find_numbers(chunk)
+        if weak and not topic_unit:
+            unit = None  # "Installed 2019. Metres?", "the 2019 meter" on a year topic: 2019 keeps its reading
+        tied = {len(mentions) - 1} if unit is not None else set()  # the number right before the unit
+        if tied and len(mentions) > 1 and _shares_next_unit(chunk):
+            tied.add(len(mentions) - 2)
+        for n, m in enumerate(mentions):
+            if n in tied:
+                f = unit_factor(unit, topic_unit) if topic_unit else None
+                factors = {f} if f is not None else set()
+            else:
+                factors = fallback
+            readings = _mention_readings(m, year)
+            if factors and readings:
+                out.append((readings, factors))
+
+    pos = 0
+    for start, end, unit, weak in _bound_units(t):
+        add(t[pos:start], unit, weak)
+        pos = end
+    add(t[pos:], None)
     return out
 
 
@@ -515,6 +585,11 @@ def find_numbers(text: str) -> list[NumberMention]:
                 m.readings = {"single": m.chunks[0]}
                 m.text += " and a half"
                 j += 3
+                if j < len(toks) and (toks[j] in SCALES or toks[j] == "hundred"):  # "three and a half thousand"
+                    m.chunks = [m.chunks[0] * (SCALES.get(toks[j]) or 100)]
+                    m.readings = {"single": m.chunks[0]}
+                    m.text += " " + toks[j]
+                    j += 1
             mentions.append(m)
         i = max(j, i + 1)
     return mentions
@@ -524,10 +599,16 @@ def number_candidates(text: str, year: bool = False) -> set[float]:
     """Every number reading the text supports. Used by the verifier's round-trip check."""
     out: set[float] = set()
     for m in find_numbers(text):
-        for v in m.values():
-            out.add(v)
-            if year and v < 100:
-                out.update({1900 + v, 2000 + v})
+        out |= _mention_readings(m, year)
+    return out
+
+
+def _mention_readings(m: NumberMention, year: bool = False) -> set[float]:
+    out: set[float] = set()
+    for v in m.values():
+        out.add(v)
+        if year and v < 100:
+            out.update({1900 + v, 2000 + v})
     return out
 
 

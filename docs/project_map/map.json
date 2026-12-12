@@ -1940,6 +1940,45 @@
               "updated": "2026-12-11"
             },
             {
+              "id": "fs.freetextparts",
+              "title": "Freetext items fill from their settled parts; unsure parts listed, never stated",
+              "detail": "A Freetext item with several claims is filled when one is resolved even if another is needs_human (a lone hedge: 'a hundred and sixty litres, I think'). The unsettled claims go to ItemDraft.unsure, to be mentioned only as unconfirmed. Radio/Checkbox stay needs_human; a conflict on any part keeps the item a conflict.",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/items.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_scope_mapping.py"
+              ],
+              "detect": {
+                "grep": "def _unsure",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.onlyif",
+              "title": "Conditional items (onlyIf): 'If meters are merged: both meter numbers' only when merging",
+              "detail": "ItemTopicLink.onlyIf {topic, equals} from the hint. Condition false -> suggested not_applicable with its evidence; not settled -> never filled; required_topics drops the item's topics once false. Set for the merged-meters item and the existing-PV details item.",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "backend/src/copilot/fusion/mapping.py",
+                "contracts/fact_store.schema.json",
+                "data/catalog/item_topic_hints.json"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_scope_mapping.py"
+              ],
+              "detect": {
+                "grep": "def condition_met",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12"
+            },
+            {
               "id": "fs.kindevidence",
               "title": "Fact kind must fit its evidence (observed needs a photo, stated needs talk)",
               "detail": "Write gate: observed/absent_observed need photo or OCR evidence; stated, estimated, hedged, wish, proposal, announced need transcript, voice-note or email evidence. A talk fact labelled observed used to outrank every statement.",
@@ -2137,9 +2176,20 @@
             {
               "id": "fs.declaredunit",
               "title": "A value in another unit than the quote names passes the round-trip",
-              "detail": "The round-trip always allows factor 1, so a value in the wrong unit passes: 70 on an m topic against 'seventy centimetres', 8000 kWp against 'eight thousand watts' (found in #36).",
-              "status": "todo",
+              "detail": "Each unit binds to the number right before it (or alone right after it in the next clause): that number verifies only through that unit's conversion, a number without a unit keeps the quote-level factors, and square/cubic metres or percent are never readings. 70 m no longer verifies against 'seventy centimetres so 0.7 metres', 3 m does against 'about three, and the unit is 9 kW' (found in #36, per-clause version in #39).",
+              "status": "done",
               "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def _bound_units",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              },
+              "pr": "",
               "updated": "2026-12-12"
             },
             {
@@ -2204,6 +2254,25 @@
               ],
               "detect": {
                 "grep": "aggregate == \"min\"",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "fs.secondobject",
+              "title": "Second meter or tank: its own entity; ids are never corrected automatically",
+              "detail": "Transcripts 1 and 2: the main meter's number, then the attic's (or the mother's) on meter:main; the correction chain kept the later one and \"Meter number\" got the wrong meter. exact_id topics skip the automatic same-speaker correction (a misread id needs supersedes); two ids on one entity are a conflict whose question asks about a second meter (consultant when one speaker read both). A second meter or tank goes on its own entity (meter:attic, hot_water:boiler); the fact-store skill says so, tests cover both on real segments.",
+              "status": "done",
+              "task": "C3",
+              "files": [
+                "backend/src/copilot/fusion/resolve.py",
+                ".claude/skills/fact-store/SKILL.md"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_second_objects.py"
+              ],
+              "detect": {
+                "grep": "def _second_object_hint",
                 "path": "backend/src/copilot/fusion/resolve.py"
               },
               "updated": "2026-12-12"
@@ -3022,22 +3091,60 @@
             },
             {
               "id": "tc.synthetic",
-              "title": "2 synthetic visits",
-              "status": "todo",
-              "task": "D4"
+              "title": "2 synthetic visits (hand-written transcript from a fact sheet + catalog photos)",
+              "status": "done",
+              "task": "D4",
+              "detail": "s-001-sommer-gas-to-heatpump (semi-detached 1971, gas boiler + 150 L tank, old cabinet, 3.40 m side passage; 4 speakers, consultant is Speaker 2; 27 scored items + 7 signatures, 15 must-not-fill) and s-002-brandl-farmhouse-pv-wallbox (held out; half-timbered farmhouse, PV 12 kWp + 10 kWh battery + 11 kW wallbox, asbestos stable roof, two meters merged, tile hedge vs beaver-tail photo = conflict; 20 scored + 7 signatures, 20 must-not-fill). fact_sheet.md first, transcript written by hand (no LLM), photos from the catalog. Pipeline from the cache ($0): photo statuses right, extra secondary photos in slots, transcript items wait for C2/C4/C5.",
+              "files": [
+                "data/testcases/s-001-sommer-gas-to-heatpump/",
+                "data/testcases/s-002-brandl-farmhouse-pv-wallbox/"
+              ],
+              "detect": {
+                "file": [
+                  "data/testcases/s-001-sommer-gas-to-heatpump/fact_sheet.md",
+                  "data/testcases/s-001-sommer-gas-to-heatpump/transcript.json",
+                  "data/testcases/s-001-sommer-gas-to-heatpump/expected.json",
+                  "data/testcases/s-002-brandl-farmhouse-pv-wallbox/fact_sheet.md",
+                  "data/testcases/s-002-brandl-farmhouse-pv-wallbox/transcript.json",
+                  "data/testcases/s-002-brandl-farmhouse-pv-wallbox/expected.json"
+                ]
+              },
+              "updated": "2026-12-12"
             },
             {
-              "id": "tc.adversarial",
-              "title": "1 adversarial visit",
-              "status": "todo",
-              "task": "D4"
-            },
+                "id": "tc.adversarial",
+                "title": "1 adversarial visit",
+                "status": "done",
+                "task": "D4",
+                "detail": "a-001-hedges-bad-photos (held out): our own fictional 91-segment transcript (hedges, numbers about the brother's barn, the neighbour's heat pump and roof, an aunt's birthday on the phone, customer number instead of meter number, DOB and power of attorney asked but never given, detached corrected to semi-detached) + 6 deliberately bad catalog photos. 35 scored items, 40 mustNotFill. Pipeline from the cache ($0): nothing invented; 8 of 35 statuses right (all photo items but the power of attorney); transcript items wait for C2/C4; meter-glare retake and main-fuse flags not raised.",
+                "files": [
+                  "data/testcases/a-001-hedges-bad-photos/"
+                ],
+                "detect": {
+                  "file": [
+                  "data/testcases/a-001-hedges-bad-photos/transcript.json",
+                  "data/testcases/a-001-hedges-bad-photos/expected.json"
+                  ]
+                },
+                "updated": "2026-12-12"
+              },
             {
-              "id": "tc.otherchecklist",
-              "title": "1 visit on another checklist built from the same blocks",
-              "status": "todo",
-              "task": "D4"
-            }
+                "id": "tc.otherchecklist",
+                "title": "1 visit on another checklist built from the same blocks",
+                "status": "done",
+                "task": "D4",
+                "detail": "x-001-hoffmann-other-checklist: our own checklist.json (2 blocks, 4 segments, 25 items, new UUIDs, reworded titles, new order, 3 conditionalActions: show solar thermal photos on Yes, hide merged meter numbers on No, show 2.8.0 photo on existing PV Yes) + transcript 3 + c-001's 12 photos. Key = answers as they should be (24 items). Pipeline today: 0 items answered: no Image part has a slot (slot_category_map.json keyed by the example's part ids), 0 of 14 other items get topics (title hints only, no proposer), no conditionalAction engine. Regression test for the any-checklist fix.",
+                "files": [
+                  "data/testcases/x-001-hoffmann-other-checklist/"
+                ],
+                "detect": {
+                  "file": [
+                  "data/testcases/x-001-hoffmann-other-checklist/checklist.json",
+                  "data/testcases/x-001-hoffmann-other-checklist/expected.json"
+                  ]
+                },
+                "updated": "2026-12-12"
+              }
           ]
         },
         {

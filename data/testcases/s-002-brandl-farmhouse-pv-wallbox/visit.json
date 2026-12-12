@@ -1,0 +1,17 @@
+{
+  "visitId": "s-002-brandl-farmhouse-pv-wallbox",
+  "kind": "synthetic",
+  "heldOut": true,
+  "description": "PV, battery and wallbox visit at the Brandl farmhouse: half-timbered house from 1894 with old beaver-tail roof, attached 1974 stable with corrugated fibre cement roof (asbestos suspect), pellet boiler (no heat pump wanted), modern meter cabinet from 2019, second active meter in the workshop, overhead line with a roof mast and the service connection box in the attic behind a stuck hatch. Speakers: wife Speaker 1, consultant Speaker 2, husband Speaker 3, the son on speakerphone Speaker 4. Traps: 'as much as possible, house and stable' corrected after the asbestos finding to 'twelve on the house'; battery wish ten vs the consultant's fifteen; the homeowner's hedge 'Frankfurter Pfannen, I think' vs the beaver-tail close-up (expected conflict); pitch guessed 35-40, measured 45; half-timbered look but explicitly not listed (the rectory is); the neighbours' barn PV and the son's city building are other properties; meter id read with 'oh' and confirmed as zeros, second id with 'O like Otto'; date of birth withheld while the wife's age is mentioned in small talk; main fuse not visible; timeline 'as soon as possible' corrected to five months. HELD OUT: do not tune prompts on it.",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/testcases/s-002-brandl-farmhouse-pv-wallbox/transcript.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_qonin4qonin4qoni.jpeg",
+    "data/raw/images/Gemini_Generated_Image_n3dyrxn3dyrxn3dy.jpeg",
+    "data/raw/images/Gemini_Generated_Image_j2dsl7j2dsl7j2ds.jpeg",
+    "data/raw/images/Gemini_Generated_Image_qej4l7qej4l7qej4.jpeg",
+    "data/raw/images/Gemini_Generated_Image_r6syotr6syotr6sy.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "Synthetic: fact sheet first (fact_sheet.md), then the transcript written by hand from it (no LLM call, no generated media). Photos are 5 provided catalog photos chosen to fit the fact sheet (half-timbered street front with roof mast, beaver-tail close-up from a window, corrugated fibre cement outbuilding roof with a ladder, modern cabinet with covered lower section, clean meter display 48312.7). One deliberate contradiction: the homeowner's hedged tile type (Frankfurt pan) against the beaver-tail close-up. Rejected photos: g965f0 and boe3nl, because the cached photo inspector reads Frankfurt pan tiles on them, which would make the tile truth ambiguous."
+}
