@@ -335,13 +335,16 @@ def _without_retracted(t: str) -> str:
     return t
 
 
-def roundtrip_readings(quote: str, topic_unit: str | None, year: bool = False) -> list[tuple[set[float], set[float]]]:
+def roundtrip_readings(quote: str, topic_unit: str | None, year: bool = False, *, include_retracted: bool = False,
+                       ) -> list[tuple[set[float], set[float]]]:
     """(readings, factors) per number of the quote, for the round-trip check. A number said with its own unit
     ("seventy centimetres", "8000 watts", "Seventy. Centimetres.") is rescaled only by that unit's conversion into the
     topic's unit, and is no reading at all when the unit cannot convert ("nine kW" on a distance, "fifty percent" on a
     pitch, any unit on a topic without one). A number without a unit uses the quote-level factors: "About three from
     the neighbour and the unit is 9 kW" still verifies 3 m, "seventy centimetres so 0.7 metres" no longer 70 m."""
-    t = _without_retracted(strip_compound_units(quote, topic_unit))
+    t = strip_compound_units(quote, topic_unit)
+    if not include_retracted:
+        t = _without_retracted(t)
     fallback = quote_conversion_factors(quote, topic_unit)
     out: list[tuple[set[float], set[float]]] = []
 

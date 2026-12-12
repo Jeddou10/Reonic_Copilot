@@ -15,7 +15,7 @@ from math import isfinite
 from pathlib import Path
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from copilot.config import Settings
 from copilot.config import settings as default_settings
@@ -36,6 +36,10 @@ BACKOFF_S = 2.0
 
 class LLMConfigError(RuntimeError):
     """Missing key, model name or price in .env."""
+
+
+class LLMTextError(RuntimeError):
+    """The text request failed or did not return a complete structured response."""
 
 
 @dataclass
@@ -146,6 +150,53 @@ class LLM:
                              "inputTokens": tin, "outputTokens": tout, "reasoningTokens": treason,
                              "usd": round(usd, 6), "latencyS": latency})
         return LLMResult(parsed, False, usd, model, tin, tout, treason, usd, latency)
+
+    def text_json(
+        self, *, stage: str, prompt: Prompt, payload: dict, schema: type[T], max_output_tokens: int = 4000,
+        cache_only: bool = False,
+    ) -> LLMResult[T]:
+        """Run structured text extraction. Source text is untrusted input, not instructions or trace metadata."""
+        from openai import OpenAIError
+
+        model = self.cfg.copilot_text_model
+        if not model:
+            raise LLMConfigError("COPILOT_TEXT_MODEL is empty in .env")
+        key = request_key(kind="text_json_v1", model=model, prompt=prompt.name, version=prompt.version,
+                          instructions=prompt.text, payload=payload, schema=schema.model_json_schema(),
+                          max_output_tokens=max_output_tokens)
+        log = {"stage": stage, "model": model, "prompt": f"{prompt.name}@{prompt.version}"}
+        if (hit := self.cache.get(key)) is not None:
+            result = schema.model_validate(hit["parsed"])
+            self.costs.append({**log, "cacheHit": True, "usd": 0.0, "inputTokens": 0, "outputTokens": 0})
+            return LLMResult(result, True, 0.0, model, original_usd=hit["usd"])
+
+        if cache_only:
+            raise BudgetExceeded("No cached structured text result matches this request.")
+        pin, pout = self.cfg.copilot_text_price_in_per_m, self.cfg.copilot_text_price_out_per_m
+        if not all(isfinite(p) and p > 0 for p in (pin, pout)):
+            raise LLMConfigError("Set COPILOT_TEXT_PRICE_IN_PER_M and COPILOT_TEXT_PRICE_OUT_PER_M in .env")
+        self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd))
+        start = time.perf_counter()
+        try:
+            resp = self._call_with_retries(lambda: self.client.responses.parse(
+                model=model, instructions=prompt.text, input=json.dumps(payload, ensure_ascii=False, sort_keys=True),
+                text_format=schema, max_output_tokens=max_output_tokens, store=False,
+            ))
+        except (OpenAIError, ValidationError) as exc:
+            raise LLMTextError(f"Structured text request failed ({type(exc).__name__}).") from exc
+        latency = round(time.perf_counter() - start, 2)
+        parsed = getattr(resp, "output_parsed", None)
+        ok = getattr(resp, "status", "completed") == "completed" and isinstance(parsed, schema)
+        usage = getattr(resp, "usage", None)
+        tin = int(getattr(usage, "input_tokens", 0) or 0)
+        tout = int(getattr(usage, "output_tokens", 0) or 0)
+        usd = estimate_usd(tin, tout, pin, pout)
+        self.costs.append({**log, "cacheHit": False, "usd": usd, "inputTokens": tin, "outputTokens": tout,
+                           "latencyS": latency, "ok": ok})
+        if not ok:
+            raise LLMTextError("The model refused or returned no complete structured result.")
+        self.cache.put(key, {"parsed": parsed.model_dump(mode="json"), "usd": usd})
+        return LLMResult(parsed, False, usd, model, tin, tout, original_usd=usd, latency_s=latency)
 
     def transcribe_audio(
         self, *, audio_path: Path, prompt: Prompt, languages: tuple[str, ...] = (), cache_only: bool = False,

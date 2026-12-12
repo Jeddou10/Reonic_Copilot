@@ -1482,7 +1482,7 @@
               "id": "tr.module",
               "title": "Transcript module implemented (not a stub)",
               "status": "partial",
-              "detail": "C6 voice-note sidecar generation is implemented. Speaker role inference and transcript fact extraction (C1/C2) are not implemented on this branch.",
+              "detail": "C1/C2 stage and C6 sidecar generation implemented. Live quality and targeted transcript search remain open.",
               "detect": {
                 "module": "backend/src/copilot/transcript"
               },
@@ -1491,20 +1491,30 @@
             {
               "id": "tr.roles",
               "title": "Speaker roles: consultant, homeowner, other person, media",
-              "status": "todo",
-              "task": "C1"
+              "status": "partial",
+              "task": "C1",
+              "detail": "Separate role pass with exact anchors and unknown fallback, exercised offline; live accuracy not measured.",
+              "detect": {"grep": "def _map_roles", "path": "backend/src/copilot/transcript/analyst.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.windows",
-              "title": "Extraction in overlapping time windows",
-              "status": "todo",
-              "task": "C2"
+              "title": "Extraction in overlapping windows",
+              "status": "done",
+              "task": "C2",
+              "detect": {"grep": "def windows", "path": "backend/src/copilot/transcript/sources.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.quotes",
               "title": "Every fact cites segment indices and a verbatim quote",
-              "status": "todo",
-              "task": "C2"
+              "status": "done",
+              "task": "C2",
+              "detect": {"grep": "def locate", "path": "backend/src/copilot/transcript/sources.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.kinds",
@@ -1515,8 +1525,12 @@
             {
               "id": "tr.corrections",
               "title": "Corrections linked with supersedes (same speaker)",
-              "status": "todo",
-              "task": "C2"
+              "status": "partial",
+              "task": "C2",
+              "detail": "Links anchored corrections within a recording; unresolved links are held. No separate long-range search.",
+              "detect": {"grep": "def _correction_targets", "path": "backend/src/copilot/transcript/analyst.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.wishes",
@@ -1526,9 +1540,13 @@
             },
             {
               "id": "tr.otherprop",
-              "title": "Facts about other houses recorded as other_property",
-              "status": "todo",
-              "task": "C2"
+              "title": "Facts about other houses do not answer the visit",
+              "status": "partial",
+              "task": "C2",
+              "detail": "Non-visit scopes are withheld in V1. Full semantic scope accuracy has not been measured.",
+              "detect": {"grep": "unverified_scope_or_object", "path": "backend/src/copilot/transcript/analyst.py"},
+              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.announced",
@@ -1547,7 +1565,7 @@
               "title": "Voice note: speech-to-text into the transcript format",
               "status": "partial",
               "task": "C6",
-              "detail": "One completed consultant memo becomes a Reonic JSON sidecar without rewriting original-language text or inventing quote times. Tested offline; live recognition quality and feeding C2 are pending.",
+              "detail": "A completed consultant memo becomes a Reonic JSON sidecar without rewriting text or inventing quote times. C2 ingests it alongside meetings; live recognition quality is pending.",
               "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
               "tests": ["backend/tests/test_voice_notes.py"],
               "detect": {"grep": "def transcribe_voice_note", "path": "backend/src/copilot/transcript/voice_notes.py"},
@@ -2666,7 +2684,7 @@
                 "grep": "def vision_json",
                 "path": "backend/src/copilot/llm/client.py"
               },
-              "detail": "vision_json with default and strong tier and reasoning effort, plus transcribe_audio for completed notes. Text calls not built yet.",
+              "detail": "vision_json for two vision tiers, transcribe_audio for completed notes, and cached text_json for C1/C2. Text API acceptance not tested live.",
               "files": [
                 "backend/src/copilot/llm/client.py"
               ],

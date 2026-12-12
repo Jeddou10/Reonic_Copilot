@@ -3,8 +3,8 @@ output under out/runs/<visit>/<timestamp>/.
 
 Implemented today: 1 ingest (checklist, transcript, photos, Fact Store with the item-topic map built for THIS
 checklist at runtime), 2 photo triage, 3 slot assignment, 4 photo facts (the inspector writes facts into the Fact
-Store; they reach fact_store.json and inspect.json, not yet the checklist items), and a partial 9 assembly (Image
-items, photos, photo flags and follow-ups). Stages 5-8 are not built yet; the run says so in `run.json` instead of
+Store; they reach fact_store.json and inspect.json, not yet the checklist items), 5 transcript facts, and a partial
+9 assembly (Image items, photos, photo flags and follow-ups). Later stages are still reported in `run.json` instead of
 inventing answers, and the FilledChecklist only holds the items this run really answered.
 
 Use:
@@ -37,6 +37,7 @@ from copilot.photos import slots as slotmod
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis
 from copilot.photos.panels import panel_checker
+from copilot.transcript import analyst
 
 PIPELINE_VERSION = "0.2.0"
 OUT_RUNS = REPO_ROOT / "out" / "runs"
@@ -45,7 +46,6 @@ PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 Mode = Literal["offline", "model", "cascade"]
 
 NOT_IMPLEMENTED = [
-    ("transcript_facts", "C1/C2: speaker roles and transcript facts"),
     ("item_answering", "C4: Radio, Checkbox and Freetext items from the Fact Store"),
     ("grounding", "A4: final evidence and status checks"),
     ("flag_rules", "C5: domain flag rules (only photo flags from slot assignment are included)"),
@@ -90,6 +90,11 @@ class VisitInput:
         out += [f"two photos share the file name {n}" for n in sorted({n for n in names if names.count(n) > 1})]
         if self.transcript and not self.transcript.is_file():
             out.append(f"transcript not found: {self.transcript}")
+        for audio, sidecar in self.voice_notes.items():
+            if not audio.is_file():
+                out.append(f"voice note not found: {audio}")
+            if not sidecar.is_file():
+                out.append(f"voice note transcript not found: {sidecar}")
         return out
 
 
@@ -188,6 +193,16 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
                              "note": "offline mode" if mode == "offline" else "inspect=False"})
 
+    talk = None
+    if mode == "offline" or not (store.context.segments or store.context.voice_notes):
+        timer.stages.append({"stage": "transcript_facts", "status": "skipped",
+                             "note": "offline mode" if mode == "offline" else "no transcript sources"})
+    else:
+        talk = timer.stage("transcript_facts", lambda: analyst.run(store, llm, cache_only=max_usd == 0))
+        timer.stages[-1].update(talk.summary())
+        if talk.errors:
+            timer.stages[-1]["status"] = "partial" if talk.completed_windows else "skipped"
+
     for name, why in NOT_IMPLEMENTED:
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 
@@ -209,7 +224,8 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
     run = {
         "visitId": visit.visit_id, "pipelineVersion": PIPELINE_VERSION, "startedAt": filled["generatedAt"],
         "mode": mode, "doubleCheck": check is not None, "maxUsd": max_usd, "stages": timer.stages,
-        "warnings": slot_warnings + [f"item-topic map: {p}" for p in map_report.problems],
+        "warnings": (slot_warnings + [f"item-topic map: {p}" for p in map_report.problems]
+                     + (["Transcript analysis was incomplete; see transcript_analysis.json."] if talk and talk.errors else [])),
         "itemTopicMap": map_report.lines()[0],
         "answeredItems": len(answers), "checklistItems": sum(i["type"] not in ("Title", "Description") for i in items),
         "photos": {"total": len(analyses), "good": _count(analyses, "good"), "degraded": _count(analyses, "degraded"),
@@ -223,7 +239,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         "contractErrors": contract_errors(filled),
     }
     if run_dir is not None:
-        _save(run_dir, filled, run, slot_results, store, report)
+        _save(run_dir, filled, run, slot_results, store, report, talk)
     return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report)
 
 
@@ -250,13 +266,15 @@ def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:
 
 
 def _save(run_dir: Path, filled: dict, run: dict, results: list[slotmod.SlotResult], store: FactStore,
-          report: inspector.InspectReport | None = None) -> None:
+          report: inspector.InspectReport | None = None, talk: analyst.TranscriptReport | None = None) -> None:
     run_dir.mkdir(parents=True, exist_ok=True)
     def write(name: str, data: Any) -> None:
         (run_dir / name).write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
     write("slots.json", slot_dump(results))
     if report is not None:
         write("inspect.json", report.dump())
+    if talk is not None:
+        write("transcript_analysis.json", talk.dump())
     write("fact_store.json", store.snapshot())
     write("filled_checklist.json", filled)
     write("run.json", run)

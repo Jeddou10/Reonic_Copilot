@@ -2,6 +2,12 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Transcript Analyst proposes facts, not answers (C1/C2)
+
+- One meeting-wide speaker pass followed by overlapping extraction windows for each source. Memos keep their own index space and fixed consultant role. Only code constructs evidence and writes via the Fact Store; structured model responses are candidates, not proof.
+- Keep original wording. Check quantities against the focused clause and surrounding turn; hold disagreements about the same excerpt and unverified replacement links rather than let them promote an earlier reading. V1 withholds personal-data topics, reported customer intent from non-homeowners, and known unsupported number formats. The guards are conservative, not a semantic verifier for all languages.
+- Rejected: a single prompt that fills checklist items, a summary as evidence, and keyword retrieval as a condition of examining a turn. Offline tests prove plumbing and specific safeguards; compare windowed and full-meeting prompts on a reviewed gold set before claiming live accuracy.
+
 ## 2026-12-12 — Voice notes produce the existing transcript JSON (C6)
 
 - **Decided:** use the current [GPT-Transcribe file API](https://developers.openai.com/api/docs/guides/speech-to-text) for completed single-consultant notes. Keep the recognizer's text unchanged, including language switches, corrections, and hedges; give context about installer terminology without supplying expected answers. Optional language hints are supported, but automatic recognition is the default.

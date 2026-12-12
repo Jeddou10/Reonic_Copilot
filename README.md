@@ -38,6 +38,14 @@ The output is the original-language recognizer text in Reonic's transcript forma
 segment starting at `0`; this is the start of the recording, not an exact timestamp for a quote. This tool generates
 the transcript only; it does not extract facts or edit the checklist.
 
+## Run the Transcript Analyst
+
+Set `COPILOT_TEXT_MODEL`, `COPILOT_TEXT_PRICE_IN_PER_M`, and `COPILOT_TEXT_PRICE_OUT_PER_M` in `.env` for a text
+model that supports Structured Outputs. In model or cascade mode the visit pipeline reads both the meeting and
+registered voice notes. See `transcript_analysis.json` for role and extraction diagnostics and `fact_store.json`
+for the resulting facts. The default pipeline CLI only replays cache hits; it does not make fresh billable calls.
+This first version withholds personal data and known ambiguous numeric formats. Checklist answering is separate.
+
 ## Where to read
 
 | You want | Read |

@@ -96,7 +96,9 @@ Every pipeline run writes its intermediate outputs to `out/runs/<visit>/<timesta
 
 The standalone C6 voice-note command produces Reonic transcript JSON before ingest. The visit manifest can load
 that sidecar alongside the meeting transcript, with indices scoped to its audio file. The command does not run
-the Transcript Analyst or the rest of the pipeline.
+the Transcript Analyst or the rest of the pipeline. Stage 5 maps meeting roles once; it reads each source with
+40-turn windows and a 10-turn overlap (also bounded by character count). Its adapter checks exact source spans
+and sends supported assertions to `record_fact`. The stage does not translate quotes or draft checklist answers.
 
 ## Frontend (planned)
 
