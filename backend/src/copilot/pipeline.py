@@ -4,7 +4,7 @@ output under out/runs/<visit>/<timestamp>/.
 Implemented today: 1 ingest (checklist, transcript, photos, Fact Store with the item-topic map built for THIS
 checklist at runtime), 2 photo triage, 3 slot assignment, 4 photo facts (the inspector writes facts into the Fact
 Store; they reach fact_store.json and inspect.json, not yet the checklist items), and a partial 9 assembly (Image
-items, photos, photo flags and follow-ups). Stages 5-8 are not built yet; the run says so in `run.json` instead of
+items, photos, photo flags and follow-ups). Transcript extraction and non-image item answering are not built yet; the fact graph and grounding guard run on implemented stages. The run says so in `run.json` instead of
 inventing answers, and the FilledChecklist only holds the items this run really answered.
 
 Use:
@@ -32,6 +32,8 @@ from typing import Any, Literal
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import FactStore, VisitContext
 from copilot.fusion.mapping import build_item_topic_map, flatten_checklist
+from copilot.grounding import VerificationReport, verify_answers, verify_facts
+from copilot.grounding.verifier import SemanticJudge
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
@@ -47,7 +49,6 @@ Mode = Literal["offline", "model", "cascade"]
 NOT_IMPLEMENTED = [
     ("transcript_facts", "C1/C2: speaker roles and transcript facts"),
     ("item_answering", "C4: Radio, Checkbox and Freetext items from the Fact Store"),
-    ("grounding", "A4: final evidence and status checks"),
     ("flag_rules", "C5: domain flag rules (only photo flags from slot assignment are included)"),
 ]
 
@@ -104,6 +105,7 @@ class PipelineResult:
     store: FactStore
     run_dir: Path | None
     inspect: inspector.InspectReport | None = None
+    verification: VerificationReport | None = None
 
 
 class _Timer:
@@ -121,7 +123,7 @@ class _Timer:
 
 def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool = True, inspect: bool = True,
               llm: Any = None, max_usd: float | None = None, out_root: Path | None = OUT_RUNS,
-              workers: int = 4) -> PipelineResult:
+              workers: int = 4, semantic_judge: SemanticJudge | None = None) -> PipelineResult:
     """Run every implemented stage on one visit. `llm` is injected in tests; otherwise one is made from .env, with
     the machine budget lowered to what is already spent + `max_usd` when given."""
     problems = visit.problems()
@@ -189,12 +191,19 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
                              "note": "offline mode" if mode == "offline" else "inspect=False"})
 
+    # Run after every extractor and before C4. Future transcript stage must precede this call.
+    verification = timer.stage("fact_verification", lambda: verify_facts(
+        store, item_map, photo_descriptions={a.file: a.description for a in analyses}, judge=semantic_judge))
     for name, why in NOT_IMPLEMENTED:
         timer.stages.append({"stage": name, "status": "not_implemented", "note": why})
 
     # 9 assembly (partial)
-    answers = slotmod.image_answers(slot_results, items)
+    answers = timer.stage("grounding", lambda: verify_answers(
+        slotmod.image_answers(slot_results, items), items, store, item_map, verification))
     flags, followups = slotmod.flags_and_followups(slot_results)
+    graph_flags, graph_followups = verification.flags_and_followups()
+    flags += graph_flags
+    followups += graph_followups
     flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
     flags += triage.photo_flags(analyses, flagged)
     by_file = slotmod.slots_by_file(slot_results)
@@ -219,13 +228,18 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
                    "needsHuman": [a.file for a in analyses if a.triaged_by.needs_human],
                    "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]},
         "photoFacts": report.summary() if report else None,
+        "factVerification": {"rejected": len(verification.rejected), "review": len(verification.review),
+                             "crossTopicConflicts": len(verification.findings),
+                             "semanticEnabled": verification.semantic_enabled},
         "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                 "newSpendUsd": filled["stats"]["costUsd"]},
         "contractErrors": contract_errors(filled),
     }
     if run_dir is not None:
         _save(run_dir, filled, run, slot_results, store, report)
-    return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report)
+        (run_dir / "verification.json").write_text(json.dumps(verification.dump(), indent=1, ensure_ascii=False),
+                                                    encoding="utf-8")
+    return PipelineResult(filled, run, analyses, slot_results, store, run_dir, report, verification)
 
 
 def _count(analyses: list[PhotoAnalysis], usable: str) -> int:

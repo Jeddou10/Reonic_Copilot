@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from math import isfinite
 from time import perf_counter
 from typing import TYPE_CHECKING, Literal
 
@@ -29,7 +30,7 @@ def _space(text: str) -> str:
 
 def _talk_text(ev: dict, ctx: VisitContext) -> str | None:
     indices = sorted(set(ev.get("segments") or []))
-    if not indices or indices != list(range(indices[0], indices[-1] + 1)):
+    if not indices or indices[0] < 0 or any(b != a + 1 for a, b in zip(indices, indices[1:])):
         return None  # never join non-adjacent snippets into an invented quotation
     if ev["type"] == "transcript":
         parts = [ctx.segment(i) for i in indices]
@@ -60,6 +61,25 @@ def source_error(ev: dict, ctx: VisitContext) -> str | None:
             return "User correction has no author."
     else:
         return "Source type cannot be verified with the available visit inputs."
+    return None
+
+
+def domain_error(fact: dict) -> str | None:
+    """Only hard physical invariants; no guessed installation thresholds."""
+    value, topic = fact.get("value"), fact["topic"]
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None  # enum values such as "as_much_as_possible" are not numbers
+    if not isfinite(value):
+        return "Non-finite measurement."
+    if topic == "roof.pitch_deg" and not 0 <= value <= 90:
+        return "Roof pitch is outside the physical 0–90 degree range."
+    if topic == "solar_thermal.collector_count" and (value < 0 or value != int(value)):
+        return "Collector count must be a non-negative integer."
+    if topic in {"hp_indoor.passage_width_cm", "hp_indoor.passage_height_cm",
+                 "hp_indoor.ceiling_height_cm", "heating.power_kw", "hot_water.tank_volume_l"} and value <= 0:
+        return "A recorded physical dimension, capacity or rated power must be positive."
+    if topic in {"hp_outdoor.distance_to_neighbour_m", "meter.reading_1_8_0", "meter.reading_2_8_0"} and value < 0:
+        return "A distance or cumulative energy reading cannot be negative."
     return None
 
 
@@ -120,7 +140,7 @@ class VerificationReport:
     def draft(self, store: FactStore, item_map: ItemTopicMap, item_id: str) -> ItemDraft | None:
         """C4 consumes the existing ItemDraft, with the graph's extra uncertainty enforced."""
         draft = item_map.draft(store, item_id)
-        if draft is None or draft.status == "not_applicable":
+        if draft is None:
             return draft
         linked = {(c.entity, c.topic) for c in draft.claims}
         findings = [f for f in self.findings if any((f.entity, t) in linked for t in f.topics)]
@@ -128,7 +148,7 @@ class VerificationReport:
             ids = sorted(set(draft.fact_ids).union(*(f.fact_ids for f in findings)))
             return replace(draft, status="conflict", part_ids=[], fact_ids=ids, suggested=False,
                            alternatives=[], note=" ".join(f.message for f in findings))
-        if draft.status == "filled" and set(draft.fact_ids) & self.review.keys():
+        if draft.status in {"filled", "not_applicable"} and set(draft.fact_ids) & self.review.keys():
             return replace(draft, status="needs_human", part_ids=[], suggested=False,
                            note="Semantic evidence is inconclusive; confirm before using this answer.")
         return draft
@@ -137,7 +157,7 @@ class VerificationReport:
         result = []
         for fid in fact_ids:
             fact = self.graph.facts.get(fid)
-            if not fact or fact["status"] != "active" or not fact.get("verification", {}).get("passed"):
+            if not fact or fact["status"] != "active" or not (fact.get("verification") or {}).get("passed"):
                 continue
             for ev in fact["evidence"]:
                 ev = deepcopy(ev)
@@ -180,7 +200,9 @@ def verify_facts(
             continue
         fid = fact["id"]
         errors = [err for ev in fact["evidence"] if (err := source_error(ev, store.context))]
-        if not fact.get("verification", {}).get("passed"):
+        if err := domain_error(fact):
+            errors.append(err)
+        if not (fact.get("verification") or {}).get("passed"):
             errors.append("Fact has not passed the Fact Store verifier.")
         if any(ev["type"] == "user" for ev in fact["evidence"]) and fact.get("extractedBy", {}).get("stage") != "user":
             errors.append("User evidence did not originate from a planner correction.")
@@ -189,7 +211,8 @@ def verify_facts(
             store.reject_fact(fid, rejected[fid])
             continue
         topic = store.catalog.get(fact["topic"])
-        if judge is None or topic is None or topic.value_type not in {"bool", "enum", "text"}:
+        if (judge is None or topic is None or topic.value_type not in {"bool", "enum", "text"}
+                or any(ev["type"] == "user" for ev in fact["evidence"])):
             continue
         verdicts = []
         for ev in fact["evidence"]:
@@ -206,7 +229,7 @@ def verify_facts(
                 except Exception:
                     # Model unavailability is not evidence that the fact is correct.
                     verdicts.append("unknown")
-        if verdicts and ("contradicted" in verdicts or "supported" not in verdicts):
+        if not verdicts or "contradicted" in verdicts or "supported" not in verdicts:
             review[fid] = "Semantic judge found disagreement or insufficient support."
     graph = EvidenceGraph(store.snapshot(), item_map.dump(), item_map.scopes)
     # Historical facts are retained for audit but do not block a corrected claim.
@@ -217,7 +240,9 @@ def verify_facts(
 
 def _ev_identity(ev: dict) -> tuple:
     """A matching file alone does not prove a text claim; also bind transcript quotes."""
-    return (source_node(ev), _space(ev.get("quote") or ""), ev.get("author") or "")
+    region = ev.get("region") or {}
+    return (source_node(ev), _space(ev.get("quote") or ""), ev.get("author") or "",
+            tuple(region.get(k) for k in ("x", "y", "w", "h")))
 
 
 def verify_answers(answers: list[dict], items: list[dict], store: FactStore,
@@ -259,25 +284,34 @@ def verify_answers(answers: list[dict], items: list[dict], store: FactStore,
                      for pid, fs in slots.items() if pid in parts}
             if answer.get("value") is not None:
                 answer["value"] = {"slots": clean}
+            required_empty = any(p.get("required") and not clean.get(pid) for pid, p in parts.items())
             if clean != slots or len(valid) != len(evs):
                 answer.update(status="needs_human", confidence=None, note="One or more photo references failed verification.")
-            elif answer["status"] == "filled" and not any(clean.values()):
-                clear("missing", "No verified photo placement.")
+            elif answer["status"] == "filled" and (not any(clean.values()) or required_empty):
+                answer.update(status="missing", confidence=None, note="A required photo placement is missing.")
             result.append(answer)
             continue
 
         draft = report.draft(store, item_map, item_id)
         if draft is not None and draft.status == "conflict":
             # Preserve both sides instead of allowing an apparently settled field.
-            all_ids = sorted(set(draft.fact_ids).union(*(a.get("factIds", []) for a in draft.alternatives)))
+            all_ids = sorted(set(draft.fact_ids).union(
+                *(a.get("factIds", []) for a in draft.alternatives),
+                *(c.opposing for c in draft.claims)))
             answer["evidence"] = report.evidence(all_ids)
-            if answer["status"] != "conflict" or not draft.suggested:
+            if not answer["evidence"]:
+                clear("needs_human", "The conflict has no verified evidence.")
+            elif answer["status"] != "conflict" or not draft.suggested or typ == "Freetext":
                 clear("conflict", draft.note or "Sources disagree; confirm the value.")
             else:
                 # A preselected option is only a suggestion; never accept an arbitrary one.
-                if typ in {"Radio", "Checkbox"} and set(value.get("partIds", [])) != set(draft.part_ids):
+                ids = value.get("partIds", [])
+                if (not ids or len(ids) != len(set(ids)) or not set(ids) <= parts.keys()
+                        or set(ids) != set(draft.part_ids) or (typ == "Radio" and len(ids) != 1)):
                     clear("conflict", draft.note or "Sources disagree; confirm the value.")
                 else:
+                    answer["value"] = {"partIds": ids, "labels": [parts[p].get("text", "") for p in ids]}
+                    answer["note"] = draft.note
                     # Rebuild alternatives from the store instead of trusting model-generated citations.
                     answer["alternatives"] = [{"source": a["source"], "value": a["value"],
                                                "evidence": report.evidence(a["factIds"])}
@@ -296,6 +330,7 @@ def verify_answers(answers: list[dict], items: list[dict], store: FactStore,
                 else:
                     # Labels come from the actual checklist, not from a model.
                     answer["value"] = {"partIds": ids, "labels": [parts[p].get("text", "") for p in ids]}
+                    answer["evidence"] = support
             elif typ == "Freetext":
                 text = _space(value.get("text") or "")
                 quotes = {_space(ev.get("quote") or "") for ev in valid if ev.get("quote")}
@@ -306,6 +341,14 @@ def verify_answers(answers: list[dict], items: list[dict], store: FactStore,
                 )
                 if not text or (text not in quotes and text != _space(canonical)):
                     clear("needs_human", "Free text requires independent semantic review or a verbatim source quote.")
+                else:
+                    answer["evidence"] = support
+        elif answer["status"] == "not_applicable":
+            if draft is not None and draft.status != "not_applicable":
+                clear("needs_human", "The verified claims do not establish that this field is out of scope.")
+            else:
+                answer["value"] = None
+                answer["confidence"] = None
         elif answer["status"] == "conflict":
             clear("needs_human", "No current verified conflict supports this answer.")
         elif answer["status"] in {"missing", "needs_human"} and answer.get("value") is not None:

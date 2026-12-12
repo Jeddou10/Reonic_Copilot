@@ -66,6 +66,8 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     assert {"triage.json", "slots.json", "fact_store.json", "filled_checklist.json", "run.json"} <= names
     stages = {s["stage"]: s["status"] for s in res.run["stages"]}
     assert stages["ingest"] == stages["triage"] == stages["slots"] == "done"
+    assert stages["fact_verification"] == stages["grounding"] == "done"
+    assert res.verification is not None and "verification.json" in names
     assert all(stages[n] == "not_implemented" for n, _ in NOT_IMPLEMENTED)
     assert stages["photo_facts"] == "skipped" and "inspect.json" not in names  # offline: no model, no photo facts
     # Only Image items are answered today; nothing else is invented.

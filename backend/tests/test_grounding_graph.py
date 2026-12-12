@@ -63,7 +63,7 @@ def test_graph_evidence_path_and_incremental_dependencies():
     paths = report.graph.evidence_paths("solar_thermal:main", "solar_thermal.present")
     assert paths == [{"source": ["transcript", "", "0"], "factId": fid,
                       "claim": ["solar_thermal:main", "solar_thermal.present"], "role": "selected"}]
-    assert report.graph.affected_items([("segment", "transcript", "", "0")]) == ["presence"]
+    assert report.graph.affected_items([("segment", "transcript", "", "0")]) == ["count", "presence"]
     assert report.graph.affected_items([("topic", "customer.wants_heat_pump")]) == ["hp", "photos"]
     assert report.graph.dump() == verify_facts(store, mapping).graph.dump()
 
@@ -204,3 +204,58 @@ def test_reachability_terminates_on_cycle_and_finds_conditions():
     graph.add(("topic", "b"), ("topic", "c"), "test")
     graph.add(("topic", "c"), ("topic", "b"), "test")
     assert graph.affected_items([("topic", "b")]) == ["conditional"]
+
+
+@pytest.mark.parametrize("topic,value", [
+    ("roof.pitch_deg", 100), ("solar_thermal.collector_count", 1.5),
+    ("hp_indoor.passage_height_cm", -1), ("meter.reading_1_8_0", -100),
+    ("hp_outdoor.distance_to_neighbour_m", float("inf")),
+])
+def test_impossible_physical_values(topic, value):
+    from copilot.grounding.verifier import domain_error
+    assert domain_error({"topic": topic, "value": value})
+    assert domain_error({"topic": "roof.pitch_deg", "value": 45}) is None
+
+
+def test_nli_routing_and_hypotheses():
+    from copilot.grounding.semantic import NLIJudge, hypothesis
+    fact = {"entity": "customer:main", "topic": "customer.wants_heat_pump", "value": True}
+    assert "wants" in hypothesis(fact)  # not an installed heat pump
+    assert hypothesis({**fact, "entity": "customer:other"}) is None
+    assert hypothesis({"entity": "roof:main", "topic": "roof.pitch_deg", "value": 35}) is None
+    for scores, expected in [
+        ({"entailment": .95, "contradiction": .02, "neutral": .03}, "supported"),
+        ({"entailment": .02, "contradiction": .95, "neutral": .03}, "contradicted"),
+        ({"entailment": .45, "contradiction": .40, "neutral": .15}, "unknown"),
+        ({"entailment": .01, "contradiction": .01, "neutral": .98}, "unknown"),
+        ({"LABEL_0": .99}, "unknown"),
+    ]:
+        assert NLIJudge(lambda p, h: scores)("source", fact) == expected
+    with pytest.raises(ValueError):
+        NLIJudge(lambda p, h: {}, threshold=.1)
+
+
+def test_same_topic_disagreement_keeps_both_evidence_sides():
+    store, items, mapping = fixture()
+    absent(store)
+    record(store, "solar_thermal.present", True, "observed", {"type": "photo", "file": "solar.jpg"})
+    report = verify_facts(store, mapping)
+    answer = {"itemId": "presence", "type": "Radio", "status": "filled",
+              "value": {"partIds": ["yes"], "labels": ["Yes"]},
+              "evidence": [{"type": "photo", "file": "solar.jpg"}]}
+    out = verify_answers([answer], items, store, mapping, report)[0]
+    assert out["status"] == "conflict"
+    assert {e["type"] for e in out["evidence"]} == {"photo", "transcript"}
+
+
+def test_freetext_invention_is_not_auto_accepted():
+    store, items, mapping = fixture()
+    collectors(store)
+    report = verify_facts(store, mapping)
+    answer = {"itemId": "count", "type": "Freetext", "status": "filled",
+              "value": {"text": "There are 15 collectors and a new gas boiler."},
+              "evidence": [{"type": "photo", "file": "solar.jpg"}]}
+    out = verify_answers([answer], items, store, mapping, report)[0]
+    assert out["status"] == "needs_human" and out["value"] is None
+    answer["value"]["text"] = "solar_thermal.collector_count: 2"
+    assert verify_answers([answer], items, store, mapping, report)[0]["status"] == "filled"
