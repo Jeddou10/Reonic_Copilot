@@ -2,6 +2,28 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Submission package: public README, HTML deck exported to PDF, video script, committed eval report (D5)
+
+- **Decided:**
+  - `README.md` becomes the public README: pitch, results, pipeline, how we tested, setup, limitations, images. The long developer sections move unchanged to `docs/DEVELOPER.md`.
+  - Deliverables live in `docs/submission/`:
+    - `pitch_deck.html`, a self-contained 16:9 HTML deck exported to `pitch_deck.pdf` with headless Edge;
+    - `DEMO_VIDEO_SCRIPT.md`;
+    - `img/`, real VisitLens screenshots captured with Playwright driving the installed Edge;
+    - `eval_report.md`.
+  - Every number quoted comes from one cache-only eval on main a9b24da ($0, 514/514 calls from cache), whose report is committed as `docs/submission/eval_report.md` because `eval/results/` is gitignored. Results: 0 inventions in 165 answered at-risk items, evidence 672/672, status right 234/287, fully right 209/287, conflicts 2/2, flags 25/40, other checklist 4/24 answered.
+  - Business-impact figures that we did not measure are labelled as assumptions on the deck. The model cost per visit (about $1 uncached) comes from the cache fills ($3.12 photos + $6.69 transcripts for the 10 test visits).
+  - Public images used: none. Every photo is an organizer image.
+- **Why:**
+  - An HTML deck sits in the repo and can be diffed, reviewed and regenerated without PowerPoint.
+  - A dead link to an ignored report would break the "real numbers" promise.
+  - The jury judges what it sees, so numbers must be reproducible.
+- **Rejected:**
+  - PPTX: binary and not reviewable in a PR.
+  - Committing the whole eval run folder: large, and it duplicates pipeline output.
+  - Quoting the 669/669 evidence count from the 1515c22 run: main has moved on, so we re-ran the eval.
+- Owner: D5 demo and submission.
+
 ## 2026-12-12 — Board "New visit" uploads the original files to the API; the API's visit list is the board's source for them (D3)
 
 - **Decided:** with `/api/health` answering, "New visit" asks for the homeowner, address, systems, photos, a **transcript JSON file** (Reonic format, checked as JSON in the browser; the free-text box stays for the simulated flow only), an optional checklist JSON (else the API uses the example checklist and warns) and an optional voice note. It sends the **original** photo files (the 960 px copy is only the thumbnail) to `POST /api/visits` with `meta` {name, address, systems, installer, date, visitEnd} and the id `<slug of the name>-<base36 time>` (the API's slug rule, fresh per upload), starts the run and opens `/visits/<id>`, which waits for the result like a test-case run. A 422 lists every problem and the warnings under the form. The board adds a card for every `source: upload` visit `GET /api/visits` lists (with its answers once done), and a visit page whose id the tab does not know asks the API, so an uploaded visit survives a new tab and an API restart. Nothing of an API visit's photos is kept in sessionStorage (the cover is the API photo URL).
