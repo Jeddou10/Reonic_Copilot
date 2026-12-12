@@ -387,3 +387,24 @@ data; cost and invention risk), ranges and lower bounds, truth-discovery librari
 - Repo: `docs/FACT_STORE.md` sections 5, 6, 10, 12; `backend/src/copilot/fusion/resolve.py`; `fusion/items.py`;
   `flags/rules.py`; `photos/inspect.py`; `eval/README.md` known weak spots; `data/testcases/*/expected.json`;
   PR #59 diff; PR #61 (merged 746b0bf).
+
+## 12. Decisions after peer review (supervisor, final)
+
+These override sections 7 to 9 where they differ.
+
+- **D1.** C4 reads only the Fact Store: `draft_for_item` plus one shared helper, `sides_for(store, claim)` in
+  `fusion/items.py`, added by the C4 builder. Stage 6 is **not** an input to C4. The `CrossCheckReport` dataclasses and
+  `cross_check.json` (section 8) are cut. Stage 6 returns only a small summary for `run.json`.
+- **D2.** Rule A is adjusted. A source disputes a claim only when its strongest fact lost. A winning `measured` fact
+  against losing facts that are only `estimated` or `hedged` is **not** a dispute. The loser stays in `opposing`, and
+  the explanation says so. p-002 (measured 6.20 m vs a photo estimate of 3 m) resolves to filled 5-10 m.
+- **D3.** Hedge retraction: when a speaker later hedges the opposite value of their own earlier `stated` fact, the
+  claim becomes `needs_human`. Case: a-001, "No, we don't have panels." (#59), then a hedge (#60); the key says
+  mustNotFill.
+- **D4.** Rule B (`absenceIsLocal`) applies only to `stated` or stronger non-photo True facts, never to hedged or
+  estimated ones. The photo "not seen" facts stay in `opposing`.
+- PRs, in order:
+  - X1 `fix/C3-cross-check-rules`: A with D2, D3, B with D4.
+  - X2 `fix/C5-flag-unlinked-disputes`: rule C.
+  - X3 `feat/C3c-cross-check-stage`: minimal stage 6 in `run_visit`; resolve, close `transcript` questions after a
+    complete stage 5, summary in `run.json`.
