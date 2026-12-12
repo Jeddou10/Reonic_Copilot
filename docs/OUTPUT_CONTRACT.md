@@ -117,3 +117,15 @@ metadata is not a speaker assignment, a per-segment language label, or a fact; m
 - Item answering (stage 7, `copilot.answering`) adds Radio, Checkbox and Freetext `ItemAnswer`s and its follow-ups (one per "not confirmed" part); its run.json stage entry `item_answering` carries `answered`, a count per status, `leftOut` (items with no topic link, or whose sources this run did not analyse) and `slotsNotApplicable` (required photo slots the slot re-check made `not_applicable`: the slot's category names a presence topic, `presenceTopic` in `contracts/photo_categories.json`, and someone said there is no such system, (a) the planner or a clear statement (talk fact `stated`/`measured`/`observed`) says False, (b) every claim of the topic on every entity is resolved False, undisputed and with nothing in `opposing`, and (c) no talk fact on the topic waits for its speaker; the Image answer's evidence is the topic's facts; photos that saw nothing never count). Conflict `alternatives` come from `fusion.items.sides_for` (not a contract: `{source, value, factIds, kinds, role}` with role `suggested` | `alternative` | `tied`).
 
 Fact, claim and open-question shapes are defined in `contracts/fact_store.schema.json`; topic names in `contracts/topics.json`. Topic attribute `absenceIsLocal` (boolean, additive, presence topics only): photos that did not see the system do not dispute a stated one (`docs/FACT_STORE.md` section 5). Design: `docs/FACT_STORE.md`. Keep topics generic, never tied to item ids.
+
+## Visit submissions
+
+`GET /api/input/visits/{page_id}/submissions` returns the chronological feed defined in
+`contracts/site_submission.schema.json`. It includes the source channel, original note or private media URL,
+transcript, analysis, follow-up, and processing state for each submission. The session cookie also authorizes
+the media URL. WhatsApp sender IDs, message IDs and link tokens are internal.
+
+`POST /api/input/session` initializes the site's browser session. `POST /api/input/visits/{page_id}/submissions`
+accepts multipart with one `text` or `file` and returns `{id, status: "uploaded"}` once the original is saved.
+`POST /api/input/visits/{page_id}/link` issues `{url, expires_at}` for a single-use WhatsApp link.
+Intake analysis is displayed in the feed and does not create checklist answers.

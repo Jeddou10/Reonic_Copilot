@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Visit submissions",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["submissions", "whatsapp_enabled"],
+  "properties": {
+    "whatsapp_enabled": { "type": "boolean" },
+    "submissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id", "channel", "type", "text", "filename", "media_url", "transcript", "summary",
+          "extracted_information", "follow_up_message", "status", "created_at", "error"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "channel": { "enum": ["website", "whatsapp"] },
+          "type": { "enum": ["text", "image", "voice"] },
+          "text": { "type": ["string", "null"] },
+          "filename": { "type": ["string", "null"] },
+          "media_url": { "type": ["string", "null"] },
+          "transcript": { "type": ["string", "null"] },
+          "summary": { "type": ["string", "null"] },
+          "extracted_information": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "value", "evidence"],
+              "properties": {
+                "label": { "type": "string" },
+                "value": { "type": "string" },
+                "evidence": { "type": "string" }
+              }
+            }
+          },
+          "follow_up_message": { "type": ["string", "null"] },
+          "status": { "enum": ["uploaded", "processing", "ready", "failed"] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "error": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

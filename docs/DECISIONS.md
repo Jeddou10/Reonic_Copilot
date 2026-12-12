@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — D7 intake stores pending evidence before processing
+
+- **Decided:** FastAPI stores each channel's submissions in the same SQLite feed with original media in the API's existing output tree. A private browser session scopes each visit page's feed. WhatsApp joins it with an expiring single-use link. Structured Responses and transcription reuse the budgeted LLM wrapper.
+- **Why:** the existing A5 manifests represent complete inputs to a pipeline run. Intake needs to accept individual files or messages and display their original content even when OpenAI or a media download fails. SQLite transactions keep sender links and deduplication consistent with restarts and concurrent requests.
+- **Rejected:** browser-only storage for WhatsApp uploads, writing incoming messages directly into an existing run, and exposing the whole API through the demo tunnel.
+- Owner: D7 (website and WhatsApp intake).
+
 ## 2026-12-12 — Extract prompt v3: a homeowner wish cites the turn it responds to (C2)
 
 - **Decided:** one sentence added to `transcript/prompts/extract.md` (version 2 → 3). A homeowner wish that answers or revises something cites as context the nearest turn it responds to, at most three turns back, not an earlier question the talk has moved on from. It gives no context if none is needed. Nothing else in the prompt changed.

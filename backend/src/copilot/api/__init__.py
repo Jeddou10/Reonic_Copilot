@@ -51,8 +51,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
+from copilot.api.input_routes import SubmissionProcessor, input_router
 from copilot.api.schemas import EditIn, RunIn
 from copilot.api.state import Busy, NoResult, RefineFn, RunFn, Visits, stamp
+from copilot.api.submissions import Submissions
+from copilot.api.whatsapp import whatsapp_router
 from copilot.config import REPO_ROOT, settings
 from copilot.ingest import evidence_names, from_uploads, load_visit_json, slug_visit_id
 from copilot.ingest.photos import check_bytes
@@ -119,6 +122,10 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     app = FastAPI(title="Reonic Site Visit Copilot API", lifespan=lifespan,
                   max_body_size=int((max_upload_mb or settings.copilot_api_max_upload_mb) * MB))
     app.state.visits = visits
+    submissions = Submissions(out_root / "submissions", file_cap)
+    process_submission = SubmissionProcessor(submissions, settings, offline=mode == "offline")
+    app.include_router(input_router(submissions, settings, process_submission))
+    app.include_router(whatsapp_router(settings, submissions, process_submission))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request, exc: RequestValidationError) -> JSONResponse:

@@ -8,6 +8,7 @@ import { componentSummary } from './component-summaries.js';
 import { simulateExtraction } from './fake-extract.js';
 import { updatesFromRun } from './run-adapter.js';
 import { downscale } from './upload-files.js';
+import { createSiteInputs } from './site-inputs.js';
 
 const icons = {
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -1528,11 +1529,10 @@ function connectLive() {
   });
 }
 
-/* ---------- add site files (simulated extraction, for testing the page) ---------- */
+/* ---------- add site files ---------- */
 
-// Files added here are read by fake-extract.js, a stand-in that only pretends to understand
-// them, and arrive through run-adapter.js like a pipeline run would. TODO(pipeline): send the
-// files to the pipeline instead, and show its FilledChecklist the same way.
+// The standalone demo still simulates checklist updates when FastAPI is unavailable.
+const siteInputs = createSiteInputs(visit?.id);
 const uploadDialog = document.querySelector('#upload-dialog');
 const uploadForm = uploadDialog.querySelector('form');
 const uploadInput = uploadDialog.querySelector('#upload-input');
@@ -1540,6 +1540,7 @@ const uploadDrop = uploadDialog.querySelector('.dropzone');
 const uploadList = uploadDialog.querySelector('.upload-list');
 const uploadError = uploadDialog.querySelector('.form-error');
 const uploadOpen = document.querySelector('.upload-open');
+const uploadIntro = uploadDialog.querySelector('.upload-intro');
 const UPLOAD_STEP = 900;
 const liveUpdatesDuringUpload = [];
 let pending = [];
@@ -1569,6 +1570,8 @@ function showUploadError(message) {
 
 async function addPending(files, batch) {
   if (batch !== pending) return;
+  const connected = await siteInputs.connect();
+  if (batch !== pending) return;
   showUploadError('');
   const skipped = [];
   for (const file of files) {
@@ -1580,7 +1583,8 @@ async function addPending(files, batch) {
     try {
       batch.push({ kind, file, ...(kind === 'photo' ? await downscale(file) : {}) });
     } catch {
-      skipped.push(file.name);
+      if (connected) batch.push({ kind, file });
+      else skipped.push(file.name);
     }
   }
   if (batch !== pending) return;
@@ -1595,13 +1599,14 @@ function renderPending() {
       renderPending();
     }, '×');
     remove.setAttribute('aria-label', `Remove ${entry.file.name}`);
-    if (entry.kind === 'photo') {
+    if (entry.kind === 'photo' && entry.src) {
       const img = element('img');
       img.src = entry.src;
       img.alt = entry.file.name;
       return element('li', 'upload-thumb', img, remove);
     }
-    return element('li', 'upload-chip', icon(entry.kind === 'voice' ? 'voice' : 'doc'), element('span', '', entry.file.name), remove);
+    const typeIcon = { voice: 'voice', photo: 'camera', text: 'doc' }[entry.kind];
+    return element('li', 'upload-chip', icon(typeIcon), element('span', '', entry.file.name), remove);
   }));
 }
 
@@ -1671,6 +1676,11 @@ uploadOpen.addEventListener('click', () => {
   renderPending();
   showUploadError('');
   uploadDialog.showModal();
+  siteInputs.connect().then((connected) => {
+    uploadIntro.textContent = connected
+      ? 'Photos, notes and voice notes appear in Site submissions as they are analyzed.'
+      : 'The site input service is offline. The demo uses these files to show simulated checklist updates in this browser.';
+  });
 });
 for (const close of uploadDialog.querySelectorAll('[data-close]')) close.addEventListener('click', () => uploadDialog.close());
 uploadDialog.addEventListener('click', (event) => {
@@ -1695,6 +1705,40 @@ uploadDrop.addEventListener('drop', (event) => {
   uploadDrop.classList.remove('is-over');
   queuePending([...event.dataTransfer.files]);
 });
+
+async function submitSharedUploads(batch, typed) {
+  const failures = [];
+  let saved = 0;
+  if (typed) {
+    try {
+      await siteInputs.submit('text', typed);
+      saved += 1;
+      if (uploadForm.elements.notes.value.trim() === typed) uploadForm.elements.notes.value = '';
+    } catch (error) {
+      failures.push(`Typed note: ${error.message}`);
+    }
+  }
+  for (const entry of [...batch]) {
+    try {
+      await siteInputs.submit('file', entry.file);
+      saved += 1;
+      const index = batch.indexOf(entry);
+      if (index >= 0) batch.splice(index, 1);
+    } catch (error) {
+      failures.push(`${entry.file.name}: ${error.message}`);
+    }
+  }
+  await siteInputs.refresh();
+  if (saved) announce(`${plural(saved, 'submission')} saved.`);
+  if (failures.length) {
+    renderPending();
+    showUploadError(failures.join(' '));
+    return;
+  }
+  uploadDialog.close();
+  document.querySelector('#site-inputs').scrollIntoView({ block: 'nearest' });
+}
+
 uploadForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (submitting) return;
@@ -1702,12 +1746,17 @@ uploadForm.addEventListener('submit', async (event) => {
   const batch = pending;
   const submitButton = event.submitter;
   if (submitButton) submitButton.disabled = true;
+  uploadOpen.disabled = true;
   try {
     await adding;
     if (!uploadDialog.open || batch !== pending) return;
     const typed = uploadForm.elements.notes.value.trim();
     if (!batch.length && !typed) {
       showUploadError('Add a photo, a note or a voice note.');
+      return;
+    }
+    if (await siteInputs.connect()) {
+      if (uploadDialog.open && batch === pending) await submitSharedUploads(batch, typed);
       return;
     }
     const uploadId = Date.now().toString(36);
@@ -1827,6 +1876,7 @@ try {
   }
   pdfButton.disabled = false;
   uploadOpen.disabled = false;
+  void siteInputs.connect();
   house.setSelected(activeArea);
   renderPanel(activeArea);
   updateNavigation();
