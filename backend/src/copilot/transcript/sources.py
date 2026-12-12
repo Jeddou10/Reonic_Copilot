@@ -12,7 +12,8 @@ WINDOW_TURNS = 40
 OVERLAP_TURNS = 10
 WINDOW_CHARS = 12000
 _SENTENCE_BREAK = re.compile(
-    r"(?<=[.!?؟])\s+(?!\s|(?:no|not|sorry|correction|nein|nicht|moment|pardon|non|pas|ich korrigiere|je corrige|"
+    r"(?<=[.!?؟])\s+(?!\s|(?:no|not|sorry|correction|actually|i mean|wait|nein|nicht|moment|ich meine|eigentlich|"
+    r"pardon|non|pas|ich korrigiere|je corrige|je veux dire|plutôt|"
     r"[أا]قصد|تصحيح|و?ليس|و?ليست|لا)\b)", re.IGNORECASE,
 )
 
