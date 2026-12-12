@@ -2513,7 +2513,8 @@
             {
               "id": "cl.module",
               "title": "Checklist module implemented (not a stub)",
-              "status": "todo",
+              "status": "done",
+              "detail": "`copilot.checklist.engine.assemble` runs as the last stage of `run_visit` (after grounding).",
               "detect": {
                 "module": "backend/src/copilot/checklist"
               }
@@ -2521,31 +2522,36 @@
             {
               "id": "cl.models",
               "title": "Typed models from checklist.types.ts",
-              "status": "todo",
+              "status": "partial",
+              "detail": "Items stay plain dicts that already match the contract; `Node` indexes blocks, segments and items with their conditions.",
               "task": "A2"
             },
             {
               "id": "cl.index",
               "title": "Item index by id",
-              "status": "todo",
+              "status": "done",
+              "detail": "`engine.index` keeps blocks, segments and items in document order.",
               "task": "A2"
             },
             {
               "id": "cl.conditions",
               "title": "conditionalAction visibility",
-              "status": "todo",
+              "status": "done",
+              "detail": "`engine.visibility`: block, segment and item conditions in document order, cascade, undecided when the controller has no final answer.",
               "task": "A2"
             },
             {
               "id": "cl.required",
               "title": "Required logic per item and per part",
-              "status": "todo",
+              "status": "done",
+              "detail": "`engine.tasks` (item-level Radio/Freetext/Signature, part-level Checkbox/Image); follow-up for required `missing` items; progress per segment in run.json `checklist`.",
               "task": "A2"
             },
             {
               "id": "cl.assembly",
               "title": "FilledChecklist assembled and validated against the schema",
-              "status": "todo",
+              "status": "done",
+              "detail": "FilledChecklist items in checklist order (hidden -> `not_applicable`, Signature -> `needs_human`), validated in run.json `contractErrors`.",
               "task": "A2"
             }
           ]
