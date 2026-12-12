@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Meter 2.8.0 photo slot keeps a photo only if the inspector saw the 2.8.0 register (B3)
+
+- **Decided:** after stage 4, `slots.drop_unseen_registers` removes a photo from a slot that asks for the 2.8.0 (feed-in) register when the inspector listed `meter.reading_2_8_0` as not determinable for that photo. The slot gets a note; an emptied slot is `missing` with no value. Photos not inspected, or whose inspection failed, stay for a human. The 1.8.0 slot is not touched. The a-001 key no longer lists 2541a74d, 8725cdfd and 2dd18f63 as must-not-fill (it expects them `needs_human` with photos), and a key test now refuses that contradiction.
+- **Why:** the tester's eval showed 6 "inventions": `needs_human` slots with photos that cannot be right (a disc meter or a 1.8.0-only display in the 2.8.0 slot at houses without PV) and 3 key contradictions. Only meters that feed power in have a 2.8.0 register, so a meter photo alone is no evidence for it; every meter has 1.8.0, so an unreadable 1.8.0 photo stays for a retake. The inspector already says this; no new model calls ($0).
+- **Rejected:** a strong-model check of every verify slot (new paid calls, and a disc meter still "shows a meter"); `not_applicable` from "no PV" (needs resolved facts in C4, TASKS #50); parsing the inspector's reason text to tell glare from no register (both mean no 2.8.0 evidence).
+- Owner: B3 (supervisor session, from the tester's report).
+
 ## 2026-12-12 — LLM cache rebuilt with one paid run ($3.12) (A6)
 
 - **Decision:** after the local `.cache/llm` was deleted by accident (a worktree with junctions removed with `--force`), the user approved rebuilding it: every test visit run once with `--max-usd 3` per visit and a hard total cap of $8. Spent $3.12 for all 10 visits; the eval is cache-only ($0) again.

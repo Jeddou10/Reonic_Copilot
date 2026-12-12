@@ -183,6 +183,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
             analyses, store, paths, llm, workers=workers, panel_check=panel_check,
             required_files=slotmod.required_files(slot_results)))
         timer.stages[-1].update(report.summary())
+        slotmod.drop_unseen_registers(slot_results, report)  # a meter photo without a seen 2.8.0 register leaves that slot
     else:
         report = None
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
