@@ -28,10 +28,10 @@ class EditIn(BaseModel):
     "not_applicable" needs no value. refine checks everything against the checklist and rejects with a reason."""
     model_config = ConfigDict(extra="forbid")
 
-    author: str = ""
+    author: str = Field(default="", max_length=80)
     value: dict | None = None
     status: str = "filled"
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=2000)
     maxUsd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
     """New spend this edit may make (a declined product reruns slot assignment); 0 = cached answers only."""
 

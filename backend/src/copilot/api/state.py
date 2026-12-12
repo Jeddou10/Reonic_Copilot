@@ -11,10 +11,12 @@
   LLM cache never stored (a call refused at the time) is still missing after the rebuild, the same as before.
 - **Planner edits and added photos (refine, `apply`).** They work on the in-memory `PipelineResult` through
   `copilot.refine.refine`, serialised per visit by `VisitState.lock`, refused while a run is queued or running (and a
-  run is refused while an edit is in progress). An accepted call is appended to `out/visits/<id>/edits.jsonl` (the
-  edit dicts, the added photo paths, `maxUsd`); every later run (a new run or the rebuild after a restart) replays
-  the log on top of the pipeline result, so the planner's answers and photos are never lost. A rejected call changes
-  nothing and is not logged.
+  run is refused while an edit is in progress). Edits use the mode of the visit's latest run (same cache keys). An
+  accepted call is appended to `out/visits/<id>/edits.jsonl` (the edit dicts, the added photo paths, a photo-slot
+  `append` intent, `maxUsd`); every later run (a new run or the rebuild after a restart) replays the log on top of the
+  pipeline result, so the planner's answers and photos are never lost. Replays share the run's `maxUsd` (each line
+  gets what is left) and their calls and spend are added to the run's `llm` block. An unreadable log line is skipped
+  with a warning. A rejected call changes nothing and is not logged.
 Single process only: start uvicorn without `--workers` (each worker would have its own memory and worker thread).
 """
 from __future__ import annotations
@@ -48,6 +50,26 @@ class Busy(Exception):
 
 class NoResult(Exception):
     """The visit has no result to edit yet."""
+
+
+def resolve_append(result: Any, append: dict, author: str) -> dict:
+    """A photo-slot append intent (`{itemId, partId, files}`) as a refine Image edit on THIS result: the slot's current
+    files plus the new ones. refine can only set a whole slot list, so the photos already in the slot are set by the
+    planner too (dropping them would hide photos the planner saw in that slot); resolving it on the current result,
+    also on replay, keeps whatever a later run placed there."""
+    item = (result.filled.get("items") or {}).get(append["itemId"]) or {}
+    slots = (item.get("value") or {}).get("slots")
+    current = slots.get(append["partId"], []) if isinstance(slots, dict) else []
+    files = list(dict.fromkeys([*current, *append["files"]]))
+    return {"itemId": append["itemId"], "author": author, "value": {"slots": {append["partId"]: files}},
+            "status": "filled", "note": None}
+
+
+def add_llm(total: dict | None, more: dict | None) -> dict:
+    """Two run.json `llm` blocks added up (a run and the refine replays on top of it)."""
+    a, b = total or {}, more or {}
+    return {"calls": a.get("calls", 0) + b.get("calls", 0), "cacheHits": a.get("cacheHits", 0) + b.get("cacheHits", 0),
+            "newSpendUsd": round(a.get("newSpendUsd", 0.0) + b.get("newSpendUsd", 0.0), 4)}
 
 
 def carry_run_info(prev_run: dict, new_run: dict, max_usd: float) -> dict:
@@ -124,7 +146,7 @@ class Visits:
                 continue
             if isinstance(manifest, dict) and manifest.get("visitId") == path.parent.name:
                 state = VisitState(path.parent.name, manifest, status="stored")
-                state.edits = len(self.edit_log(state.visit_id))
+                state.edits = len(self.edit_log(state.visit_id)[0])
                 self._visits[path.parent.name] = state
 
     def exists(self, visit_id: str) -> bool:
@@ -178,8 +200,8 @@ class Visits:
         visit.warnings = list(dict.fromkeys([*m.get("warnings", []), *visit.warnings]))
         visit.photo_sources = {**m.get("photoSources", {}), **visit.photo_sources}
         state.visit, state.status = visit, "created"
-        lines = self.edit_log(state.visit_id)
-        state.added = [Path(p) for line in lines for p in line.get("photos", [])]
+        lines, _bad = self.edit_log(state.visit_id)
+        state.added = [Path(p) for line in lines for p in line.get("photos", []) if isinstance(p, str)]
         state.edits = len(lines)
         latest = m.get("latestRun")
         if latest:
@@ -238,38 +260,82 @@ class Visits:
 
     # -------------------------------------------------------------------------------------------- edits
 
-    def edit_log(self, visit_id: str) -> list[dict]:
+    def edit_log(self, visit_id: str) -> tuple[list[dict], list[int]]:
+        """(readable lines, numbers of unreadable lines). A cut-off or corrupt line is skipped, never fatal."""
         path = self.root / visit_id / "edits.jsonl"
-        if not path.exists():
-            return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+        except OSError as exc:
+            log.warning("cannot read %s: %s", path, exc)
+            return [], [0]
+        lines, bad = [], []
+        for n, raw in enumerate(text.splitlines(), 1):
+            if not raw.strip():
+                continue
+            try:
+                line = json.loads(raw)
+            except ValueError:
+                line = None
+            if isinstance(line, dict) and isinstance(line.get("edits", []), list) \
+                    and isinstance(line.get("photos", []), list):
+                lines.append(line)
+            else:
+                log.warning("visit %s: edits.jsonl line %d is unreadable; skipped", visit_id, n)
+                bad.append(n)
+        return lines, bad
+
+    def _log_edit(self, visit_id: str, line: dict) -> None:
+        """Append one line; a file cut off mid-line (a crash while writing) gets its line ended first."""
+        path = self.root / visit_id / "edits.jsonl"
+        ends_open = path.exists() and path.stat().st_size > 0 and not path.read_bytes().endswith(b"\n")
+        with path.open("a", encoding="utf-8") as f:
+            f.write(("\n" if ends_open else "") + json.dumps(line, ensure_ascii=False) + "\n")
+
+    def edit_mode(self, result: Any) -> str:
+        """Edits use the mode of the visit's latest run (its cache keys); an offline server stays offline."""
+        return "offline" if self.mode == "offline" else (result.run.get("mode") or self.mode)
 
     def _replay(self, state: VisitState, result: Any, max_usd: float, mode: str) -> Any:
         """The logged edits and photos applied again on a fresh pipeline result (in the worker thread)."""
         from copilot.refine import Edit
 
-        lines = self.edit_log(state.visit_id)
-        if not lines or self.refine_fn is None:
+        lines, bad = self.edit_log(state.visit_id)
+        if (not lines and not bad) or self.refine_fn is None:
             return result
-        problems: list[str] = []
+        problems = [f"line {n} of edits.jsonl is unreadable and was skipped" for n in bad]
+        llm = dict(result.run.get("llm") or {})  # the run's own calls; each replay adds its own
         for n, line in enumerate(lines, 1):
-            edits = [Edit.from_dict(d) for d in line.get("edits", [])]
-            new, report = self.refine_fn(result, edits, [Path(p) for p in line.get("photos", [])], mode=mode,
-                                         max_usd=max_usd, out_root=None)
+            photos = [Path(p) for p in line.get("photos", []) if isinstance(p, str)]
+            gone = {p.name for p in photos if not p.is_file()}
+            dicts = [d for d in line.get("edits", []) if isinstance(d, dict)]
+            append = line.get("append")
+            if isinstance(append, dict) and isinstance(append.get("files"), list):
+                files = [f for f in append["files"] if f not in gone]  # a lost photo is reported once, below
+                if files:
+                    dicts.append(resolve_append(result, {**append, "files": files}, line.get("author") or "Planner"))
+            remaining = max(0.0, max_usd - llm.get("newSpendUsd", 0.0))  # all replays share the run's maxUsd
+            new, report = self.refine_fn(result, [Edit.from_dict(d) for d in dicts], photos, mode=mode,
+                                         max_usd=remaining, out_root=None)
             problems += [f"edit {n} of item {r['itemId']}: {r['reason']}" for r in report.rejected]
             problems += [f"edit {n}, photo {r['file']}: {r['reason']}" for r in report.rejected_photos]
+            llm = add_llm(llm, new.run.get("llm"))
             new.run = carry_run_info(result.run, new.run, max_usd)
             result = new
+        result.run = {**result.run, "llm": llm}
         if problems:
             result.run = {**result.run, "warnings": [*result.run.get("warnings", []),
                                                      *(f"Planner edit replay: {p}" for p in problems)]}
         return result
 
-    def apply(self, visit_id: str, edits: list[Any], photos: list[Path], *, max_usd: float, mode: str,
-              log_edits: list[dict]) -> tuple[Any, Any]:
-        """Refine the visit's result with planner edits and new photos. Returns (new result or None when anything was
-        rejected, report). Serialised per visit; raises Busy while a run is queued or running, NoResult before the
-        first result. An accepted call is logged to edits.jsonl and replaces the in-memory result."""
+    def apply(self, visit_id: str, edits: list[dict], photos: list[Path], *, max_usd: float,
+              append: dict | None = None, author: str = "Planner") -> tuple[Any, Any, dict | None]:
+        """Refine the visit's result with planner edits (Edit dicts), new photos and an optional photo-slot `append`
+        intent (resolved here, on the current result, inside the visit lock). Returns (new result or None when
+        anything was rejected, report, a summary snapshot taken with the new result). Serialised per visit; raises
+        Busy while a run is queued or running, NoResult before the first result. An accepted call is logged to
+        edits.jsonl and replaces the in-memory result."""
+        from copilot.refine import Edit
+
         with self._lock:
             state = self._visits[visit_id]
         with state.lock:
@@ -279,18 +345,19 @@ class Visits:
                 if state.result is None:
                     raise NoResult(visit_id)
                 prev = state.result
-            new, report = self.refine_fn(prev, edits, photos, mode=mode, max_usd=max_usd, out_root=self.runs_dir)
+            dicts = [*edits, *([resolve_append(prev, append, author)] if append else [])]
+            new, report = self.refine_fn(prev, [Edit.from_dict(d) for d in dicts], photos, mode=self.edit_mode(prev),
+                                         max_usd=max_usd, out_root=self.runs_dir)
             if report.rejected or report.rejected_photos:
-                return None, report
+                return None, report, None
             new.run = carry_run_info(prev.run, new.run, max_usd)
-            line = {"at": now(), "edits": log_edits, "photos": [str(p.resolve()) for p in photos], "maxUsd": max_usd}
-            path = self.root / visit_id / "edits.jsonl"
-            with path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+            line = {"at": now(), "edits": edits, "photos": [str(p.resolve()) for p in photos], "maxUsd": max_usd,
+                    **({"append": append, "author": author} if append else {})}
+            self._log_edit(visit_id, line)
             with self._lock:
                 state.result, state.added, state.edits = new, [*state.added, *photos], state.edits + 1
                 state.run_dir = rel(new.run_dir) or state.run_dir
-            return new, report
+                return new, report, self.summary(state)
 
     def photo_paths(self, state: VisitState) -> dict[str, Path]:
         """Every photo of the visit by evidence name: the uploaded ones and the ones added later."""
@@ -316,7 +383,7 @@ class Visits:
         with self._lock:
             m = state.manifest
             photos = [p.name for p in state.visit.photos] if state.visit else [Path(p).name for p in m.get("photos", [])]
-            photos += [p.name for p in state.added]
+            photos += [p.name for p in state.added if p.is_file()]  # a lost added photo drops out
             notes = [Path(n["audio"] if isinstance(n, dict) else n).name for n in m.get("voiceNotes", [])]
             res = state.result
             return {

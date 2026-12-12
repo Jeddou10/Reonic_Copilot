@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import shutil
 from contextlib import asynccontextmanager
@@ -45,8 +46,10 @@ from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from copilot.api.schemas import EditIn, RunIn
 from copilot.api.state import Busy, NoResult, RefineFn, RunFn, Visits, stamp
@@ -64,6 +67,29 @@ def _run_visit(visit, *, mode, max_usd, out_root):
     from copilot.pipeline import run_visit
 
     return run_visit(visit, mode=mode, max_usd=max_usd, out_root=out_root)
+
+
+def spend_check(max_usd: float, allowed: float) -> None:
+    """The operator switch: 403 while COPILOT_API_MAX_USD is 0, 422 above it or not a finite number >= 0 (runs, edits
+    and photos alike). NaN passes every comparison, so it is refused first: it would drop make_llm's cap."""
+    if not math.isfinite(max_usd) or max_usd < 0:
+        raise HTTPException(422, "maxUsd must be a finite number, 0 or more")
+    if max_usd > 0 and allowed <= 0:
+        raise HTTPException(403, "spending is off on this server: cached answers only (maxUsd 0). "
+                                 "To allow spend set COPILOT_API_MAX_USD in .env (ask the team first)")
+    if max_usd > allowed:
+        raise HTTPException(422, f"maxUsd {max_usd} is above the allowed {allowed} (COPILOT_API_MAX_USD)")
+
+
+def _json_safe(value: Any) -> Any:
+    """NaN and infinity as text: a 422 that echoes `maxUsd: NaN` must not crash the JSON encoder (a 500)."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_json_safe(v) for v in value]
+    return value
 
 
 def _refine(prev, edits, new_photos, *, mode, max_usd, out_root):
@@ -93,6 +119,10 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     app = FastAPI(title="Reonic Site Visit Copilot API", lifespan=lifespan,
                   max_body_size=int((max_upload_mb or settings.copilot_api_max_upload_mb) * MB))
     app.state.visits = visits
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
     app.add_middleware(CORSMiddleware, allow_origins=cors_origins or settings.api_cors_origins,
                        allow_methods=["GET", "POST", "PATCH"], allow_headers=["Content-Type"],
                        allow_credentials=False)
@@ -107,14 +137,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         return HTTPException(422, {"problems": problems, "warnings": warnings})
 
     def check_spend(max_usd: float) -> None:
-        """The operator switch: 403 while COPILOT_API_MAX_USD is 0, 422 above it (runs, edits and photos alike)."""
-        if max_usd < 0:
-            raise HTTPException(422, "maxUsd must not be negative")
-        if max_usd > 0 and spend <= 0:
-            raise HTTPException(403, "spending is off on this server: cached answers only (maxUsd 0). "
-                                     "To allow spend set COPILOT_API_MAX_USD in .env (ask the team first)")
-        if max_usd > spend:
-            raise HTTPException(422, f"maxUsd {max_usd} is above the allowed {spend} (COPILOT_API_MAX_USD)")
+        spend_check(max_usd, spend)
 
     # ---------------------------------------------------------------------------------------------- health
 
@@ -290,21 +313,19 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     # ---------------------------------------------------------------------------------------------- refine
 
-    def refined(visit_id: str, edits: list, photos: list[Path], log_edits: list[dict], max_usd: float,
-                item_id: str | None) -> dict[str, Any]:
-        """Apply through the per-visit lock; the response every edit endpoint returns."""
+    def refined(visit_id: str, edits: list[dict], photos: list[Path], max_usd: float, item_id: str | None,
+                append: dict | None = None, author: str = "Planner") -> dict[str, Any]:
+        """Apply through the per-visit lock; the response every edit endpoint returns (one snapshot: `filled`, `run`
+        and `costSafety` all come from the new result, taken under the lock that swapped it in)."""
         try:
-            new, report = visits.apply(visit_id, edits, photos, max_usd=max_usd,
-                                       mode="offline" if mode == "offline" else mode, log_edits=log_edits)
+            new, report, summary = visits.apply(visit_id, edits, photos, max_usd=max_usd, append=append, author=author)
         except Busy:
             raise HTTPException(409, f"a run of visit {visit_id} is in progress; edit when it is done") from None
         except NoResult:
             raise HTTPException(409, {"message": "no result yet: run the visit first", "status": "created"}) from None
         if new is None:
             raise HTTPException(422, {"rejected": report.rejected, "rejectedPhotos": report.rejected_photos})
-        state = known(visit_id)
-        summary = visits.summary(state)
-        return {"visitId": visit_id, "status": state.status, "filled": new.filled, "run": summary["run"],
+        return {"visitId": visit_id, "status": summary["status"], "filled": new.filled, "run": summary["run"],
                 "costSafety": summary["run"]["costSafety"],
                 "item": new.filled["items"].get(item_id) if item_id else None, "refine": report.dump()}
 
@@ -317,21 +338,19 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     @app.patch("/api/visits/{visit_id}/items/{item_id}")
     def patch_item(visit_id: str, item_id: str, body: EditIn) -> dict[str, Any]:
-        from copilot.refine import Edit
-
         check_spend(body.maxUsd)
         state = with_result(visit_id)
         if item_id not in {i["id"] for i in state.result.items}:
             raise HTTPException(404, f"no item {item_id} in the checklist of visit {visit_id}")
-        edit = body.edit_dict(item_id)
-        return refined(visit_id, [Edit.from_dict(edit)], [], [edit], body.maxUsd, item_id)
+        return refined(visit_id, [body.edit_dict(item_id)], [], body.maxUsd, item_id)
 
     @app.post("/api/visits/{visit_id}/photos")
     async def add_photos(visit_id: str, photos: Annotated[list[UploadFile] | None, File()] = None,
                          item_id: Annotated[str | None, Form(alias="itemId")] = None,
                          part_id: Annotated[str | None, Form(alias="partId")] = None,
-                         author: Annotated[str, Form()] = "Installer",
-                         max_usd: Annotated[float, Form(alias="maxUsd")] = 0.0) -> dict[str, Any]:
+                         author: Annotated[str, Form(max_length=80)] = "Installer",
+                         max_usd: Annotated[float, Form(alias="maxUsd", allow_inf_nan=False)] = 0.0,
+                         ) -> dict[str, Any]:
         check_spend(max_usd)
         state = with_result(visit_id)
         if state.status in ("queued", "running"):
@@ -349,11 +368,14 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
             raise refuse(problems, [])
         existing = visits.photo_paths(state)
         digests = {hashlib.sha256(p.read_bytes()).hexdigest(): n for n, p in existing.items() if p.is_file()}
+        batch: dict[str, str] = {}
         for name, data, _fmt, _why in checked:
             digest = hashlib.sha256(data).hexdigest()
             if digest in digests:
                 raise HTTPException(409, f"{name} is already in this visit as {digests[digest]}")
-            digests[digest] = name
+            if digest in batch:
+                raise refuse([f"{batch[digest]} and {name} are the same photo; upload it once"], [])
+            batch[digest] = name
         pairs = [(n, FORMAT_OF_SUFFIX.get(p.suffix.lower(), "jpeg")) for n, p in existing.items()]
         names = evidence_names([*pairs, *((re.split(r"[\\/]", name or "")[-1] or "photo", fmt)
                                           for name, _d, fmt, _w in checked)])[len(pairs):]
@@ -363,18 +385,10 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         for new_name, (_name, data, _fmt, _why) in zip(names, checked, strict=True):
             (folder / new_name).write_bytes(data)
             paths.append(folder / new_name)
-        log_edits: list[dict] = []
-        if item_id:
-            from copilot.refine import Edit
-
-            # the slot's current files (the pipeline's or the planner's) plus the new photos
-            slots = ((state.result.filled["items"].get(item_id) or {}).get("value") or {}).get("slots")
-            files = [*(slots.get(part_id, []) if isinstance(slots, dict) else []), *names]
-            log_edits = [{"itemId": item_id, "author": author, "value": {"slots": {part_id: files}},
-                          "status": "filled", "note": None}]
-        edits = [Edit.from_dict(e) for e in log_edits] if log_edits else []
+        # the slot intent is logged as an append and resolved on the current result inside the visit lock
+        append = {"itemId": item_id, "partId": part_id, "files": names} if item_id else None
         try:
-            out = await run_in_threadpool(refined, visit_id, edits, paths, log_edits, max_usd, item_id)
+            out = await run_in_threadpool(refined, visit_id, [], paths, max_usd, item_id, append, author)
         except HTTPException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
