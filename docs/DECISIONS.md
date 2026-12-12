@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — D9 email intake: read the normal inbox, filter by subject, match the visit by what the email names
+
+- **Decided:** the backend reads one mailbox over IMAP (Gmail app password, read-only, emails stay unread), only emails since `EMAIL_SINCE` and only subjects containing `EMAIL_SUBJECT_FILTER` (Gmail filters server-side, so other emails are never downloaded). The visit comes from the email itself: exactly one visit's family name or street by code ($0, "Mühlbach 3" also matches "Am Mühlbach 3"); with `EMAIL_REVIEW_UNMATCHED=true` the text model may name a visit, accepted only with quotes code finds in the email that name that visit; otherwise the email waits under "Unassigned emails" on the board. With review off, non-matching emails are ignored and never sent to a model. Email submissions belong to one mailbox owner and show on every browser session's page for their visit.
+- **Why:** the user wants to use their normal inbox and have relevant emails reach the website without typing codes; homeowner emails name their street or family, not an id. Flag, never invent: no proof means a person picks the visit.
+- **Rejected:** a code per visit in the address (`you+<visit>@gmail.com`) or the subject (people must keep it intact); a Gmail label and filter (extra Gmail setup the user did not want); matching by sender address (visits do not store the homeowner's email); the Gmail API with OAuth (a Google Cloud project for a local demo); reading the whole inbox with the model (private emails would go to OpenAI).
+- Owner: D9 (`feat/D9-email-intake`).
+
 ## 2026-12-12 — D7 intake stores pending evidence before processing
 
 - **Decided:** FastAPI stores each channel's submissions in the same SQLite feed with original media in the API's existing output tree. A private browser session scopes each visit page's feed. WhatsApp joins it with an expiring single-use link. Structured Responses and transcription reuse the budgeted LLM wrapper.
