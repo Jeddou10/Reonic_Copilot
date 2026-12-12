@@ -17,7 +17,7 @@ import {
   nothingToAnalyse, photoCheckState, sendPhotosLabel,
 } from './api-client.js';
 import { audioExtension, captureName, clock, isAudioFile, pickAudioMime, stamp } from './upload-files.js';
-import { changedKeys, fieldsFromRun, flagsView, updatesFromRun } from './run-adapter.js';
+import { changedKeys, conflictSides, dedupeItems, fieldsFromRun, flagsView, groupMissingPhotos, levelCounts, missingPhotoLabel, splitFlagText, stripRawKeys, updatesFromRun } from './run-adapter.js';
 import { itemSlots } from './checklist-model.js';
 import { applyUpdate } from './visit-updates.js';
 
@@ -223,7 +223,52 @@ await check('flags view: by level, linked to items and evidence, item-less flags
   // Ids the checklist does not know are kept, with no title.
   assert.deepEqual(conflict.items.map((item) => item.title), [null, null]);
   assert.deepEqual(view.followUps, [{ audience: 'homeowner', questions: [{ question: 'Have you received another offer for this system?', items: [{ itemId: 'b9ff8b42-c19f-4c29-977e-0a5eaaf41984', id8: 'b9ff8b42', title: items.get('b9ff8b42').title }] }] }]);
-  assert.deepEqual(flagsView({ items: {} }, template), { levels: [], count: 0, followUps: [], followUpCount: 0 });
+  assert.deepEqual(flagsView({ items: {} }, template), { levels: [], count: 0, counts: { all: 0, high: 0, medium: 0, low: 0 }, followUps: [], followUpCount: 0 });
+  assert.deepEqual(view.counts, { all: 3, high: 1, medium: 1, low: 1 });
+  assert.equal(conflict.headline, 'Sources disagree');
+  assert.deepEqual(view.levels[1].cards, [{ kind: 'flag', flag: conflict }]);
+});
+
+await check('flags panel display: headline and detail, conflict sides, raw keys, item dedupe, missing photos, counts', () => {
+  assert.equal(stripRawKeys('Sources disagree on the heating type (heating.type): oil vs gas.'), 'Sources disagree on the heating type: oil vs gas.');
+  assert.equal(stripRawKeys('Meter reading (meter.reading_1_8_0) missing (not confirmed).'), 'Meter reading missing (not confirmed).');
+  assert.deepEqual(splitFlagText('Sources disagree on the heating type (heating.type): oil vs gas.'),
+    { headline: 'Sources disagree on the heating type', detail: '', sides: ['oil', 'gas'] });
+  assert.deepEqual(splitFlagText('Sources disagree on the tile type (roof.tile_type): corrugated_fibre_cement vs frankfurt_pan vs beaver_tail.').sides,
+    ['corrugated fibre cement', 'frankfurt pan', 'beaver tail']);
+  assert.deepEqual(splitFlagText('Meter cabinet replacement likely: din rail breakers, ferraris meter.'),
+    { headline: 'Meter cabinet replacement likely', detail: 'Din rail breakers, ferraris meter.', sides: [] });
+  // A colon inside parentheses does not split; a sentence end does.
+  assert.deepEqual(splitFlagText('Possible asbestos roof (not confirmed: unclear). Do not drill.'),
+    { headline: 'Possible asbestos roof (not confirmed: unclear)', detail: 'Do not drill.', sides: [] });
+  assert.deepEqual(splitFlagText('Passage not measured (width and height).'), { headline: 'Passage not measured (width and height)', detail: '', sides: [] });
+  assert.deepEqual(conflictSides('8 m estimated on a photo. Under 10 m vs 14 m'), []);
+  // The main fuse disagreement is one sentence, not "the readings disagree (35" vs "50)".
+  assert.deepEqual(splitFlagText('Main fuse rating unclear: the readings disagree (35 vs 50)'),
+    { headline: 'Main fuse rating unclear', detail: 'The readings disagree (35 vs 50)', sides: [] });
+  // Abbreviations and URLs do not end the headline.
+  assert.equal(splitFlagText('Fuse 35 A vs. 50 A: check on site.').headline, 'Fuse 35 A vs. 50 A');
+  assert.equal(splitFlagText('Check e.g. the chimney. Then the roof.').headline, 'Check e.g. the chimney');
+  assert.equal(splitFlagText('Distance approx. 8 m: measure it.').headline, 'Distance approx. 8 m');
+  assert.equal(splitFlagText('See https://x/a: the guide.').headline, 'See https://x/a');
+  // Two different linkable items with the same title both stay.
+  assert.deepEqual(dedupeItems([{ title: 'Meter number', linked: true, key: 'a' }, { title: 'Meter number', linked: true, key: 'b' }, { title: 'Meter number', linked: false }]).map((entry) => entry.key),
+    ['a', 'b']);
+  assert.deepEqual(dedupeItems([{ title: 'Photo of meter 1.8.0', linked: false, n: 1 }, { title: 'Tile type', linked: true }, { title: 'Photo of meter 1.8.0', linked: true, n: 2 }, { title: 'Tile type', linked: false }]),
+    [{ title: 'Photo of meter 1.8.0', linked: true, n: 2 }, { title: 'Tile type', linked: true }]);
+  assert.deepEqual(missingPhotoLabel('Required photo missing: Photos of the solar thermal system: Solar thermal system, outside view (double-checked with the strong model).'),
+    { section: 'Photos of the solar thermal system', item: 'Solar thermal system, outside view', doubleChecked: true });
+  const flags = [
+    { id: 'a', level: 'medium', text: 'Required photo missing: A: one.' },
+    { id: 'b', level: 'medium', text: 'Main fuse rating unknown.' },
+    { id: 'c', level: 'medium', text: 'Required photo missing: B: two.' },
+    { id: 'd', level: 'low', text: 'Passage not measured.' },
+  ];
+  const cards = groupMissingPhotos(flags.slice(0, 3));
+  assert.deepEqual(cards.map((card) => card.kind), ['missing-photos', 'flag']);
+  assert.deepEqual(cards[0].flags.map((flag) => [flag.id, flag.photo.item]), [['a', 'one'], ['c', 'two']]);
+  assert.deepEqual(groupMissingPhotos(flags.slice(0, 2)).map((card) => card.kind), ['flag', 'flag']);
+  assert.deepEqual(levelCounts(flags), { all: 4, high: 0, medium: 3, low: 1 });
 });
 
 await check('a refine result swaps in without a reset: only the edited keys change', () => {

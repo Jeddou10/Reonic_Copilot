@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Flags panel redesigned as a dashboard (D3)
+
+- **Decided:** the "Flags and follow-ups" section stays between the overview and the checklist but becomes a dashboard: level filter chips in the header (All/High/Medium/Low), flags in a 2-column grid of compact cards (category icon, bold headline up to the first colon, one detail line, conflict sides as pills, a next-step row, item chips deduplicated by title, up to 3 photos and one quote with the rest behind "+N"), two or more "Required photo missing" flags of one level as one "Missing photos" card, low flags collapsed when high or medium ones exist, and the follow-up questions in a sticky side panel by audience with page-only "asked" checkboxes and "Copy questions". Raw topic keys such as " (roof.tile_type)" are stripped from the shown text only.
+- **Why:** the user found the old panel hard to scan (full-width cards, everything the same weight, raw keys, the same item listed twice, three near-identical missing-photo cards).
+- **Rejected:** changing the flag text in the backend (an eval keyword reads the raw text); moving the panel elsewhere (it is step 5 of the demo video).
+- Owner: D3 frontend (`feat/D3-flags-panel`).
+
 ## 2026-12-12 — Files can be added to a visit at any time: "Add to this visit" and an empty visit (D3)
 
 - **Decided:**

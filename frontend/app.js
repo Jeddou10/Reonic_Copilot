@@ -6,7 +6,7 @@ import { mountHouse } from './house-model.js';
 import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
 import { componentSummary } from './component-summaries.js';
 import { simulateExtraction } from './fake-extract.js';
-import { changedKeys, fieldsFromRun, flagsView, installerEdits, updatesFromRun, voiceNotesOf } from './run-adapter.js';
+import { changedKeys, dedupeItems, fieldsFromRun, flagsView, installerEdits, updatesFromRun, voiceNotesOf } from './run-adapter.js';
 import { audioExtension, captureName, clock as timerText, downscale, isAudioFile, pickAudioMime } from './upload-files.js';
 import {
   ApiError, addedText, apiVisitRecord, checkJsonFile, createClient, editBody, freshApiId, hasFiles, hasInputs, inputsOf, mergeInputs,
@@ -842,73 +842,216 @@ function renderOverview() {
 
 const flagsSection = document.querySelector('#flags');
 const flagsContent = document.querySelector('#flags-content');
+const flagsFilter = flagsSection.querySelector('.flags-filter');
 const flagsNav = navigation.querySelector('a[href="#flags"]');
 const LEVEL_NAMES = { high: 'High', medium: 'Medium', low: 'Low' };
 const CATEGORY_NAMES = { missing: 'Missing', conflict: 'Conflict', overlooked: 'Overlooked', quality: 'Photo quality', safety: 'Safety' };
+const CATEGORY_ICONS = { missing: 'help', conflict: 'swap', overlooked: 'eye', quality: 'camera', safety: 'alert' };
+Object.assign(icons, {
+  swap: '<path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/>',
+  'arrow-right': '<path d="M4 12h15m-5-5 5 5-5 5"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+});
+// Page-only state: the level filter, the low flags shown, the questions ticked as asked.
+const flagsState = { view: null, filter: 'all', lowOpen: false, questionsOpen: null, asked: new Set() };
+const countOf = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // The checklist rows a flag or question names: a link that opens the row in the detail panel.
+// The same title named twice (one linkable, one not) shows once.
 function itemLinks(items) {
-  return items.map((target) => {
+  const entries = items.map((target) => {
     const entry = [...model.answers, ...model.signatures].find((candidate) => candidate.id8 === target.id8);
-    const text = target.title ?? entry?.label ?? `Item ${target.id8}`;
-    if (!entry) return element('span', 'flag-item is-plain', text);
-    return detailLink({ slug: entry.component }, 'flag-item', text, entry.key);
+    return { entry, title: target.title ?? entry?.label ?? `Item ${target.id8}`, linked: Boolean(entry), key: entry?.key };
   });
+  return dedupeItems(entries).map(({ entry, title }) => (entry
+    ? detailLink({ slug: entry.component }, 'flag-item', title, entry.key)
+    : element('span', 'flag-item is-plain', title)));
 }
 
+// Up to 3 photos and one quote on one row; the rest behind "+N".
 function flagEvidence(flag) {
-  const photos = flag.photos.slice(0, 4).map((file) => {
-    const source = { src: apiPhotoSrc()(file), alt: `Photo for the flag: ${flag.text}` };
+  const photo = (file) => {
+    const source = { src: apiPhotoSrc()(file), alt: `Photo for the flag: ${flag.headline}` };
     const open = button('flag-photo', () => openEvidence(CATEGORY_NAMES[flag.category] ?? 'Flag', { image: source }), image(source, 'lazy'));
     open.setAttribute('aria-label', `Enlarge photo ${file}`);
     return open;
-  });
-  const quotes = flag.segments.filter((index) => transcript.segments[index]).slice(0, 2).map((index) => {
+  };
+  const quote = (index) => {
     const segment = transcript.segments[index];
-    const quote = button('quote-link', () => openTranscript(index),
+    const link = button('quote-link', () => openTranscript(index),
       icon('quote'), element('span', 'quote-text', segment.text), element('span', 'quote-meta', spokenAt(segment)));
-    quote.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
-    return quote;
-  });
+    link.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
+    return link;
+  };
+  const segments = flag.segments.filter((index) => transcript.segments[index]);
   const memos = (flag.voiceNotes ?? []).map((note) => memoFigure(note, 'flag-memo'));
-  return photos.length || quotes.length || memos.length ? element('div', 'flag-evidence', ...photos, ...quotes, ...memos) : null;
+  const shown = [...flag.photos.slice(0, 3).map(photo), ...segments.slice(0, 1).map(quote)];
+  if (!shown.length && !memos.length) return null;
+  const extra = Math.max(0, flag.photos.length - 3) + Math.max(0, segments.length - 1);
+  const more = extra ? button('flag-more', () => {
+    const rest = [...flag.photos.slice(3).map(photo), ...segments.slice(1).map(quote)];
+    more.replaceWith(...rest);
+    rest[0]?.focus();
+  }, `+${extra}`) : null;
+  more?.setAttribute('aria-label', `Show ${extra} more ${extra === 1 ? 'photo or quote' : 'photos and quotes'}`);
+  return element('div', 'flag-evidence', ...shown, more, ...memos);
 }
 
-function flagRow(flag) {
+function flagTop(category, level, iconName = CATEGORY_ICONS[category] ?? 'alert') {
+  return element('div', 'flag-top',
+    element('span', `flag-icon flag-icon-${category}`, icon(iconName)),
+    element('span', 'flag-category', CATEGORY_NAMES[category] ?? category ?? 'Flag'),
+    element('span', `flag-level flag-level-${level}`, LEVEL_NAMES[level]));
+}
+
+function flagNext(action) {
+  return action ? element('p', 'flag-next', icon('arrow-right'), element('span', '', element('span', 'visually-hidden', 'Next step: '), action)) : null;
+}
+
+function flagCard(flag) {
   const links = itemLinks(flag.items);
+  const sides = flag.sides.flatMap((side, i) => [i ? element('span', 'flag-vs', 'vs') : null, element('span', 'flag-side', side)]);
   return element('li', `flag flag-${flag.level}`,
-    element('p', 'flag-head',
-      element('span', `flag-level flag-level-${flag.level}`, LEVEL_NAMES[flag.level]),
-      element('span', 'flag-category', CATEGORY_NAMES[flag.category] ?? flag.category ?? '')),
-    element('p', 'flag-text', flag.text),
-    flag.action ? element('p', 'flag-action', element('strong', '', 'Next: '), flag.action) : null,
-    links.length ? element('p', 'flag-items', element('span', 'flag-items-label', 'Checklist:'), ...links) : null,
+    flagTop(flag.category, flag.level),
+    element('h4', 'flag-title', flag.headline),
+    sides.length ? element('p', 'flag-sides', ...sides) : flag.detail ? element('p', 'flag-detail', flag.detail) : null,
+    flagNext(flag.action),
+    links.length ? element('div', 'flag-items', ...links) : null,
     flagEvidence(flag));
+}
+
+// Two or more "Required photo missing" flags of one level as one card, a row per photo.
+function missingPhotosCard(card) {
+  const actions = [...new Set(card.flags.map((flag) => flag.action).filter(Boolean))];
+  const checked = card.flags.every((flag) => flag.photo.doubleChecked);
+  const row = (flag) => {
+    const entry = flag.items.length === 1 ? [...model.answers, ...model.signatures].find((candidate) => candidate.id8 === flag.items[0].id8) : null;
+    const name = entry ? detailLink({ slug: entry.component }, 'missing-photo-name flag-item', flag.photo.item, entry.key) : element('span', 'missing-photo-name', flag.photo.item);
+    const links = flag.items.length > 1 ? itemLinks(flag.items) : [];
+    return element('li', 'missing-photo',
+      icon('camera'),
+      element('span', 'missing-photo-text', name, flag.photo.section ? element('span', 'missing-photo-section', flag.photo.section) : null,
+        links.length ? element('span', 'flag-items', ...links) : null,
+        actions.length > 1 && flag.action ? element('span', 'missing-photo-section', flag.action) : null),
+      flagEvidence(flag));
+  };
+  return element('li', `flag flag-${card.level} flag-missing-photos`,
+    flagTop('missing', card.level, 'camera'),
+    element('h4', 'flag-title', `Missing photos (${card.flags.length})`),
+    checked ? element('p', 'flag-detail', 'Required photos not found; double-checked with the strong model.') : null,
+    element('ul', 'missing-photo-list', ...card.flags.map(row)),
+    actions.length === 1 ? flagNext(actions[0]) : null);
+}
+
+function renderFlagList() {
+  const { view, filter } = flagsState;
+  const main = flagsContent.querySelector('.flags-main');
+  if (!view || !main) return;
+  const levels = view.levels.filter((group) => filter === 'all' || group.level === filter);
+  const collapseLow = filter === 'all' && !flagsState.lowOpen && view.levels.some((group) => group.level !== 'low');
+  main.replaceChildren(...(levels.length ? levels.map((group) => {
+    const title = element('h3', 'flag-group-title', element('span', `flag-dot flag-dot-${group.level}`), LEVEL_NAMES[group.level], element('span', 'flag-group-count', String(group.flags.length)));
+    if (group.level === 'low' && collapseLow) {
+      const toggle = button('flags-low-toggle', () => {
+        flagsState.lowOpen = true;
+        renderFlagList();
+        main.querySelector('.flag-group-low .flag')?.querySelector('a, button')?.focus();
+      }, icon('chevron-down'), `Show ${countOf(group.flags.length, 'low flag')}`);
+      toggle.setAttribute('aria-expanded', 'false');
+      return element('section', 'flag-group flag-group-low', title, toggle);
+    }
+    return element('section', `flag-group flag-group-${group.level}`, title,
+      element('ul', 'flag-list', ...group.cards.map((card) => (card.kind === 'missing-photos' ? missingPhotosCard(card) : flagCard(card.flag)))));
+  }) : [element('p', 'section-empty', icon('check'), element('span', '', 'The copilot raised no flags.'))]));
+}
+
+function renderFlagFilter(counts) {
+  if (counts[flagsState.filter] === 0) flagsState.filter = 'all';
+  flagsFilter.hidden = counts.all === 0;
+  flagsFilter.replaceChildren(...['all', 'high', 'medium', 'low'].filter((level) => level === 'all' || counts[level]).map((level) => {
+    const chip = button(`flags-chip flags-chip-${level}`, () => {
+      flagsState.filter = level;
+      for (const other of flagsFilter.children) other.setAttribute('aria-pressed', String(other === chip));
+      renderFlagList();
+    }, level === 'all' ? null : element('span', `flag-dot flag-dot-${level}`), level === 'all' ? 'All' : LEVEL_NAMES[level], element('span', 'flags-chip-count', String(counts[level])));
+    chip.setAttribute('aria-pressed', String(flagsState.filter === level));
+    return chip;
+  }));
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = Object.assign(document.createElement('textarea'), { value: text });
+    area.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(area);
+    area.select();
+    const done = document.execCommand('copy');
+    area.remove();
+    return done;
+  }
+}
+
+// Follow-up questions by audience: tick a question once asked, copy the open ones per group.
+function followUpPanel(view) {
+  const status = element('p', 'visually-hidden', '');
+  status.setAttribute('role', 'status');
+  const groups = view.followUps.map((group) => {
+    const heading = `Ask the ${group.audience}`;
+    const copy = button('follow-up-copy', async () => {
+      const open = group.questions.filter((question) => !flagsState.asked.has(question.question));
+      const list = (open.length ? open : group.questions).map((question, i) => `${i + 1}. ${question.question}`).join('\n');
+      const done = await copyText(`Questions for the ${group.audience}:\n${list}`);
+      copy.replaceChildren(icon(done ? 'check' : 'close'), done ? 'Copied' : 'Copy failed');
+      status.textContent = done ? `${countOf(open.length || group.questions.length, 'question')} for the ${group.audience} copied.` : 'Copying failed.';
+      setTimeout(() => copy.replaceChildren(icon('copy'), 'Copy questions'), 2000);
+    }, icon('copy'), 'Copy questions');
+    copy.setAttribute('aria-label', `Copy the questions for the ${group.audience}`);
+    return element('section', 'follow-up-group',
+      element('div', 'follow-up-head', element('h4', 'follow-up-audience', heading, element('span', 'flag-group-count', String(group.questions.length))), copy),
+      element('ul', 'follow-up-list', ...group.questions.map((question) => {
+        const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: flagsState.asked.has(question.question) });
+        const row = element('li', `follow-up${box.checked ? ' is-asked' : ''}`);
+        box.addEventListener('change', () => {
+          if (box.checked) flagsState.asked.add(question.question);
+          else flagsState.asked.delete(question.question);
+          row.classList.toggle('is-asked', box.checked);
+        });
+        box.setAttribute('aria-label', `Asked: ${question.question}`);
+        const links = itemLinks(question.items);
+        row.append(box, element('div', 'follow-up-body', element('p', 'follow-up-text', question.question), links.length ? element('div', 'flag-items', ...links) : null));
+        return row;
+      })));
+  });
+  const panel = element('details', 'flags-questions',
+    element('summary', '', element('h3', 'flag-group-title', 'Follow-up questions', element('span', 'flag-group-count', String(view.followUpCount))), icon('chevron-down')),
+    element('div', 'flags-questions-body', ...groups, status));
+  panel.open = flagsState.questionsOpen ?? window.matchMedia('(min-width: 1100px)').matches;
+  panel.addEventListener('toggle', () => { flagsState.questionsOpen = panel.open; });
+  return panel;
 }
 
 // Drawn from the copilot's latest result; hidden on pages without one (recorded sample, ?live).
 function renderFlags() {
   const view = api.filled ? flagsView(api.filled, template) : null;
+  flagsState.view = view;
   flagsSection.hidden = !view;
   flagsNav.hidden = !view;
   if (!view) return;
-  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const byLevel = view.levels.map((group) => `${group.flags.length} ${LEVEL_NAMES[group.level].toLowerCase()}`).join(', ');
-  flagsSection.querySelector('.flags-summary').textContent = `${plural(view.count, 'flag')}${byLevel ? ` (${byLevel})` : ''} · ${plural(view.followUpCount, 'follow-up question')}`;
-  const levels = view.levels.map((group) => element('section', 'flag-group',
-    element('h3', 'flag-group-title', `${LEVEL_NAMES[group.level]} (${group.flags.length})`),
-    element('ul', 'flag-list', ...group.flags.map(flagRow))));
-  const questions = view.followUps.length ? element('section', 'flag-group follow-ups',
-    element('h3', 'flag-group-title', `Follow-up questions (${view.followUpCount})`),
-    ...view.followUps.map((group) => element('div', 'follow-up-group',
-      element('h4', 'follow-up-audience', `Ask the ${group.audience}`),
-      element('ul', 'follow-up-list', ...group.questions.map((question) => {
-        const links = itemLinks(question.items);
-        return element('li', 'follow-up', element('p', '', question.question), links.length ? element('p', 'flag-items', ...links) : null);
-      }))))) : null;
-  flagsContent.replaceChildren(...(levels.length || questions
-    ? [...levels, questions].filter(Boolean)
-    : [element('p', 'section-empty', icon('check'), element('span', '', 'The copilot raised no flags and no follow-up questions.'))]));
+  const high = view.counts.high ? ` · ${view.counts.high} high, start there` : '';
+  flagsSection.querySelector('.flags-summary').textContent = `${countOf(view.count, 'flag')} to review${high} · ${countOf(view.followUpCount, 'follow-up question')}`;
+  renderFlagFilter(view.counts);
+  if (!view.count && !view.followUps.length) {
+    flagsContent.className = '';
+    flagsContent.replaceChildren(element('p', 'section-empty', icon('check'), element('span', '', 'The copilot raised no flags and no follow-up questions.')));
+    return;
+  }
+  flagsContent.className = view.followUps.length ? 'has-questions' : '';
+  flagsContent.replaceChildren(element('div', 'flags-main'), view.followUps.length ? followUpPanel(view) : null);
+  renderFlagList();
 }
 
 /* ---------- detail panel: everything about one component ---------- */
