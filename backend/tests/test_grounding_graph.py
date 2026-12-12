@@ -113,3 +113,28 @@ def test_domain_rejection_preserves_history_and_is_idempotent():
 def test_impossible_physical_values(topic, value):
     assert domain_error({"topic": topic, "value": value})
     assert domain_error({"topic": "roof.pitch_deg", "value": 45}) is None
+
+
+def test_shared_answer_path_checks_graph_flags_and_recomputes_after_edit():
+    """Integration without raw organizer files or model calls."""
+    from copilot.pipeline import VisitInput, _Timer, answer_and_check
+
+    store = make_store()
+    absent(store)
+    collectors(store)
+    visit = VisitInput("graph-test", {"type": "synthetic", "blocks": []}, [])
+    item_map = ItemTopicMap([])
+    timer = _Timer()
+    checked = answer_and_check(visit, [], item_map, store, [], [], timer)
+    assert [s["stage"] for s in timer.stages] == ["fact_verification", "flag_rules", "grounding", "assembly"]
+    flags = [f for f in checked.flags if f["id"].startswith("graph-")]
+    assert len(flags) == 1
+    assert {e["type"] for e in flags[0]["evidence"]} == {"photo", "transcript"}
+    assert not any(f["id"].startswith("rule-conflict-") for f in checked.flags)
+    assert checked.grounding.summary()["evidenceDropped"] == 0
+    assert checked.verification.summary() == {"rejected": 0, "conflicts": 1}
+
+    assert store.record_user_correction("solar_thermal.present", True, author="planner").ok
+    updated = answer_and_check(visit, [], item_map, store, [], [], _Timer())
+    assert updated.verification.summary()["conflicts"] == 0
+    assert not any(f["id"].startswith("graph-") for f in updated.flags)

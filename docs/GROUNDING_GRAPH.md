@@ -1,6 +1,8 @@
 # A4b: derived evidence graph
 
-This deliberately small extension runs after fact extraction and before C4.
+This deliberately small extension runs after both transcript and photo fact extraction and before C4.
+On planner edits and added photos, Refine reruns it through answer_and_check.
+The audit mutates the Fact Store only by rejecting physically impossible facts; it keeps their history.
 FactStore and its JSON schema remain unchanged. The graph is a point-in-time
 projection of store.snapshot(), built inside grounding; it is not a second
 database or a persisted FactStore field. The run's verification.json is an
@@ -19,7 +21,8 @@ optional diagnostic artifact, not a source of truth.
   over-approximation). No automatic live API or streaming writer yet.
   After C2/C4 land, rebuild after each accepted observation or correction,
   call the real C4 answer writer, run final grounding, and publish changed
-  answers and flags. No new public contract is needed for this PR.
+  answers and flags. The shared Refine path already refreshes graph findings
+  on edits and new photos. No new public contract is needed for this PR.
 - Optional NLI and the previous temporary live renderer are deferred.
 
 ## Evaluation (maximum five metrics)

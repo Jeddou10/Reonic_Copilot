@@ -72,10 +72,17 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     assert stages["grounding"] == "done" and "grounding.json" in names
     assert stages["fact_verification"] == "done" and "verification.json" in names
     assert "evidenceGraph" not in res.store.snapshot()
+    order = list(stages)
+    assert order.index("photo_facts") < order.index("fact_verification") < order.index("item_answering")
+    assert order.index("fact_verification") < order.index("flag_rules") < order.index("grounding")
+    assert stages["flag_rules"] == "done"  # 9 flag rules ran on the (empty) Fact Store
     assert res.run["grounding"]["statusChanged"] == 0 and res.run["grounding"]["evidenceDropped"] == 0
-    # Only Image items are answered today; nothing else is invented.
+    # Only Image items are answered today, plus Signature items as needs_human (9 assembly); nothing else is invented.
     types = {i["type"] for i in res.filled["items"].values()}
-    assert types == {"Image"} and res.run["answeredItems"] == len(res.filled["items"])
+    assert types == {"Image", "Signature"} and res.run["answeredItems"] == len(res.filled["items"])
+    assert all(i["status"] == "needs_human" and i["value"] is None
+               for i in res.filled["items"].values() if i["type"] == "Signature")
+    assert stages["assembly"] == "done" and res.run["checklist"]["segments"] > 0
     # Triage categories reached the Fact Store (announced-photo check).
     assert set(res.store.context.photo_categories) == {"a.jpg", "b.jpg"}
 

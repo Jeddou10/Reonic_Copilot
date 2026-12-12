@@ -99,6 +99,9 @@ class VerificationReport:
     rejected: dict[str, str]
     findings: list[Finding]
 
+    def summary(self) -> dict[str, int]:
+        return {"rejected": len(self.rejected), "conflicts": len(self.findings)}
+
     def dump(self) -> dict:
         return {"rejected": self.rejected, "findings": [f.dump() for f in self.findings],
                 "graph": self.graph.dump()}
@@ -124,7 +127,9 @@ class VerificationReport:
 
 
 def verify_facts(store: FactStore, item_map: ItemTopicMap) -> VerificationReport:
-    """Reject impossible values, then derive a graph from current claims.
+    """Reject impossible values in the Fact Store, then derive a graph from current claims.
+
+    This is a mutating audit: invalid facts are retained as rejected history.
 
     The write gate already verifies source references and quote round-trips.
     Do not repeat its checks or reject a fact awaiting speaker identification.

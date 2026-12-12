@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -17,24 +17,28 @@ class Settings(BaseSettings):
     copilot_vision_model: str = ""
     copilot_text_model: str = ""
     copilot_stt_model: str = ""
+    copilot_stt_price_per_min: float = 0.0
     # USD per 1M tokens for the configured models, copied from the OpenAI pricing page. Without them the cost
     # of a call is unknown, so the LLM wrapper refuses uncached calls (fail closed on the budget).
     copilot_vision_price_in_per_m: float = 0.0
     copilot_vision_price_out_per_m: float = 0.0
     copilot_text_price_in_per_m: float = 0.0
     copilot_text_price_out_per_m: float = 0.0
-    copilot_budget_usd: float = 60.0
+    copilot_text_max_output_tokens: int = 16000
+    """Output cap for structured text calls. Reasoning tokens count against it; a cut-off answer is paid but not
+    cached, so a cap that is too low makes every rerun pay again."""
+    copilot_budget_usd: float = Field(default=60.0, ge=0, allow_inf_nan=False)
     # The cost log lives on each laptop, so the guard only sees local spend: give each machine a share.
-    copilot_machine_budget_usd: float = 15.0
+    copilot_machine_budget_usd: float = Field(default=15.0, ge=0, allow_inf_nan=False)
     copilot_temperature: float | None = None
     """Sent only when set: some models reject a temperature parameter."""
-    copilot_vision_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
+    copilot_vision_reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = None
     """Reasoning effort for the vision model, sent only when set (reasoning models only). Chosen by measurement."""
     # Strong vision model for critical decisions (inspector, missing-photo double-check, retake confirmation).
     copilot_vision_strong_model: str = ""
     copilot_vision_strong_price_in_per_m: float = 0.0
     copilot_vision_strong_price_out_per_m: float = 0.0
-    copilot_vision_strong_reasoning_effort: Literal["none", "minimal", "low", "medium", "high"] | None = None
+    copilot_vision_strong_reasoning_effort: Literal["none", "minimal", "low", "medium", "high", "xhigh"] | None = None
     copilot_cache_dir: Path = REPO_ROOT / ".cache" / "llm"
 
     # Langfuse tracing of pipeline model calls (copilot.llm.tracing). Off unless both keys are set. Use the same
@@ -65,7 +69,7 @@ class Settings(BaseSettings):
 
     @field_validator("copilot_vision_price_in_per_m", "copilot_vision_price_out_per_m", "copilot_text_price_in_per_m",
                      "copilot_text_price_out_per_m", "copilot_vision_strong_price_in_per_m",
-                     "copilot_vision_strong_price_out_per_m", mode="before")
+                      "copilot_vision_strong_price_out_per_m", "copilot_stt_price_per_min", mode="before")
     @classmethod
     def _empty_price_is_unset(cls, v):
         return 0.0 if v in ("", None) else v

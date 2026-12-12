@@ -506,6 +506,16 @@ def flags_and_followups(results: list[SlotResult]) -> tuple[list[dict], list[dic
     return flags, followups
 
 
+def items_by_file(results: list[SlotResult]) -> dict[str, list[str]]:
+    """File -> ids of the Image items it was placed in (used to link flags to photo items)."""
+    out: dict[str, list[str]] = {}
+    for r in results:
+        for p in r.placements:
+            if r.slot.item_id not in out.setdefault(p.file, []):
+                out[p.file].append(r.slot.item_id)
+    return out
+
+
 def slots_by_file(results: list[SlotResult]) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for r in results:

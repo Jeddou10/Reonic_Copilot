@@ -2,12 +2,95 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — A4b integrates after both extractors and on Refine
+
+- **Decided:** run fact_verification after photo and transcript extraction and before C4. On Refine, reuse the same audit in answer_and_check, preserving all C5 flags and final grounding.
+- **Why:** graph constraints must see both modalities and refresh after planner corrections. The existing FactStore and public contracts stay unchanged.
+- **Owner:** A4b, PR #59.
+
 ## 2026-12-12 — A4b scope reduced after C3 review
 
 - **Decided:** keep only the derived graph, physical checks and cross-topic flag in grounding; leave FactStore and contract unchanged. No temporary answer renderer or NLI dependency.
 - **Why:** avoid inverted layering and duplicate C4 behaviour shortly before freeze. Live updates wait for C2/C4 and will use the actual answer writer.
 - **Owner:** A4b, PR #59.
 
+
+## 2026-12-12 — Transcript facts run before photo slots (stage order fix)
+
+- **Decided:** in `run_visit`, stage 5 (transcript facts) now runs right after ingest, before triage and slot assignment. The product-scope topics (`customer.wants_heat_pump`, `customer.wants_pv`) have `sources: ["talk"]`, and slot assignment (stage 3) asks the Fact Store which products were declined; before, it asked before any transcript fact existed, so a declined heat pump still got `missing` heat-pump photo slots with missing-photo flags and follow-ups.
+- **Why:** found by `/fast_check` (#67, major 1). Stage 5 needs only the Fact Store and the transcript; nothing in it reads photos (the announced-photo check reads photo categories lazily on every `claims()` call), and the inspector's prompts do not read the store, so cached model calls stay valid. Declined slots also skip the strong-model double-check (fewer calls).
+- **Rejected:** re-applying the scope to the slot results after stage 5 (the double-check would still spend calls on declined slots, and two places would decide scope).
+- Owner: supervisor session (fast-check follow-up). Test: `backend/tests/test_stage_order.py`.
+
+## 2026-12-12 — Transcript grounding follow-ups: one span one object, context turn checked and kept, measured needs a cue (C2)
+
+- **One quoted span read as two objects is disputed** (`disputed_object`): "35 degrees" cannot be both the main roof and the garage roof. Both readings are held. Two different spans in one turn for two objects are still both kept.
+- **The context turn must be within 3 segments of the evidence and from a mapped speaker** (`context_out_of_reach`). It is kept in the evidence `note` ("context segment N (speaker): text"). Rejected: a second talk evidence entry, because the store's verifier refuses a fact whose quotes span two speakers, and a question from the consultant answered by the homeowner is the normal case.
+- **Voice notes no longer split before** actually, I mean, wait, ich meine, eigentlich, je veux dire and plutôt, so a correction stays in the sentence it corrects.
+- **The neighbour exemption for other-property cues comes from the catalog** (topics whose key names neighbours), not from one hardcoded key.
+- **`measured` from a homeowner or someone else present needs a measuring word** (measured, laser, gemessen, Zollstock, mesuré, قياس, ...) in the turn or its context; otherwise it becomes `stated`. A topic that does not allow `stated` refuses it (`measurement_unverified`). The consultant's own dimensions need no cue, because on site they are read off the tape without saying so.
+- Owner: workstream C (C2).
+
+## 2026-12-12 — Refine: edits are checked user answers, also written to the Fact Store when they name one value; rerun only changed stages (stage 10)
+
+- **Decided:** `copilot.refine.refine(result, edits, new_photos)` works on a `PipelineResult` (which now carries the visit, the flattened items, the item-topic map and the planner's answers). An edit (`filled` with a contract value, or `not_applicable`) is checked against the checklist first (option ids of the item, one option for Radio, Image files of this visit within `maxAttachments`, an author; Signature and display items are not editable); a bad edit is rejected with a reason and changes nothing. An accepted edit becomes the item's answer (evidence `user` with author and time, confidence 1, the replaced answer in `history`) and replaces the computed answer on every later rerun; the latest edit wins. When the item maps to one topic and the edit names exactly one value of it (bool or enum through the item's value map, Freetext on a text topic), it is also recorded with `store.record_user_correction`, so flag rules (and photo slots of a declined product) follow the edit; number ranges and options shared by several values are not turned into a topic value. Photo flags and follow-ups about an item the planner answered are dropped; rule flags are recomputed from the corrected store. Rerun: edits only -> flag rules, grounding, assembly (code, no model call; triage, slots, photo facts `reused`); an edit that changes a product scope -> slot assignment too; new photos -> triage and photo facts on those photos only, slot assignment over all photos (unchanged photos from the LLM cache). The previous result is not changed (the Fact Store is copied). Each refine is saved as `out/runs/<visit>/<time>-refine/` with `refine.json`. `pipeline.answer_and_check` holds stages 8-9 for both `run_visit` and refine (eval unchanged by the refactor).
+- **Why:** the diagram's loop (user edits -> Refine -> rerun what changed) and FACT_STORE.md (user evidence beats every source, latest edit wins). Code stages take milliseconds, so recomputing all flags and items after an edit is simpler and safer than tracking item-level dependencies; model stages are the costly ones and are reused.
+- **Rejected:** writing edits only into the checklist (flags would contradict the planner); guessing a topic value from a range option; rerunning the whole pipeline after every edit (model calls for new photos would be repeated, and edits would need re-applying).
+- **Review fixes:** every edit is a new store fact (setting an earlier value again wins again); items over a whole group of entities (`all meter`) are never written to one entity; an Image edit changes only the photo slots it names (merged over earlier planner edits, applied to a copy of the slot results, so other slots keep their photos and per-slot flags stay right); a slot rerun outside offline mode gets the model checks (cache-only at `max_usd` 0); an edit on an item hidden by a condition is kept in its history and listed in `refine.json` `hiddenEdits`.
+- Owner: stage 10 (supervisor session).
+
+## 2026-12-12 — Transcript grounding: hedges, consultant suggestions, other properties and in-turn corrections (C2, grounding audit of #61)
+
+- **A `stated`/`measured` label is checked against the words just before the quote.** A hedge ("ich glaube", "vielleicht", "about", "environ", "ربما", ...) turns it into `hedged`, so it is capped at 0.45 and goes to a human instead of resolving at 0.7. Topics without `hedged` refuse it (`hedge_needs_review`). Rejected: trusting the model's label (the auditor showed "Ich glaube … vielleicht so 35 Grad" resolving as stated).
+- **A consultant's suggestion is not a statement**: `stated`/`announced` next to "wir würden", "we would", "recommend", "on pourrait", ... is refused (`consultant_suggestion`).
+- **Other-property cues are multilingual and also checked in the context turn** (Nachbar, Bruder, Schwester, voisin, chez mon/ma, الجار/جيران), as well as the English possessives.
+- **A number followed in the same turn by a correction cue and another number is refused** (`corrected_in_turn`): "30 degrees, actually make that 35" keeps only 35. "not" and "instead" are not cues here, because the value before them is the asserted one.
+- Not done here (follow-ups on #61): deduplicating entity variants of one span, distance and speaker checks for the context turn and saving it as evidence, more no-split words in voice notes, the hardcoded neighbour-distance topic key, and requiring a measuring word for `measured`.
+- Owner: workstream C (C2).
+
+## 2026-12-12 — Transcript quantities: separator check by language, larger text output cap (C2, review of #61)
+
+- **The thousands/decimal separator is checked only in turns that read as a comma-decimal language** (`comma_decimal_locale`: umlauts or accents, Arabic script, or common German, French or Spanish words). In English, "4,500 kWh" is 4500 and is recorded. A value that only fits the other reading (4.5) is refused (`english_separator_misread`). Rejected: refusing every comma-grouped number (it lost English consumption values), and trusting the model's reading (it can read "4,500" as 4.5).
+- **The shared round-trip gate stays on for every quote**; only the false positive is removed: a cue word joined by a hyphen ("non-return") is not a negation. Rejected: limiting the gate to non-English quotes, because "48 213" with a plain space is ambiguous in any language.
+- **Text calls get `COPILOT_TEXT_MAX_OUTPUT_TOKENS`, default 16000** (was a fixed 4000). Reasoning tokens count against the cap, and a cut-off answer is paid but not cached, so every rerun paid again. A cut-off now names the setting and is logged as `incomplete` in the cost log. Changing the cap changes the cache key; no paid C2 results were cached yet.
+- Owner: workstream C (C2).
+## 2026-12-12 — Checklist assembly: conditions decided only from final answers, signatures always needs_human (A2)
+
+- **Decided:** `copilot.checklist.engine.assemble` runs as the last stage of `run_visit` (after grounding). It walks the raw checklist in document order (block, segment and item `conditionalAction`; `flatten_checklist` drops block and segment conditions). A condition is decided only from a final answer of its item: `filled` gives the checked parts (Image parts count when they hold a photo), `missing` / `not_applicable` / hidden mean not filled (so hiding cascades). No answer, `needs_human` or `conflict` leave it **undecided**: the dependent item keeps whatever it has and is listed in run.json `checklist.undecidedItems`. Hidden items become `not_applicable` (value null, note naming the condition and the status they had), and flags and follow-ups that only concern hidden items are dropped. Every Signature item is output as `needs_human` with value null and a note naming who signs. A required item that is `missing` and has no follow-up gets one. Items are in checklist order. run.json `checklist` holds the counts and the required-task progress per segment (types.ts: a segment is completed as a whole). No contract change.
+- **Why:** types.ts says hidden elements are not filled and their parts count as not filled; guessing a condition from an unsure answer would hide or show items wrongly. Signatures are given on the device (OUTPUT_CONTRACT). Cache-only eval ($0): 66/66 Signature items right, scored items answered 62 -> 128 of 307, inventions 0, evidence 100%, flags unchanged.
+- **Rejected:** outputting `missing` for every unanswered item (C2/C4 are not built, so it would claim things nobody looked for); typed models for every checklist type (the dicts already match the schema; no gain before the freeze); evaluating conditions on `needs_human` suggestions.
+- **Review fixes:** a controller whose own visibility is still undecided cannot make a condition hold; a `missing` Image item still counts the parts that hold photos; the hidden note names the block or segment that really hid the item.
+- Owner: A2 (supervisor session).
+
+## 2026-12-12 — Flag rules read claims, are scope-aware, and never state an unsure value as fact (C5)
+
+- **Decided:** `copilot.flags.rules` (stage 9, before grounding) raises planner flags from Fact Store claims, one rule per flag id in `contracts/topics.json`, plus a generic conflict flag for any disputed topic no rule covers. A rule fires only when this checklist asks about the topic (an item links it) or, for the main fuse, a heat pump or wallbox is in scope; a declined product raises nothing; safety rules (asbestos, listed building) always fire. Unsure or estimated values are worded "not confirmed" / "about". Evidence comes from the facts behind the claim (both sides of a dispute) and is checked by the grounding verifier; the flag is also linked to the photo items that hold its evidence photos. Thresholds: passage under 70 cm wide or 180 cm high (tower units are ~60 cm wide, 1.7-2.0 m tall; Clivet and Ecoforest data sheets; a guess to confirm with Reonic), neighbour under 10 m (DOMAIN buckets). A not-measured passage is a low reminder. Open questions for the consultant or homeowner become follow-ups.
+- **Why:** the jury's "overlooked" criterion and DOMAIN's flag table; the store already holds the signals from photo facts (cabinet signs, closed cover, distance, asbestos conflicts), and the same rules pick up transcript facts once C2 exists. Cache-only eval ($0): flag recall 15/40 -> 25/40, inventions 0, evidence 100%.
+- **Rejected:** an LLM writing flags (not grounded, costs money); flags keyed to example item ids (any checklist); firing scope-dependent flags on every visit (noise when the product is declined).
+- Owner: C5 (supervisor session).
+
+## 2026-12-12 — Preserve original scripts and verify common written quantities across languages (C6/C2)
+
+- Prompt the recognizer to keep each language's script and retain corrections, and preserve any provider-reported language codes as optional diagnostics. Do not infer language from hints or rewrite recognized evidence. No automatic speaker diarization.
+- The Fact Store reads a separate numeric view for supported digit and unit formats and explicit local correction cues. Examples: `68 Zentimeter` → 68 cm, `0,072` is decimal, and `Kilowattstunden` remains energy rather than power. Withhold unverified unit phrases, ambiguous separators, and localized retractions without a replacement. Written number words are not generally supported outside the existing English parser. Add German recording scripts with a positive memo and a two-speaker transcript case; live testing remains separate.
+
+## 2026-12-12 — Run audio through to the Fact Store (C6/C2)
+
+- Add `--voice-note` to the existing pipeline rather than a second extractor or a separate test command. Ingest writes generated sidecars and registers them under the original audio basename; failures leave the source unregistered. Transcript-only test runs need no checklist and are cache-only by default.
+- Treat the meeting and each audio file as distinct when detecting disagreements across claim clusters. Their facts still share normal talk precedence; no later recording silently supersedes an earlier one.
+
+## 2026-12-12 — Transcript Analyst proposes facts, not answers (C1/C2)
+
+- One meeting-wide speaker pass followed by overlapping extraction windows for each source. Memos keep their own index space and fixed consultant role. Only code constructs evidence and writes via the Fact Store; structured model responses are candidates, not proof.
+- Keep original wording. Check quantities against the focused clause and surrounding turn; hold disagreements about the same excerpt and unverified replacement links rather than let them promote an earlier reading. V1 withholds personal-data topics, reported customer intent from non-homeowners, and known unsupported number formats. The guards are conservative, not a semantic verifier for all languages.
+- Rejected: a single prompt that fills checklist items, a summary as evidence, and keyword retrieval as a condition of examining a turn. Offline tests prove plumbing and specific safeguards; compare windowed and full-meeting prompts on a reviewed gold set before claiming live accuracy.
+
+## 2026-12-12 — Voice notes produce the existing transcript JSON (C6)
+
+- **Decided:** use the current [GPT-Transcribe file API](https://developers.openai.com/api/docs/guides/speech-to-text) for completed single-consultant notes. Keep the recognizer's text unchanged, including language switches, corrections, and hedges; give context about installer terminology without supplying expected answers. Optional language hints are supported, but automatic recognition is the default.
+- **Handoff:** save one segment at the start of the note (no fabricated quote timings), use the existing `voiceNotes` input alongside the meeting transcript, and leave C2 extraction and numeric normalization separate. A verbatim match against the transcript is not proof the recognizer heard the audio correctly.
+- **Rejected:** machine translation or model cleanup before evidence checking; fake timestamps; diarization or a local model dependency for the first single-speaker demo. Verify actual quality with fictional phone memos including code-switching before demoing; mocked tests prove the interface, not recognition accuracy.
+- Owner: workstream C (C6).
 ## 2026-12-12 — Grounding verifier: exact span match, quotes rewritten from the source, status rules in code (A4)
 
 - **Decided:** stage 8 (`copilot.grounding.verify`) checks every answer and flag after they are built. A transcript or voice-note quote is accepted only if it is found as whole words in the cited, contiguous segments (whitespace, case, curly quotes and dashes ignored); the kept quote is then the exact source text and `time` the first segment's time. Photos must be files of the visit, option ids parts of the item (labels rebuilt from the checklist), Image slots parts of the item. Status rules in order: signature -> `needs_human`; filled/conflict without evidence -> `missing`; personal data (title patterns: birth date, bank, power of attorney, ID) without a quote, user edit or document photo -> `needs_human`; broken value or one-sided conflict -> `needs_human`; filled below 0.5 -> `needs_human`. Email evidence is dropped until an email source exists. Every change is reported in `grounding.json`.
