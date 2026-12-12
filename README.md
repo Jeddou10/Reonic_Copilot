@@ -83,6 +83,20 @@ Planner edits: `PATCH /api/visits/<id>/items/<itemId>` with `{"author": "Planner
 `POST /api/visits/<id>/photos` (multipart `photos`, optional `itemId` + `partId`). Both return the updated
 FilledChecklist; edits are kept in `out/visits/<id>/edits.jsonl` and replayed after every run and restart.
 
+### Demo: the API and the VisitLens page together
+
+Two terminals, both cache only ($0). `data/raw/` must be set up (`scripts/setup_data.py`).
+
+```bash
+cd backend && uv run uvicorn copilot.api:app --host 127.0.0.1 --port 8000     # terminal 1: the API
+cd frontend && npm start                                                       # terminal 2: http://localhost:3000
+```
+
+`server.mjs` forwards `/api/health` and `/api/visits*` to the API (another address: `VISITLENS_API=http://host:port`).
+Open a visit on the board (Hoffmann for the demo) and press **Run the copilot**: a new API visit is created from its
+cached test case, run, and the page fills with answers, evidence and the flags panel; edits and "Add photo" go back
+to the API. Without the API the page shows the recorded Becker sample and "Simulate visit" as before.
+
 ## Where to read
 
 | You want | Read |
