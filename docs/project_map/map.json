@@ -1629,8 +1629,13 @@
             {
               "id": "tr.search",
               "title": "Targeted transcript search for open questions",
-              "status": "todo",
-              "task": "C2"
+              "status": "partial",
+              "task": "C2",
+              "detail": "At most two meeting windows for missing transcript questions, scoped to requested entity/topic pairs. Offline coverage; live evaluation and v4 cache refill are pending approval.",
+              "files": ["backend/src/copilot/transcript/search.py", "backend/src/copilot/transcript/prompts/search.md"],
+              "tests": ["backend/tests/test_transcript_completion.py"],
+              "detect": {"grep": "def search_windows", "path": "backend/src/copilot/transcript/search.py"},
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.voice",
