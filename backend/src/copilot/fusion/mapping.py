@@ -3,7 +3,8 @@
 Nothing here knows item ids. For every fillable item of a checklist:
 
 1. **Title hints** (`data/catalog/item_topic_hints.json`): a hint whose title matches exactly or closely names the
-   topics. Close means a long hint title that starts the item title, or a high string similarity.
+   topics. Close means a long hint title that starts the item title, or a high string similarity; for another
+   checklist's own wording, the one same-type hint whose content words the title contains (copilot.fusion.wording).
 2. **Proposer** (optional): for items no hint matches, a callable proposes topics and an option map. In the pipeline it
    is a model call through `copilot.llm`, built with `proposal_prompt`; here it is only an interface.
 3. **Options are read from their texts**: Yes/No for true/false, ranges such as "< 5 m" or "20-50 m" for numbers,
@@ -30,8 +31,10 @@ from copilot.fusion.items import NOT_FROM_FACTS, ItemTopicMap, value_fits
 from copilot.fusion.models import ItemTopicLink
 from copilot.fusion.normalize import band_key, norm_enum, norm_text, parse_band
 from copilot.fusion.topics import Topic, TopicCatalog, default_catalog
+from copilot.fusion.wording import best_match
 
 HINTS_PATH = settings.data_catalog / "item_topic_hints.json"
+EXAMPLE_ITEMS_PATH = settings.data_catalog / "checklist_items.json"
 FILLABLE_FROM_FACTS = {"Radio", "Checkbox", "Freetext"}
 TITLE_SIMILARITY = 0.88
 YES = {"yes", "ja", "true"}
@@ -140,6 +143,21 @@ def match_hint(title: str, hints: list[Hint]) -> tuple[Hint | None, str]:
     return (best, "close") if best is not None and best_score >= TITLE_SIMILARITY else (None, "none")
 
 
+def example_types(path: Path = EXAMPLE_ITEMS_PATH) -> dict[str, set[str]]:
+    """{normalised title: item types} of the example checklist the hints were written for."""
+    out: dict[str, set[str]] = {}
+    for item in json.loads(Path(path).read_text(encoding="utf-8")):
+        out.setdefault(_norm_title(item.get("title", "")), set()).add(item["type"])
+    return out
+
+
+def match_hint_by_words(item: dict, hints: list[Hint], types: dict[str, set[str]]) -> Hint | None:
+    """Fallback for another checklist's wording (copilot.fusion.wording): the one hint whose title's content words the
+    item title contains, among hints written for an item of the same type (a Checkbox never takes a Freetext hint)."""
+    same_type = [(h.title, h) for h in hints if item["type"] in types.get(_norm_title(h.title), {item["type"]})]
+    return best_match(item.get("title", ""), same_type)
+
+
 # ------------------------------------------------------------------------------------------------- options
 
 
@@ -159,6 +177,8 @@ def option_value_map(item: dict, topics: list[Topic], explicit: dict[str, str]) 
     problems: list[str] = []
     for key, text in explicit.items():
         pid = by_text.get(norm_text(text))
+        if pid is None:  # another checklist's label for the same option: 'Hot water tank' for 'Hot water storage tank'
+            pid = best_match(text, [(p["text"], p["id"]) for p in parts], reverse=True)
         if pid is None:
             problems.append(f"{item['title']!r}: option {text!r} not found")
         else:
@@ -223,6 +243,7 @@ def build_item_topic_map(
     """Map every fillable item of a flattened checklist to topics. Invalid links are dropped and reported."""
     catalog = catalog or default_catalog()
     hints = load_hints() if hints is None else hints
+    types = example_types()
     report = MapReport()
     links: list[ItemTopicLink] = []
     used: set[str] = set()
@@ -231,12 +252,15 @@ def build_item_topic_map(
             continue
         label = f"{item['path']} {item['title']}"
         hint, how = match_hint(item["title"], hints)
+        if hint is None and (hint := match_hint_by_words(item, hints, types)) is not None:
+            how = "words"
         if hint is not None:
             used.add(hint.title)
             spec = {"topics": hint.topics, "valueMap": hint.value_map, "entitySelector": hint.entity_selector,
                     "note": hint.note, "onlyIf": hint.only_if,
                     "partialFill": hint.partial_fill}
-            (report.exact if how == "exact" else report.close).append(label + (f" <- {hint.title!r}" if how == "close" else ""))
+            (report.exact if how == "exact" else report.close).append(
+                label + (f" <- {hint.title!r}" + (" (content words)" if how == "words" else "") if how != "exact" else ""))
         elif proposer is not None and (spec := proposer(item, catalog)) and spec.get("topics"):
             report.proposed.append(label)
         else:
