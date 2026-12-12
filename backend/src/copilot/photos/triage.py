@@ -2,7 +2,8 @@
 
 `run(photos)` works offline (code metrics only, category `other`, usable at most `degraded`) so the pipeline can
 include this stage before any model is configured. Pass `classify=` (see `copilot.photos.vision`) to add the
-vision model's category and quality judgement. One failing photo never fails the visit.
+vision model's category and quality judgement. One failing photo never fails the visit: a file that cannot be read
+or decoded is `unusable` with a note, without a model call (ingest normally refuses such files; this is the backstop).
 """
 from __future__ import annotations
 
@@ -14,10 +15,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+import cv2
+
 from copilot.fusion.context import VisitContext
 from copilot.llm.tracing import context_map
 from copilot.photos.models import PhotoAnalysis, PhotoQuality, TriagedBy, TriageVLM
-from copilot.photos.quality import categories_from, compute_metrics, merge
+from copilot.photos.quality import QualityMetrics, categories_from, compute_metrics, merge
 from copilot.photos.taxonomy import FALLBACK
 
 
@@ -38,9 +41,30 @@ class Classification:
 Classifier = Callable[[Path], Classification]
 
 
+def unreadable(path: Path, note: str) -> PhotoAnalysis:
+    """A photo that cannot be read or decoded: unusable, zeroed metrics, fallback category, no model call (sending a
+    broken file to the model is wasted spend). No quality issue is claimed: the note says what is wrong."""
+    try:
+        sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:  # no bytes to hash: use the name, so two unreadable files never share an id
+        sha = hashlib.sha256(f"unreadable:{path.name}".encode()).hexdigest()
+    zero = QualityMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0, 0)
+    return PhotoAnalysis(
+        file=path.name, sha256=sha, category=FALLBACK, categories=[FALLBACK],
+        quality=PhotoQuality(blur_score=0.0, brightness=0.0, metrics=zero.as_dict(), issues=[], usable="unusable",
+                             notes=[note[:300]]),
+        confidence="low",
+    )
+
+
 def analyse(path: Path, classify: Classifier | None = None) -> PhotoAnalysis:
     path = Path(path)
-    metrics = compute_metrics(path)
+    try:
+        metrics = compute_metrics(path)
+    except OSError as exc:  # vanished or locked file
+        return unreadable(path, f"cannot read file ({exc.strerror or type(exc).__name__})")
+    except (ValueError, cv2.error):  # truncated, corrupt or not an image at all
+        return unreadable(path, "cannot decode image")
     result = Classification(vlm=None)
     if classify is not None:
         try:

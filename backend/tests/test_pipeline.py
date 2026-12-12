@@ -98,6 +98,23 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
 
 
 @needs_checklist
+def test_offline_run_survives_an_undecodable_photo(tmp_path):
+    v = visit(tmp_path, ["a.jpg"])
+    bad = tmp_path / "broken.jpg"
+    bad.write_bytes(b"not a jpeg")  # bypasses ingest (which refuses it): triage is the backstop
+    v.photos.append(bad)
+    res = run_visit(v, mode="offline", out_root=tmp_path / "runs")
+    assert res.run["contractErrors"] == []
+    assert all(s["status"] in ("done", "skipped") for s in res.run["stages"])
+    by = {a.file: a for a in res.analyses}
+    assert by["broken.jpg"].quality.usable == "unusable" and by["broken.jpg"].quality.notes == ["cannot decode image"]
+    assert by["a.jpg"].quality.usable == "degraded" and by["a.jpg"].quality.metrics["width"] == 320  # processed normally
+    assert res.run["photos"]["total"] == 2 and res.run["photos"]["unusable"] == 1
+    assert all(p.file != "broken.jpg" for r in res.slots for p in r.placements)  # never placed in a slot
+    assert any(f["category"] == "quality" and "broken.jpg" in f["text"] for f in res.filled["flags"])
+
+
+@needs_checklist
 def test_cascade_run_places_photos_and_flags_gaps(tmp_path):
     llm = FakeLLM()
     res = run_visit(visit(tmp_path, ["roof1.jpg", "misc.jpg"]), mode="cascade", llm=llm, out_root=None)
