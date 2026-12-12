@@ -11,8 +11,13 @@ asked ONLY those topics (`prompts/inspect.md`, structured output `InspectVLM`). 
 - closes the inspector's open questions that a photo said it cannot answer ("cover closed"): they become consultant
   follow-ups instead of a guess.
 
+Model and effort (escalation, `rungs_for`): sol at low effort first; sol at xhigh effort is the stronger step.
+Photos with printed digits and degraded photos in required slots go to xhigh directly; other photos in required slots
+go to xhigh when the low answer is unsure, the model saw a problem on the subject, a topic was not determinable, or
+the call failed. When xhigh fails, the low answer (if any) is used.
+
 A failed or refused call never fails the visit: the photo is listed in the report and gives no facts.
-Which model and why: docs/DECISIONS.md (2026-12-11, vision models; 2026-12-12, photo inspector).
+Which model and why: docs/DECISIONS.md (2026-12-11, vision models; 2026-12-12, photo inspector; 2026-12-12, xhigh).
 """
 from __future__ import annotations
 
@@ -30,7 +35,7 @@ from copilot.config import settings
 from copilot.fusion import FactStore
 from copilot.fusion.models import PhotoIssue
 from copilot.fusion.topics import Topic, TopicCatalog
-from copilot.llm import BudgetExceeded, LLMConfigError, Prompt, load_prompt
+from copilot.llm import BudgetExceeded, LLMConfigError, Prompt, Rung, Step, load_prompt, run_cascade
 from copilot.photos.models import Confidence, PhotoAnalysis
 from copilot.photos.panels import PanelChecker, PanelVerdict, panel_checker
 
@@ -85,6 +90,11 @@ PANEL_DETAIL_TOPICS = {"solar_thermal.collector_count": "solar_thermal"}
 CROP_PAD = 0.15  # extra margin around a region before the second read
 CROP_MIN_PX = 256
 
+# Escalation (decided with the user, DECISIONS 2026-12-12). Measured on the 46 catalog photos: xhigh read 3/3 meter
+# readings (low: 2 + 1 caught by the second read) at about 3x the cost; gpt-5.5-pro was no better at 25x.
+XHIGH = "xhigh"
+OUTPUT_TOKENS = {None: 6000, XHIGH: 16000}  # xhigh reasoning truncated one answer at 6000
+
 
 # ---------------------------------------------------------------------------------- what the model returns
 # No defaults: structured outputs need every field present.
@@ -135,6 +145,8 @@ class PhotoReport:
     not_determinable: list[dict[str, str]] = field(default_factory=list)
     second_reads: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
+    steps: list[dict[str, Any]] = field(default_factory=list)
+    """One entry per model call of the escalation (rung, effort, cost, why it escalated)."""
     panel_check: str | None = None
     """The panel check's verdict when the photo claimed PV modules or solar collectors."""
     usd: float = 0.0
@@ -143,7 +155,7 @@ class PhotoReport:
     def dump(self) -> dict[str, Any]:
         return {"file": self.file, "topics": self.topics, "recorded": self.recorded, "refused": self.refused,
                 "notDeterminable": self.not_determinable, "secondReads": self.second_reads, "error": self.error,
-                "panelCheck": self.panel_check,
+                "panelCheck": self.panel_check, "steps": self.steps,
                 "usd": round(self.usd, 5), "cacheHit": self.cache_hit}
 
 
@@ -164,6 +176,8 @@ class InspectReport:
                 "refused": sum(len(p.refused) for p in self.photos),
                 "secondReads": sum(len(p.second_reads) for p in self.photos),
                 "failed": [p.file for p in self.photos if p.error],
+                "escalated": [p.file for p in self.photos if any(s.get("escalatedBecause") for s in p.steps)],
+                "xhigh": sum(any(s.get("effort") == XHIGH for s in p.steps) for p in self.photos),
                 "unanswerable": len(self.unanswerable), "usd": round(sum(p.usd for p in self.photos), 4)}
 
 
@@ -302,29 +316,83 @@ def adjust_for_panels(facts: list[InspectFact], v: PanelVerdict, asked: set[str]
     return out, dropped
 
 
+# ---------------------------------------------------------------------------------- escalation (code only)
+
+def rungs_for(analysis: PhotoAnalysis, topics: list[str], required: bool) -> list[Rung]:
+    """Which calls to make, in order. Printed digits need pixels; everything else is read at the triage size (about
+    half the image tokens). The xhigh rung uses the same image as the low one: only the reasoning effort changes.
+
+    - digits (meter, main fuse label): xhigh first, low only if xhigh fails;
+    - required slot, photo degraded by triage (blur, dark, glare...): the same;
+    - required slot otherwise: low first, xhigh when `doubts` finds a reason;
+    - not in a required slot: low only."""
+    digits = any(t in DIGIT_WHAT for t in topics)
+    size: dict[str, Any] = {"long_side": 1536, "detail": "high"} if digits else {"long_side": 1024, "detail": "auto"}
+    low, xhigh = Rung("sol-low", strong=True, **size), Rung("sol-xhigh", strong=True, effort=XHIGH, **size)
+    if digits or (required and analysis.quality.usable == "degraded"):
+        return [xhigh, low]
+    return [low, xhigh] if required else [low]
+
+
+def doubts(vlm: InspectVLM, asked: set[str]) -> str | None:
+    """Why a low-effort answer is not good enough (None: accept it): an answer below high certainty, a problem the
+    model saw on the subject, or an asked topic it could not determine."""
+    why = []
+    unsure = sorted({f.topic for f in vlm.facts if f.topic in asked and f.certainty != "high"})
+    if unsure:
+        why.append("unsure about " + ", ".join(unsure))
+    if vlm.subject_issues:
+        why.append("subject " + ", ".join(dict.fromkeys(vlm.subject_issues)))
+    unknown = sorted({n.topic for n in vlm.not_determinable if n.topic in asked})
+    if unknown:
+        why.append("could not determine " + ", ".join(unknown))
+    return "; ".join(why) or None
+
+
+def inspect_judge(rungs: list[Rung], asked: set[str]):
+    """An xhigh answer, or the last rung's answer, is always accepted; a low answer only without doubts."""
+    def judge(steps: list[Step]) -> str | None:
+        if steps[-1].rung.effort == XHIGH or len(steps) == len(rungs):
+            return None
+        return doubts(steps[-1].parsed, asked)
+    return judge
+
+
 # ---------------------------------------------------------------------------------- run
 
 def inspect_photo(analysis: PhotoAnalysis, path: Path, topics: list[str], store: FactStore, llm: Any,
-                  crop_dir: Path, lock: Any, panel_check: PanelChecker | None = None) -> PhotoReport:
+                  crop_dir: Path, lock: Any, panel_check: PanelChecker | None = None,
+                  required: bool = True) -> PhotoReport:
     rep = PhotoReport(file=analysis.file, topics=topics)
     prompt = inspect_prompt(analysis, topics, store.catalog)
-    # printed digits need pixels; everything else is read at the triage size (about half the image tokens)
-    digits = any(t in DIGIT_WHAT for t in topics)
+    asked = set(topics)
+    rungs = rungs_for(analysis, topics, required)
+
+    def call(rung: Rung):
+        try:
+            return llm.vision_json(stage="inspect", prompt=prompt, image_path=path, schema=InspectVLM,
+                                   strong=rung.strong, effort=rung.effort, long_side=rung.long_side,
+                                   detail=rung.detail, max_output_tokens=OUTPUT_TOKENS[rung.effort])
+        except BudgetExceeded as e:
+            if rung is rungs[0]:
+                raise
+            raise RuntimeError(f"not asked: {e}") from e  # keep the answer we already have
+
     try:
-        r = llm.vision_json(stage="inspect", prompt=prompt, image_path=path, schema=InspectVLM, strong=True,
-                            long_side=1536 if digits else 1024, detail="high" if digits else "auto",
-                            max_output_tokens=6000)
+        res = run_cascade(rungs, call, inspect_judge(rungs, asked))
     except (BudgetExceeded, LLMConfigError) as e:
         rep.error = f"not inspected: {e}"
         return rep
-    except Exception as e:  # noqa: BLE001 - one photo never fails the visit
-        rep.error = f"inspector call failed: {type(e).__name__}: {e}"[:300]
+    rep.steps = [s.summary() for s in res.steps]
+    rep.usd += res.usd
+    step = res.accepted or res.last_answer
+    if step is None or step.result is None:
+        rep.error = "inspector call failed: " + "; ".join(s.error or "" for s in res.steps)[:300]
         return rep
-    rep.usd += r.usd
-    rep.cache_hit = r.cache_hit
+    r = step.result
+    rep.cache_hit = all(s.result.cache_hit for s in res.steps if s.result is not None)
     vlm: InspectVLM = r.parsed
     quality = photo_quality(analysis, vlm)
-    asked = set(topics)
     rep.not_determinable = [{"topic": n.topic, "reason": n.reason} for n in vlm.not_determinable if n.topic in asked]
 
     facts = list(vlm.facts)
@@ -450,8 +518,12 @@ def close_unanswerable(store: FactStore, reports: list[PhotoReport]) -> list[dic
 
 
 def run(analyses: list[PhotoAnalysis], store: FactStore, photo_paths: Mapping[str, Path], llm: Any, *,
-        workers: int = 4, crop_dir: Path | None = None, panel_check: PanelChecker | None = None) -> InspectReport:
-    """Inspect every usable photo that has photo topics; write facts; infer; close unanswerable questions."""
+        workers: int = 4, crop_dir: Path | None = None, panel_check: PanelChecker | None = None,
+        required_files: set[str] | None = None) -> InspectReport:
+    """Inspect every usable photo that has photo topics; write facts; infer; close unanswerable questions.
+
+    `required_files`: photos placed in a required checklist slot (they may escalate to xhigh, see `rungs_for`).
+    None treats every photo as required (the catalog eval has no checklist)."""
     import threading
 
     lock = threading.Lock()
@@ -470,7 +542,9 @@ def run(analyses: list[PhotoAnalysis], store: FactStore, photo_paths: Mapping[st
             todo.append((a, topics))
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         reports = list(pool.map(lambda t: inspect_photo(t[0], Path(photo_paths[t[0].file]), t[1], store, llm,
-                                                         crop_dir, lock, panel_check), todo))
+                                                         crop_dir, lock, panel_check,
+                                                         required_files is None or t[0].file in required_files),
+                                    todo))
     inferred = infer_cabinet_replacement(store)
     unanswerable = close_unanswerable(store, reports)
     return InspectReport(reports, skipped, inferred, unanswerable)
