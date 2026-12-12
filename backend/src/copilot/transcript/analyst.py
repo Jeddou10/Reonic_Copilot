@@ -16,7 +16,7 @@ from copilot.fusion.localized import (
     needs_quantity_review,
 )
 from copilot.fusion.models import Evidence, ExtractedBy, FactIn, SpeakerRoleName
-from copilot.fusion.normalize import norm_text, roundtrip_readings
+from copilot.fusion.normalize import SPELLING_LEADS, SPELLING_WORDS, norm_text, roundtrip_readings
 from copilot.llm import LLM, BudgetExceeded, LLMConfigError, load_prompt
 from copilot.llm.client import LLMTextError
 from copilot.transcript.models import FactBatch, FactCandidate, RoleBatch
@@ -248,9 +248,21 @@ def _id_cued(turn: Turn, context: tuple[Turn, int] | None, allowed: dict[str, Tu
             and any(METER_WORD.search(t.text) for t in [*talk, *near]))
 
 
+SPELLED_AS = re.compile(r"\b([^\W\d_])\b,?\s+(?:as in|" + "|".join(sorted(SPELLING_LEADS)) + r"),?\s+([^\W\d_]+)",
+                        re.IGNORECASE)
+"""A letter confirmed with a spelling-alphabet word: "O, like Otto", "L as in Ludwig" (fusion SPELLING_WORDS only)."""
+ID_CONFIRMED = re.compile(r"^\W*(?:(?:yes|ja|right|okay|ok)\W+)*(?:(?:it|that|this)\s+)?(?:matches|is correct|stimmt)\W*$|"
+                          r"^\W*(?:they(?:'re| are)|these are|those are|it'?s|that'?s)\s+(?:all\s+)?"
+                          r"(?:zeros?|digits|numbers),?\s+not\s+(?:letters|o'?s)\W*$", re.IGNORECASE)
+"""The only later sentences that may carry a correction word after an id: a confirmation of the reading."""
+
+
 def spoken_ids(text: str) -> list[str]:
     """Identifiers spelled out character by character ("One E S Y, one one six one" -> "1ESY1161"): runs of digit
-    words, digits and single letters within one sentence, at least 6 characters with a digit."""
+    words, digits and single letters within one sentence, at least 6 characters with a digit. A spelling-alphabet
+    word after a letter that starts with it ("O, like Otto") is part of that letter."""
+    text = SPELLED_AS.sub(lambda m: m.group(1) if m.group(2).lower() in SPELLING_WORDS
+                          and m.group(2)[0].lower() == m.group(1).lower() else m.group(0), text)
     runs, run = [], ""
     for tok in [*re.findall(r"[^\W_]+|[.;:!?]", text), "."]:
         low = tok.lower()
@@ -263,6 +275,21 @@ def spoken_ids(text: str) -> list[str]:
                 runs.append(run)
             run = ""
     return runs
+
+
+def _id_not_corrected(text: str, value: str) -> bool:
+    """No correction touches the id: no correction cue at all, or the id is the only one in the turn and every later
+    sentence with a cue only confirms the reading ("... three six eight. Yes, matches. They're zeros, not letters.").
+    Anything else with a cue refuses it: "Sorry, that's the gas meter.", "Sorry, the Y is a Z.", a second id."""
+    if not CORRECTION.search(text):
+        return True
+    written = {w.upper() for w in re.findall(r"(?<!\w)(?=[^\W_]*\d)[^\W_]{6,}(?!\w)", text)}
+    if set(spoken_ids(text)) | written != {value}:
+        return False
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    at = next(i for i, part in enumerate(sentences) if value in spoken_ids(part) or value in part.upper())
+    return not any(CORRECTION.search(part) for part in sentences[:at + 1]) and all(
+        ID_CONFIRMED.match(part) for part in sentences[at + 1:] if CORRECTION.search(part))
 
 
 def _about_neighbours(topic) -> bool:
@@ -307,7 +334,8 @@ def _locally_supported(g: Grounded, store: FactStore) -> bool:
         return False
     if topic.value_type == "id":
         # The candidate must carry the spoken identifier, not a reassembled or guessed string.
-        if not isinstance(c.value, str) or not c.value.strip() or CORRECTION.search(g.turn.text):
+        if not isinstance(c.value, str) or not c.value.strip() or not _id_not_corrected(
+                g.turn.text, re.sub(r"\s+", "", c.value).upper()):
             return False
         pattern = r"(?<!\w)" + re.escape(c.value.strip()) + r"(?!\w)"
         if re.search(pattern, c.evidence.quote):
