@@ -665,6 +665,10 @@ SPELLING_WORDS = frozenset(
     ["alfa", "alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliett", "juliet", "kilo", "lima", "mike", "november", "oscar", "papa", "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey", "whisky", "xray", "yankee", "zulu", "anton", "berta", "caesar", "cäsar", "charlotte", "dora", "emil", "friedrich", "fritz", "gustav", "heinrich", "ida", "julius", "kaufmann", "konrad", "ludwig", "martha", "nordpol", "otto", "paula", "quelle", "richard", "samuel", "siegfried", "theodor", "ulrich", "viktor", "wilhelm", "xanthippe", "ypsilon", "zacharias", "zeppelin"])
 """Spelling-alphabet words (NATO, German DIN 5009) that may confirm a spelled letter: "O, like Otto"."""
 SPELLING_LEADS = frozenset({"like", "wie", "comme"})
+_WRITTEN_ID_WITH_CUE = re.compile(
+    r"\b(\d+[a-z]+)[, ]*\s+(?:as in|" + "|".join(sorted(SPELLING_LEADS))
+    + r")\s+([^\W\d_]+),?\s+([a-z]{0,4}\d{4,})\b", re.IGNORECASE,
+)
 
 
 def parse_spelled_id(text: str, max_candidates: int = 16) -> tuple[str | None, list[str]]:
@@ -672,6 +676,11 @@ def parse_spelled_id(text: str, max_candidates: int = 16) -> tuple[str | None, l
 
     "one, I, T, R, zero zero five seven" -> ("1ITR0057", ["IITR0057"])
     """
+    joined = [left.upper() + right.upper() for left, word, right in _WRITTEN_ID_WITH_CUE.findall(text)
+              if word.lower() in SPELLING_WORDS and left[-1].lower() == word[0].lower()]
+    if joined:
+        # Don't guess which of several complete IDs the quote meant.
+        return (joined[0] if len(joined) == 1 else None), []
     # possessive 's is not a spelled letter; sentence punctuation ends an id ("the attic one. One E M H ...")
     clean = re.sub(r"'s\b", "", norm_text(text)).replace("'", "").replace("-", " ")
     toks = re.findall(r"[a-z]+|\d+|\.\.\.|[.?!;]", clean)

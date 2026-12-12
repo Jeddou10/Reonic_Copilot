@@ -30,7 +30,11 @@ _BOUND_UNIT = re.compile(r"(?<=\d)\s*(?:" + _UNITS + r")\b")
 _UNBOUND_UNIT = re.compile(r"\b(?:" + _UNITS + r")\b")
 
 # Only explicit cues and directly negated numerals are supported; other constructions stay for review.
-LOCAL_CORRECTION = r"\b(?:nein|non)\s*[,!.:;]|\b(?:ich korrigiere|je corrige|[أا]قصد|تصحيح)\b"
+LOCAL_CORRECTION = (r"\b(?:nein|non)\s*[,!.:;]|\b(?:nein\s+korrektur|gilt nicht mehr|"
+                    r"ich korrigiere|je corrige|[أا]قصد|تصحيح)\b")
+_FRENCH_SMALL = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6,
+                 "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12}
+_SMALL_ENERGY_NUMBER = re.compile(r"\b(" + "|".join(_FRENCH_SMALL) + r")\s+(?=kilowatt[s -]*heures?\b)")
 _LOCAL_DIGIT_RUN = r"\d+(?:[.,]\d+)*"
 LOCAL_NOT_NUMBER = (r"\b(?:nicht|pas(?:\s+de)?|و?ليس|و?ليست|لا)\s+" + _LOCAL_DIGIT_RUN
                     + r"(?:(?:\s+(?:cm|mm|m|deg|kwh|kw|w)\b)?\s*(?:bis(?: zu)?|à|[-–—])\s*"
@@ -52,6 +56,7 @@ def measurement_text(text: str) -> str:
     """Normalize Arabic-script digits and a small vocabulary of units explicitly bound to digits."""
     text = _NONBREAKING_GROUP.sub(lambda m: re.sub(r"\s", "", m[0]), text)
     t = _AR_MARKS.sub("", unicodedata.normalize("NFKC", text).casefold().translate(_DIGITS))
+    t = _SMALL_ENERGY_NUMBER.sub(lambda m: f"{_FRENCH_SMALL[m[1]]} ", t)
     return _BOUND_UNIT.sub(lambda m: " " + _ALIASES[int(m.lastgroup[1:])][1], t)
 
 

@@ -2,6 +2,20 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Bound transcript follow-up search and require explicit photo commitments (C2)
+
+- **Decided:** after a complete first read, select at most two meeting windows by segment hints and topic words for missing questions assigned to the transcript. Do not retry topics proposed on the first pass. Only accept the requested entity/topic and use the ordinary quote and Fact Store checks. Each second-pass call is limited to 1,500 output tokens and honors cache-only mode.
+- **Decided:** extract photo commitments in prompt v4 and require a mapped consultant's explicit commitment, not a question or hypothetical. Reuse the existing photo-category follow-up instead of adding a new topic or flag.
+- **Rejected:** another full-transcript sweep (cost), rewriting existing candidates or conflicts (grounding), and a new retrieval service (not needed for a bounded second pass). The new extraction prompt needs a separate cache refill; no additional paid calls were made.
+- Owner: C2 transcript analyst.
+
+## 2026-12-12 — Cite the proposed installation date the homeowner actually answers (C2)
+
+- **Decided:** extraction prompt v3 asks for the nearest relevant scheduling turn when the homeowner rejects a proposed date and supplies their own timeframe. The homeowner's words are the evidence; the proposal is context, not a wish or a `replaces` target.
+- **Why:** in c-002 and p-001 the direct reply to the proposed date can be grounded without citing a question seven turns back. Offline replay checks that a candidate with the nearby context wins over the earlier wish, and one with only the distant question is still refused.
+- **Rejected:** widening the grounding window or treating the proposed date as a correction of the homeowner's earlier wish. The prompt change invalidates existing transcript extraction cache keys; end-to-end verification still needs a paid refill with approval.
+- Owner: C2 transcript analyst.
+
 ## 2026-12-12 — A revised wish reaches its question through the direct answer it revises (C2)
 
 - **Decided:** a customer's revised wish whose question is 4–8 turns back, and whose earlier answer was never proposed as a fact, is kept only when the dialogue shows the chain:

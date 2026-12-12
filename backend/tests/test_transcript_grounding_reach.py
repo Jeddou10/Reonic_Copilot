@@ -7,6 +7,7 @@ from test_transcript_analyst import FakeText, anchor, candidate, role, transcrip
 
 from copilot.fusion import FactStore, VisitContext
 from copilot.transcript import analyst
+from copilot.transcript.sources import WINDOW_TURNS
 
 
 def _run(segments, facts):
@@ -174,6 +175,56 @@ def test_a_letter_spelled_with_a_spelling_alphabet_word_is_read():
     assert analyst.spoken_ids("B, like Otto, one two three four five six.") == ["123456"]  # Otto is no B
 
 
+@pytest.mark.parametrize(("quote", "suffix"), [
+    ("G0065013377", "G0065013377"),
+    ("1LO like Otto G0065013317", "G0065013317"),
+    ("G 0065013377", "G0065013377"),
+])
+def test_a_suffix_after_a_spelling_cue_is_not_a_complete_meter_id(quote, suffix):
+    rendering = "1LO like Otto G 0065013377" if "G " in quote else f"1LO like Otto {suffix}"
+    store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {rendering}.")], [
+        candidate(2, quote, topic="meter.number", value=suffix)])
+    assert not store.facts and report.refused["unsupported_value"] == 1
+
+
+def test_a_standalone_compact_meter_id_is_not_a_fragment():
+    value = "G0065013377"
+    store, report = _run([INSTALLER, OWNER, ("I", f"The meter number is {value}.")], [
+        candidate(2, value, topic="meter.number", value=value)])
+    assert [f.value for f in store.facts.values()] == [value], report.refused
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("3LR as in Romeo Z12569873", "3LRZ12569873"),
+    ("7BA wie Anton T21094387", "7BAT21094387"),
+    ("3L0 like Otto Z12569873", None),
+    ("3LB like Otto Z12569873", None),
+])
+def test_normalizing_a_raw_meter_id_joins_only_a_confirmed_letter(raw, expected):
+    line = f"Its meter number is {raw}."
+    store, report = _run([INSTALLER, OWNER, ("I", line)], [
+        candidate(2, line, topic="meter.number", value=raw)])
+    assert [f.value for f in store.facts.values()] == ([expected] if expected else []), report.refused
+
+
+@pytest.mark.parametrize(("french_value", "accepted"), [("sept", True), ("six", False)])
+def test_an_inline_revision_accepts_repeated_values_but_not_disagreeing_translations(french_value, accepted):
+    old = "vier gilt nicht mehr."
+    line = f"Nein, {old} Je préfère {french_value} kilowattheures. Seven kilowatt-hours is my final choice."
+    topic = "customer.battery_wish"
+    store, _ = _run([INSTALLER, OWNER, ("H", line)], [
+        candidate(2, line, topic=topic, value=7, unit="kWh", kind="wish", replaces=anchor(2, old))])
+    assert store.claim("customer:main", topic).value == (7 if accepted else None)
+
+
+def test_inline_correction_can_keep_a_measurement_without_recording_the_withdrawn_number():
+    line = "Die lichte Breite beträgt 75 Zentimeter, nein Korrektur, 73 Zentimeter."
+    topic = "hp_indoor.passage_width_cm"
+    store, _ = _run([INSTALLER, OWNER, ("I", line)], [
+        candidate(2, line, topic=topic, value=73, unit="cm", kind="measured",
+                  replaces=anchor(2, "75 Zentimeter"))])
+    assert [(f.value, f.supersedes) for f in store.facts.values()] == [(73, None)]
+
 
 @pytest.mark.parametrize(("quote", "wrong"), [
     ("one E S, like seven two three four five", "1ES2345"),
@@ -218,6 +269,40 @@ def test_a_customer_answer_after_a_new_consultant_question_is_refused():
                                ("I", "And what budget did you have in mind?"), ("H", "Let me talk to my wife."),
                                ("I", "Sure.")])
     assert not store.facts and report.refused["context_out_of_reach"] == 1
+
+
+@pytest.mark.parametrize("use_nearby_context", [True, False])
+def test_becker_timeline_revision_uses_the_date_the_homeowner_replies_to(use_nearby_context):
+    """Replay model candidates, not model accuracy: the old wish and the revision are in different windows."""
+    topic = "customer.timeline"
+    date = "End of August, actually."
+    question = "When do we install?"
+    early = "Honestly, as soon as possible. The old boiler is really struggling."
+    segments = [INSTALLER, OWNER, ("H", early), *[("I", "Let me take a look.")] * WINDOW_TURNS]
+    q = len(segments)
+    segments.extend([
+        ("I", f"So. {question} That's the question."),
+        ("H", "You won't get an answer from me today. Definitely not."),
+        ("I", "Okay."),
+        ("H", "I'm getting more offers. Sorry. That's just how I do it."),
+        ("I", "No, I understand. It's only the slots, and the subsidy going down."),
+        ("H", "When is your group installation?"),
+        ("I", date),
+        ("H", ANSWER),
+    ])
+    store, report = _run(segments, [
+        candidate(2, "as soon as possible", topic, "asap", kind="wish"),
+        candidate(q + 7, ANSWER, topic, "4_6_months", kind="wish",
+                  context=anchor(q + 6, date) if use_nearby_context else anchor(q, question)),
+    ])
+    claim = store.claim("customer:main", topic)
+    if use_nearby_context:
+        assert claim.status == "resolved" and claim.value == "4_6_months", report.dump()
+        fact = next(f for f in store.facts.values() if f.value == "4_6_months")
+        assert fact.evidence[0].segments == [q + 7] and fact.evidence[0].quote == ANSWER
+        assert fact.evidence[0].note == f"context segment {q + 6} (I): {date}"
+    else:
+        assert claim.value == "asap" and report.refused["context_out_of_reach"] == 1
 
 
 # ------------------------------------------------------------------------------------------------ p-003, c-003, s-002: changes of mind

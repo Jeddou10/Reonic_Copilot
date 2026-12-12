@@ -1566,7 +1566,8 @@
               "title": "Corrections linked with supersedes (same speaker)",
               "status": "partial",
               "task": "C2",
-              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
+              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. Prompt v3 cited the nearby proposed date in a live check on the shared c-002/p-001 excerpt; both grounded to 4–6 months. Full-visit eval pending. The bounded second pass does not retry corrections.",
+              "files": ["backend/src/copilot/transcript/analyst.py", "backend/src/copilot/transcript/prompts/extract.md"],
               "detect": {
                 "grep": "def _correction_targets",
                 "path": "backend/src/copilot/transcript/analyst.py"
@@ -1574,7 +1575,8 @@
               "tests": [
                 "backend/tests/test_transcript_analyst.py",
                 "backend/tests/test_transcript_review_fixes.py",
-                "backend/tests/test_transcript_grounding_followups.py"
+                "backend/tests/test_transcript_grounding_followups.py",
+                "backend/tests/test_transcript_grounding_reach.py"
               ],
               "updated": "2026-12-12"
             },
@@ -1616,16 +1618,36 @@
               "updated": "2026-12-12"
             },
             {
+              "id": "tr.meter-id-fragments",
+              "title": "Reject incomplete meter IDs split by spelling cues",
+              "status": "done",
+              "task": "C2",
+              "detail": "Rejoins written chunks only when the spelling-alphabet clue confirms the boundary letter. Rejects fragments and conflicting cues; cache-only replay recovered both full identifiers.",
+              "tests": ["backend/tests/test_transcript_grounding_reach.py"],
+              "detect": {"grep": "def _id_has_unsafe_spelling_cue", "path": "backend/src/copilot/transcript/analyst.py"},
+              "updated": "2026-12-12"
+            },
+            {
               "id": "tr.announced",
               "title": "Announced photos ('I'll take a photo of ...')",
-              "status": "todo",
-              "task": "C2"
+              "status": "done",
+              "task": "C2",
+              "detail": "Prompt v4 extracts consultant commitments with a photo category. Code checks the speaker and wording; missing uploads become consultant follow-ups. Offline tests; live accuracy not yet measured.",
+              "files": ["backend/src/copilot/transcript/prompts/extract.md"],
+              "tests": ["backend/tests/test_transcript_completion.py"],
+              "detect": {"grep": "def _photo_intent", "path": "backend/src/copilot/transcript/analyst.py"},
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.search",
               "title": "Targeted transcript search for open questions",
-              "status": "todo",
-              "task": "C2"
+              "status": "done",
+              "task": "C2",
+              "detail": "At most two meeting windows revisit missing transcript questions using segment hints and topic keywords. Same grounding, exact entity/topic scope, no override of first-pass candidates or conflicts.",
+              "files": ["backend/src/copilot/transcript/search.py", "backend/src/copilot/transcript/prompts/search.md"],
+              "tests": ["backend/tests/test_transcript_completion.py"],
+              "detect": {"grep": "def search_windows", "path": "backend/src/copilot/transcript/search.py"},
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.voice",
