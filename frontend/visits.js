@@ -38,6 +38,9 @@ export const visits = [
     // Becker's hotspots, photos and findings live in visit-data.js.
     areas: null,
     simulation: true,
+    // The answers were written by hand from the transcript to show the interface: they are
+    // not copilot output, and the page and board say so.
+    recorded: true,
   },
   {
     id: 'fischer',

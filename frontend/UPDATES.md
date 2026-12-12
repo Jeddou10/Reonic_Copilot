@@ -16,6 +16,22 @@ node simulate.mjs                        # posts a recorded run, one step every 
 the recorded sample visit, and "Simulate visit" plays the same run inside the page. No server
 calls are needed for that.
 
+## Show a pipeline run
+
+`load-run.mjs` turns the pipeline's `filled_checklist.json` (contract:
+`contracts/filled_checklist.schema.json`) into these updates and posts them:
+
+```sh
+npm start                                            # the server
+npm run load-run -- ../out/runs/<visit>              # newest run of that visit; or a run folder or a JSON file
+# it prints the page to open, e.g. http://localhost:3000/visits/becker?live
+```
+
+`--dry-run` prints the updates instead of posting them. Mapping: `run-adapter.js` (statuses
+`filled`/`missing`/`conflict`/`needs_human`/`not_applicable` → no status/`Missing`/`Conflicting`/
+`Needs review`/`Not applicable`; `alternatives` → `options`; flags and follow-ups go into the
+notes of the items they name; signatures are never sent).
+
 ## Endpoints
 
 | Method | Path | What it does |
@@ -63,7 +79,7 @@ Each entry **replaces** that field completely, so send its whole current state, 
 
 | Key | Meaning |
 |---|---|
-| `item` | The checklist item id. The first 8 characters are enough (`d9a11fbf`); a full UUID also works. |
+| `item` | The checklist item id: the full UUID, as in the pipeline's output, or its first 8 characters (`d9a11fbf`). |
 | `slot` | Only for photo items with more than one photo part (such as `1aa2942f`, `1c1070c9`): which part, from 0. |
 | `value` | The answer. Text, or a list of texts for checkbox items. For Radio items use one of the item's part texts exactly (`"Yes"`, `"10-15 kWp"`). For photos, a short caption. |
 | `status` | Leave it out when the answer is verified. Otherwise `Missing`, `Needs review`, `Conflicting` or `Not applicable`. |

@@ -10,7 +10,7 @@ the organizer data. See `docs/DECISIONS.md` (2026-12-12) for why this is not Vit
 ```bash
 python scripts/setup_data.py --src <folder with the organizer zips>   # once, from the repo root: fills data/raw/
 cd frontend
-npm test        # 4 + 5 checks, no network
+npm test        # 4 + 5 + 7 checks, no network
 npm start       # http://localhost:3000  (another port: VISITLENS_PORT=3100 node server.mjs)
 ```
 
@@ -22,11 +22,11 @@ for updates).
 
 | File | What it does |
 |---|---|
-| `server.mjs` | Static server; maps `/data/*` and `/photos/*` to `data/raw/`; `POST /api/updates` + SSE `/api/stream` for live updates |
+| `server.mjs` | Static server; maps `/data/*` and `/photos/<file name>` to `data/raw/` (any image name, no folders); `POST /api/updates` + SSE `/api/stream` for live updates |
 | `board.html`, `board.css`, `board.js` | Visits board: stage columns, KPIs, search, "New visit" dialog |
 | `board-data.js` | Computes stage, counts and KPIs from each visit's checklist state |
 | `visits.js` | The three demo visits (Becker, Fischer, Hoffmann) and their list details |
-| `visit-data.js` | Hand-recorded answers for Becker (to be replaced by pipeline output) |
+| `visit-data.js` | Hand-recorded answers for Becker, labelled "Recorded sample" on the board and the page (not copilot output) |
 | `visit-store.js` | Visit state shared by board and visit page (sessionStorage for now) |
 | `index.html`, `styles.css`, `app.js` | Visit page: progress bar, wishes card, component cards, detail panel, inline edits |
 | `checklist-model.js` | Reads the checklist JSON into items, options and conditions |
@@ -36,15 +36,27 @@ for updates).
 | `visit-updates.js` | Validates and applies one live update to the page state |
 | `simulation.js`, `simulate.mjs` | Recorded pipeline run, and a script that posts it to a running server |
 | `pdf-summary.js`, `vendor/jspdf*` | PDF summary (jsPDF, MIT) |
-| `test-simulation.mjs`, `test-visits.mjs` | `npm test` |
+| `run-adapter.js` | FilledChecklist (pipeline output) → live updates: statuses, values, quotes, photos, conflict options, flags and follow-ups in item notes; signatures never sent |
+| `load-run.mjs` | `npm run load-run -- <run folder>`: posts a pipeline run to the running server, prints which visit page to open |
+| `fixtures/filled_checklist.sample.json` | Hand-written FilledChecklist (valid against the schema, verbatim quotes) for the adapter test; not pipeline output |
+| `test-simulation.mjs`, `test-visits.mjs`, `test-run-adapter.mjs` | `npm test` |
 | `UPDATES.md` | Format of the live updates |
 
 ## Backend connection
 
-The app reads its own data shape, not yet `contracts/filled_checklist.schema.json`. Next (D2): a
-`contract-adapter.js` that turns a `FilledChecklist` into VisitLens field states, a flags panel, and loading pipeline
-output instead of `visit-data.js`. Once the API (A5) exists the app talks to the backend only through it; the
-live-update endpoints in `server.mjs` and the `TODO(pipeline)` in `board.js` are the places to connect.
+Show a pipeline run on the page (no API needed yet):
+
+```bash
+cd backend && uv run python -m copilot.pipeline ../data/testcases/c-002-becker-hp-pv/visit.json --max-usd 0
+cd ../frontend && npm start                                       # in another terminal
+npm run load-run -- ../out/runs/c-002-becker-hp-pv               # newest run; prints: open /visits/becker?live
+```
+
+`run-adapter.js` maps the contract to the page (UPDATES.md). The page opened is the visit whose transcript the run
+used, so the quotes match. Still open: a flags panel (flags only appear in item notes), the board does not list test
+visits by id, and the component grouping fits the example checklist only (`x-001` items fall under "Other
+fields"). Once the API (A5) exists the app talks to the backend only through it; the live-update endpoints in
+`server.mjs` and the `TODO(pipeline)` in `board.js` are the places to connect.
 
 ## What the UI must do (judged as "user fit")
 

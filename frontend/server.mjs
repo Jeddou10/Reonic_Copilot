@@ -36,7 +36,9 @@ const mimeTypes = {
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
   '.png': 'image/png',
+  '.webp': 'image/webp',
 };
 
 /* ---------- pipeline updates ----------
@@ -117,6 +119,17 @@ function stream(request, response) {
   });
 }
 
+function photoName(path) {
+  if (!path.startsWith('/photos/')) return null;
+  let name;
+  try {
+    name = decodeURIComponent(path.slice('/photos/'.length));
+  } catch {
+    return null;
+  }
+  return /^[A-Za-z0-9][A-Za-z0-9 ._()-]*\.(?:jpe?g|png|webp)$/i.test(name) ? [path, name] : null;
+}
+
 const server = createServer(async (request, response) => {
   const path = new URL(request.url, 'http://localhost').pathname;
   if (path === '/api/updates' && request.method === 'POST') return receiveUpdates(request, response);
@@ -127,7 +140,9 @@ const server = createServer(async (request, response) => {
     response.writeHead(405, { Allow: 'GET, HEAD' }).end();
     return;
   }
-  const photo = /^\/photos\/(Gemini_Generated_Image_[a-z0-9]+\.jpeg)$/.exec(path);
+  // Any photo in data/raw/images by its plain file name (what the pipeline's evidence names).
+  // No slashes or backslashes, even encoded, so nothing outside that folder can be reached.
+  const photo = photoName(path);
   // Every visit page is the same document; app.js reads the visit id from the path.
   const visitPage = /^\/visits\/[a-z0-9-]+\/?$/.test(path);
   const file = photo ? `${dataFolder}/images/${photo[1]}` : visitPage ? 'index.html' : publicFiles.get(path);
@@ -142,7 +157,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   response.writeHead(200, {
-    'Content-Type': mimeTypes[extname(file)],
+    'Content-Type': mimeTypes[extname(file).toLowerCase()] ?? 'application/octet-stream',
     'Content-Length': info.size,
     'X-Content-Type-Options': 'nosniff',
     // Always check for a newer file, so an edit shows on the next reload.

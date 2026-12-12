@@ -122,7 +122,7 @@ function visitCard(card) {
   link.append(
     element('span', 'card-images', model, photo),
     element('span', 'card-body',
-      element('span', 'card-title', element('strong', 'card-name', visit.name), null),
+      element('span', 'card-title', element('strong', 'card-name', visit.name), visit.recorded ? element('span', 'sample-badge', 'Recorded sample') : null),
       element('span', 'card-address', visit.address),
       meta,
       progress(card),

@@ -141,6 +141,7 @@ function showVisit() {
   document.querySelector('.visit-installer').textContent = visit.installer;
   const note = document.querySelector('.visit-note');
   const notes = [];
+  if (visit.recorded && !liveMode) notes.push('Recorded sample: these answers were written by hand from the transcript to show the interface. They are not copilot output.');
   if (visit.source === 'reonic' && visit.pipeline !== 'done') notes.push('The copilot has not run on this visit yet. Reonic’s transcript is loaded, and answers appear once the pipeline runs.');
   if (visit.source === 'upload' && !liveMode) notes.push('Processing. Open the live view to follow the copilot’s draft.');
   note.textContent = notes.join(' ');
@@ -1395,8 +1396,8 @@ function renderReplay() {
   const total = sim.steps?.length ?? 0;
   const state = replay.dataset.state;
   if (state === 'idle') {
-    replaySource.textContent = 'Sample visit';
-    replayMessage.textContent = 'Play a recorded pipeline run to watch the page fill in step by step.';
+    replaySource.textContent = 'Recorded sample';
+    replayMessage.textContent = 'Play a hand-recorded run to see how the page fills step by step. These answers are not copilot output.';
   } else if (state !== 'live') {
     replaySource.textContent = state === 'done' ? 'Simulation finished' : `Simulating · step ${sim.next} of ${total}`;
   }
