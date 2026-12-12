@@ -9,14 +9,21 @@ import re
 
 from copilot.fusion.context import VOICE_PREFIX, Segment, VisitContext
 from copilot.fusion.models import Fact, SpeakerRole, Verification
-from copilot.fusion.normalize import norm_id, norm_text, number_candidates, parse_date, parse_spelled_id, quote_in
+from copilot.fusion.normalize import (
+    conversion_factors,
+    norm_id,
+    norm_text,
+    number_candidates,
+    parse_date,
+    parse_spelled_id,
+    quote_in,
+)
 from copilot.fusion.topics import Topic
 
 LOW_QUALITY = {"obstructed", "dark", "blur", "reflection", "ai_text_artifact"}
 MINOR_QUALITY = {"finger", "partial_view", "overexposed"}
 LOW_QUALITY_CAP = 0.6
 MINOR_QUALITY_CAP = 0.8
-SCALE_FACTORS = (1, 100, 0.01, 1000, 0.001, 10, 0.1)
 KIND_CAPS = {"hedged": 0.45, "estimated": 0.6}
 """Confidence caps by kind. The resolver's `min_confidence` is 0.5: a lone hedge -> needs_human."""
 
@@ -111,7 +118,10 @@ def _roundtrip(fact: Fact, topic: Topic, quote: str) -> bool | None:
         if not cands:
             return False
         v = float(fact.value)
-        if any(abs(c * f - v) <= 1e-6 * max(1.0, abs(v)) for c in cands for f in SCALE_FACTORS):
+        # rescale only by a real unit conversion into the topic's unit ("seventy centimetres" -> 0.7 m), never by an
+        # arbitrary power of ten (a pitch of 4 must not pass for "forty degrees")
+        factors = conversion_factors(topic.unit)
+        if any(abs(c * f - v) <= 1e-6 * max(1.0, abs(v)) for c in cands for f in factors):
             return True
         # "ten, twelve metres?" recorded as 11
         return fact.kind in {"estimated", "hedged"} and len(cands) >= 2 and min(cands) <= v <= max(cands)

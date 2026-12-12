@@ -51,6 +51,55 @@ MONTHS = {
 # one number ("one ninety-two" centimetres = 192, "nineteen sixty-six" = 1966).
 DECIMAL_PAIR_UNITS = {"m", "kwp", "kw", "t"}
 
+# unit conversions into a topic's unit: (given, topic) -> factor. Lower-case canonical unit names.
+UNIT_FACTORS = {
+    ("cm", "m"): 0.01, ("mm", "m"): 0.001, ("m", "cm"): 100, ("mm", "cm"): 0.1,
+    ("w", "kw"): 0.001, ("wp", "kwp"): 0.001, ("kw", "kwp"): 1, ("kwh", "kwh"): 1,
+    ("litre", "l"): 1, ("liter", "l"): 1, ("litres", "l"): 1, ("liters", "l"): 1, ("°", "deg"): 1,
+    ("degree", "deg"): 1, ("degrees", "deg"): 1, ("metre", "m"): 1, ("meter", "m"): 1, ("metres", "m"): 1,
+    ("meters", "m"): 1, ("centimetres", "cm"): 1, ("centimeters", "cm"): 1,
+}
+
+# Unit words as they are said or written after a number -> canonical unit. Longest phrases first.
+# A bare letter (m, w, l) counts only right after a digit ("7.4 m"), never inside words like "I'm".
+_UNIT_WORDS: list[tuple[re.Pattern, str]] = [
+    (re.compile(p), u) for p, u in [
+        (r"\b(?:kilowatt[ -]?hours?|kwh)\b", "kwh"), (r"\b(?:kilowatt[ -]?peak|kwp)\b", "kwp"),
+        (r"\b(?:watt[ -]?peak|wp)\b", "wp"), (r"\b(?:kilowatts?|kw)\b", "kw"), (r"\bwatts?\b|(?<=\d)\s?w\b", "w"),
+        (r"\b(?:centimet(?:re|er)s?|cm)\b", "cm"), (r"\b(?:millimet(?:re|er)s?|mm)\b", "mm"),
+        (r"\bmet(?:re|er)s?\b|(?<=\d)\s?m\b", "m"), (r"\blit(?:re|er)s?\b|(?<=\d)\s?l\b", "l"),
+        (r"\b(?:degrees?|deg)\b", "deg"),
+    ]
+]
+
+
+def unit_in_text(text: str) -> str | None:
+    """The unit said with a number ('seventy centimetres' -> 'cm', '7.4 m' -> 'm'), or None. Several different
+    units give None: the caller must not guess."""
+    t = norm_text(str(text)).replace("°", " deg ")
+    found: set[str] = set()
+    for pattern, unit in _UNIT_WORDS:
+        if pattern.search(t):
+            found.add(unit)
+            t = pattern.sub(" ", t)  # 'kilowatt hours' must not also count as 'kilowatt'
+    return found.pop() if len(found) == 1 else None
+
+
+def unit_factor(given: str | None, topic_unit: str | None) -> float | None:
+    """Factor that converts a value in `given` into `topic_unit`; 1 when equal or either is missing; None when the
+    two units cannot be converted."""
+    if not given or not topic_unit or given.lower() == topic_unit.lower():
+        return 1.0
+    return UNIT_FACTORS.get((given.lower(), topic_unit.lower()))
+
+
+def conversion_factors(topic_unit: str | None) -> set[float]:
+    """Every factor a real unit conversion into `topic_unit` can apply (1 always). Used by the round-trip check."""
+    out = {1.0}
+    if topic_unit:
+        out |= {f for (_, target), f in UNIT_FACTORS.items() if target == topic_unit.lower()}
+    return out
+
 
 # ---------------------------------------------------------------------------------------------------------- text
 

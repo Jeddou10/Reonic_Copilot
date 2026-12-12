@@ -18,17 +18,10 @@ from copilot.fusion.normalize import (
     parse_date,
     parse_number,
     parse_spelled_id,
+    unit_factor,
+    unit_in_text,
 )
 from copilot.fusion.topics import OTHER_PREFIX, Topic, TopicCatalog
-
-# unit conversions into the topic's unit: (given, topic) -> factor
-UNIT_FACTORS = {
-    ("cm", "m"): 0.01, ("mm", "m"): 0.001, ("m", "cm"): 100, ("mm", "cm"): 0.1,
-    ("w", "kw"): 0.001, ("wp", "kwp"): 0.001, ("kw", "kwp"): 1, ("kwh", "kwh"): 1,
-    ("litre", "l"): 1, ("liter", "l"): 1, ("litres", "l"): 1, ("liters", "l"): 1, ("°", "deg"): 1,
-    ("degree", "deg"): 1, ("degrees", "deg"): 1, ("metre", "m"): 1, ("meter", "m"): 1, ("metres", "m"): 1,
-    ("meters", "m"): 1, ("centimetres", "cm"): 1, ("centimeters", "cm"): 1,
-}
 
 
 def entity_type(entity_id: str) -> str:
@@ -153,17 +146,19 @@ def normalize_value(topic: Topic, fi: FactIn) -> tuple[Any, list[Any], str | Non
             return None, [], topic.unit, []
         if isinstance(raw_value, str) and topic.special and norm_enum(raw_value) in topic.special:
             return norm_enum(raw_value), [], topic.unit, []
-        factor = 1.0
-        if fi.unit and topic.unit and fi.unit.lower() != topic.unit.lower():
-            factor = UNIT_FACTORS.get((fi.unit.lower(), topic.unit.lower()))
-            if factor is None:
-                return None, [], None, [f"unit '{fi.unit}' cannot be converted to '{topic.unit}' for '{topic.key}'"]
-        v, cands, err = parse_number(raw_value, fi.unit or topic.unit, year=topic.is_year)
+        # the unit: the `unit` field, else a unit word inside the value ("seventy centimetres"), else the topic's
+        given = fi.unit
+        if given is None and isinstance(raw_value, str) and topic.unit:
+            given = unit_in_text(raw_value)
+        factor = unit_factor(given, topic.unit)
+        if factor is None:
+            return None, [], None, [f"unit '{given}' cannot be converted to '{topic.unit}' for '{topic.key}'"]
+        v, cands, err = parse_number(raw_value, given or topic.unit, year=topic.is_year)
         if err:
             return None, [], None, [f"{topic.key}: {err}"]
         extra = []
         for c in cands_in:
-            cv, _, cerr = parse_number(c, fi.unit or topic.unit, year=topic.is_year)
+            cv, _, cerr = parse_number(c, given or topic.unit, year=topic.is_year)
             if not cerr and cv is not None:
                 extra.append(cv)
         value = clean_number(v * factor)

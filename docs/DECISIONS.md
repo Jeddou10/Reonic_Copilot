@@ -4,7 +4,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 
 ## 2026-12-12 — Fact Store rules from the second review (C3)
 
-- **Decided with the user:** fix the eight review findings that give a wrong confident answer or a fake conflict, plus the topic notes; defer the rest (listed as open work in `docs/FACT_STORE.md` section 12).
+- **Decided with the user:** fix the eight review findings that give a wrong confident answer or a fake conflict, plus the topic notes. In a second step the user also asked for the four first deferred (unit words, multi-valued replacements, the power-of-ten round-trip, entity merging); the rest stays open work in `docs/FACT_STORE.md` section 12.
 - **The kind must fit the evidence** (write gate): `observed`/`absent_observed` need photo or OCR evidence; `stated`, `estimated`, `hedged`, `wish`, `proposal`, `announced` need transcript, voice-note or email evidence; `measured` and `inferred` may come from any source. Before, a talk fact labelled `observed` outranked every statement and tied with a real photo. Rejected: deriving the kind from the evidence (extractors still need `hedged` vs `stated`), or a soft penalty instead of a refusal (a wrong kind is a bug in the extractor; the reason tells it what to fix).
 - **`supersedes` only within one speaker's talk** (verifier): talk can no longer erase a photo fact. A fact is `superseded` exactly while an active fact corrects it, so a correction rejected later gives the corrected fact back. Rejected: keeping photo-to-photo supersedes for re-reads (a re-read is a second observation; precedence and the OCR rule handle it).
 - **A consultant's `wish` ranks just below every customer statement** (`wish:consultant`, between `stated:other_present` and `estimated`). Rejected: refusing consultant wishes (a voice note "they want a 15 kWh battery" is legitimate evidence).
@@ -12,8 +12,12 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **A planner edit fills personal data**; before, a date of birth typed in the UI stayed `needs_human`.
 - **Free text that adds a negation does not agree by substring** ("not in the basement" vs "in the basement"); without a negation, containment still agrees ("Vaillant" vs "Vaillant ecoTEC"). Rejected: dropping substring agreement (every brand/model pair would need the model judge, which is not wired yet).
 - **Announced photos follow claim eligibility:** only from a mapped speaker that is not `media`, and only active verified facts.
+- **Unit words inside a value are read** ("seventy centimetres" -> 0.7 m); the `unit` field still wins; a value with several different units is refused rather than guessed. A bare letter (m, w, l) counts only right after a digit, so "I'm" is not metres.
+- **The number round-trip rescales only by a real unit conversion into the topic's unit** (m: cm and mm factors; deg: none), instead of any power of ten. Rejected: removing rescaling (an extractor that converts "seventy" cm to 0.7 m would be rejected).
+- **Merging entities moves the facts recorded under the alias** (ids unchanged, so `supersedes` links survive) and refuses merges across entity types or scopes. Rejected: re-hashing fact ids on merge (breaks references and run diffs).
+- **Multi-valued replacements are marked by the extractor with `supersedes`**, not guessed by the resolver: a second value is often an addition ("and also a tank"), and only the sentence tells the difference. Rejected: an automatic per-speaker rule (would delete real values).
 - **Topic notes no longer quote the three example transcripts** (they go into model prompts through `proposal_prompt`, which would leak the test data). Topics version unchanged: only descriptions changed.
-- **Evidence:** each finding was reproduced on `main` (5fdcca4) with an in-memory probe before the fix; `backend/tests/test_fact_store_rules.py` turns them into 14 regression tests. The tests also caught a crash on `main`: `reject_fact` stored a dict as verification, so the next speaker-map change raised `AttributeError`.
+- **Evidence:** each finding was reproduced on `main` (5fdcca4) with an in-memory probe before the fix; `backend/tests/test_fact_store_rules.py` turns them into 21 regression tests. The tests also caught a crash on `main`: `reject_fact` stored a dict as verification, so the next speaker-map change raised `AttributeError`.
 - Owner: workstream C (decided with the user, 2026-12-12).
 
 ## 2026-12-12 — Pipeline skeleton with the photo stages wired (A3)

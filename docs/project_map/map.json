@@ -1852,34 +1852,76 @@
             {
               "id": "fs.aliases",
               "title": "Entity alias merging used by the extractors",
-              "status": "todo",
-              "detail": "The store supports aliases. No extractor uses them yet. Facts recorded under an id before it becomes an alias are not re-keyed and drop out of resolution.",
+              "status": "partial",
+              "detail": "add_entity(id, aliases=[...]) moves facts recorded under an alias to the merged entity and refuses merges across types or scopes. Missing: no extractor proposes merges yet (e.g. meter:attic is meter:main once the numbers match).",
               "task": "C3",
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "files": [
+                "backend/src/copilot/fusion/store.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def _merge_into",
+                "path": "backend/src/copilot/fusion/store.py"
+              }
             },
             {
               "id": "fs.units",
               "title": "Unit words inside a value ('seventy centimetres' without unit)",
-              "detail": "Read in the topic's unit today: 70 m instead of 0.7 m.",
-              "status": "todo",
+              "detail": "'seventy centimetres' -> 0.7 m; the unit field wins; several different units are refused; a bare m/w/l counts only after a digit.",
+              "status": "done",
               "task": "C3",
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "files": [
+                "backend/src/copilot/fusion/normalize.py",
+                "backend/src/copilot/fusion/gate.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def unit_in_text",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              }
             },
             {
               "id": "fs.multichains",
-              "title": "Self-corrections on multi-valued topics",
-              "detail": "'gas boiler... no, an instantaneous heater' keeps both values in the union.",
-              "status": "todo",
+              "title": "Replacements on multi-valued topics are marked with supersedes",
+              "detail": "The resolver cannot tell 'and also a tank' from 'no, sorry, a heater': the extractor sets supersedes on a replacement (skill fact-store rule 8), and the old value drops out (tested).",
+              "status": "done",
               "task": "C3",
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "files": [
+                ".claude/skills/fact-store/SKILL.md"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "Multi-valued topics",
+                "path": ".claude/skills/fact-store/SKILL.md"
+              }
             },
             {
               "id": "fs.roundtrip",
               "title": "Number round-trip without arbitrary power-of-ten rescales",
-              "detail": "A pitch of 4 passes for 'forty degrees'; rescale only for a unit conversion.",
-              "status": "todo",
+              "detail": "Rescale only by a real unit conversion into the topic's unit; a pitch of 4 no longer passes for 'forty degrees'.",
+              "status": "done",
               "task": "C3",
-              "updated": "2026-12-12"
+              "updated": "2026-12-12",
+              "files": [
+                "backend/src/copilot/fusion/verify.py",
+                "backend/src/copilot/fusion/normalize.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "def conversion_factors",
+                "path": "backend/src/copilot/fusion/normalize.py"
+              }
             },
             {
               "id": "fs.ranges",

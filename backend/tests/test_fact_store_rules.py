@@ -183,3 +183,84 @@ def test_announced_photo_counts_only_from_an_eligible_speaker():
     assert missing() == 0
     store.set_speaker("Speaker 4", "consultant")
     assert missing() == 1
+
+
+# ------------------------------------------------------------------------------------------- units in the value
+
+
+def test_unit_word_inside_the_value_is_converted():
+    store = store_with([("Speaker 1", "It is seventy centimetres to the fence.")], {"Speaker 1": "consultant"})
+    fid = ok(store, said("hp_outdoor.distance_to_neighbour_m", "seventy centimetres", "measured", 0, "seventy centimetres"))
+    assert store.fact(fid).value == 0.7 and store.fact(fid).unit == "m"
+
+
+def test_unit_field_still_wins_and_conflicting_units_are_refused():
+    store = store_with([("Speaker 1", "Seventy. And the hedge is two metres high, seventy centimetres wide.")],
+                       {"Speaker 1": "consultant"})
+    fid = ok(store, said("hp_outdoor.distance_to_neighbour_m", "seventy", "measured", 0, "Seventy.", unit="cm"))
+    assert store.fact(fid).value == 0.7
+    res = store.record_fact(said("roof.pitch_deg", "forty metres", "stated", 0, "Seventy."))
+    assert not res.ok and "cannot be converted" in " ".join(res.reasons)
+
+
+def test_bare_letter_is_not_a_unit_inside_words():
+    from copilot.fusion.normalize import unit_in_text
+
+    assert unit_in_text("I'm sure it's seventy") is None
+    assert unit_in_text("7.4 m") == "m" and unit_in_text("7.4m") == "m"
+    assert unit_in_text("four hundred watt") == "w" and unit_in_text("ten kilowatt hours") == "kwh"
+    assert unit_in_text("two metres and seventy centimetres") is None  # several units: do not guess
+
+
+# ------------------------------------------------------------------------------------------- number round-trip
+
+
+def test_round_trip_rescales_only_by_a_real_unit_conversion():
+    store = store_with([("Speaker 1", "The pitch is about forty degrees."), ("Speaker 1", "Seventy to the fence.")],
+                       {"Speaker 1": "consultant"})
+    res = store.record_fact(said("roof.pitch_deg", 4, "stated", 0, "The pitch is about forty degrees."))
+    assert res.status == "rejected" and "cannot be derived" in " ".join(res.reasons)
+    ok(store, said("roof.pitch_deg", 40, "stated", 0, "The pitch is about forty degrees."))
+    ok(store, said("hp_outdoor.distance_to_neighbour_m", 0.7, "measured", 1, "Seventy to the fence."))  # cm -> m
+
+
+# ------------------------------------------------------------------------------------------- entity merging
+
+
+def test_merging_entities_moves_facts_recorded_under_the_alias():
+    store = store_with([("Speaker 1", "x")])
+    ok(store, seen("meter.number", "1ESY1161", file="meter.jpeg", entity="meter:attic"))
+    ok(store, {**seen("meter.number", "1ESY1161", file="meter.jpeg", entity="meter:attic"),
+               "evidence": [{"type": "ocr", "file": "meter.jpeg"}]})
+    assert store.claim("meter:attic", "meter.number").status == "resolved"
+    store.add_entity("meter:main", aliases=["meter:attic"])
+    claim = store.claim("meter:main", "meter.number")
+    assert claim.status == "resolved" and claim.value == "1ESY1161"
+    assert {c.entity for c in store.claims(topic="meter.number")} == {"meter:main"}
+    assert "meter:attic" not in store.entities
+    # new facts that name the alias land on the merged entity
+    fid = ok(store, seen("meter.reading_1_8_0", 48312.7, file="meter.jpeg", entity="meter:attic"))
+    assert store.fact(fid).entity == "meter:main"
+
+
+def test_merging_refuses_other_types_and_other_scopes():
+    import pytest
+
+    store = store_with([])
+    store.add_entity("heating_system:rented_house", scope="other_property")
+    with pytest.raises(ValueError, match="different entity types"):
+        store.add_entity("meter:main", aliases=["roof:main"])
+    with pytest.raises(ValueError, match="other_property"):
+        store.add_entity("heating_system:main", aliases=["heating_system:rented_house"])
+
+
+# ------------------------------------------------------------------------------------------- multi-valued replacements
+
+
+def test_multi_valued_replacement_needs_supersedes():
+    lines = [("Speaker 2", "We have a storage tank for hot water."), ("Speaker 2", "No, sorry, it is an instantaneous heater.")]
+    store = store_with(lines, {"Speaker 2": "homeowner"})
+    first = ok(store, said("hot_water.system", ["storage_tank"], "stated", 0, "We have a storage tank for hot water."))
+    ok(store, said("hot_water.system", ["instantaneous_heater"], "stated", 1, "it is an instantaneous heater",
+                   supersedes=first))
+    assert store.claim("hot_water:main", "hot_water.system").value == ["instantaneous_heater"]

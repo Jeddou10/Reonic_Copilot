@@ -79,8 +79,19 @@ class FactStore:
     def add_entity(
         self, id: str, *, scope: str = "visited_property", label: str | None = None, aliases: Iterable[str] = ()
     ) -> Entity:
-        """Create or merge an entity. Use scope='other_property' for the neighbour's house, a rented house, etc."""
+        """Create or merge an entity. Use scope='other_property' for the neighbour's house, a rented house, etc.
+        `aliases` are other ids for the same thing (e.g. 'meter:attic' once its number shows it is 'meter:main'):
+        facts already recorded under an alias move to this entity, so nothing drops out of resolution."""
         canonical = self.canonical_entity(id)
+        aliases = [self.canonical_entity(a) for a in aliases]
+        aliases = list(dict.fromkeys(a for a in aliases if a != canonical))
+        for a in aliases:
+            if entity_type(a) != entity_type(canonical):
+                raise ValueError(f"cannot merge '{a}' into '{canonical}': different entity types")
+            merged = self.entities.get(a)
+            target_scope = self.entities[canonical].scope if canonical in self.entities else scope
+            if merged is not None and merged.scope != target_scope:
+                raise ValueError(f"cannot merge '{a}' ({merged.scope}) into '{canonical}' ({target_scope})")
         if canonical in self.entities:
             ent = self.entities[canonical]
             new_aliases = sorted(set(ent.aliases) | set(aliases))
@@ -91,8 +102,30 @@ class FactStore:
         self.entities[canonical] = ent
         for a in ent.aliases:
             self._alias[a] = canonical
+        for a in aliases:
+            self._merge_into(a, canonical)
         self._dirty |= {k for k in self._keys() if k[0] == canonical}
         return ent
+
+    def _merge_into(self, alias: str, canonical: str) -> None:
+        """Move everything recorded under `alias` to `canonical`. Fact ids stay (supersedes links keep working)."""
+        for prev, target in list(self._alias.items()):
+            if target == alias:
+                self._alias[prev] = canonical  # chains: an older alias of the alias points to the new entity
+        old = self.entities.pop(alias, None)
+        if old is not None and old.aliases:
+            ent = self.entities[canonical]
+            self.entities[canonical] = ent.model_copy(update={"aliases": sorted(set(ent.aliases) | set(old.aliases))})
+        for fid, f in list(self.facts.items()):
+            if f.entity == alias:
+                self.facts[fid] = f.model_copy(update={"entity": canonical})
+                self._dirty.add((canonical, f.topic))
+        for key in [k for k in self._claims if k[0] == alias]:
+            del self._claims[key]
+        for qid in [qid for qid, q in self.questions.items()
+                    if q.entity == alias and q.asked_by == "resolver" and q.status == "open"]:
+            del self.questions[qid]  # recomputed for the merged entity at the next resolve
+        self._dirty = {k for k in self._dirty if k[0] != alias}
 
     def canonical_entity(self, id: str) -> str:
         return self._alias.get(id, id)
@@ -135,6 +168,8 @@ class FactStore:
             fi = fact_in if isinstance(fact_in, FactIn) else FactIn.model_validate(fact_in)
         except ValidationError as exc:  # tell the agent what is wrong
             return WriteResult(ok=False, reasons=[f"invalid fact: {exc}"])
+        if fi.entity:  # an alias names the merged entity (also for the supersedes check in the gate)
+            fi = fi.model_copy(update={"entity": self.canonical_entity(fi.entity)})
 
         norm, errors = check_and_normalize(fi, self.catalog, self.context, self.facts, allow_user=allow_user)
         if errors or norm is None:
