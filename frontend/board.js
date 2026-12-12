@@ -328,6 +328,7 @@ function setDialogMode() {
 function openNewVisit() {
   form.reset();
   photos = [];
+  createdNotRun = null;
   thumbs.replaceChildren();
   formError.hidden = true;
   setDialogMode();
@@ -358,10 +359,16 @@ dropzone.addEventListener('drop', (event) => {
 
 const fileOf = (value) => (value instanceof File && value.size ? value : null);
 let sending = false;
+// A visit the API created whose run did not start: "Send" again only starts its run, so a retry
+// never leaves a second visit behind.
+let createdNotRun = null;
 
 // "New visit" with the API: create the visit from the original files, start the run, keep a card
 // for it and open its page, which waits for the result (as after "Run the copilot").
 async function sendToCopilot(data) {
+  const submit = dialog.querySelector('[type="submit"]');
+  sending = true;
+  submit.disabled = true;
   const name = data.get('name').trim();
   const address = data.get('address').trim();
   const transcript = fileOf(data.get('transcriptFile'));
@@ -374,6 +381,8 @@ async function sendToCopilot(data) {
   }
   if (problems.length) {
     showFormError(problems);
+    sending = false;
+    submit.disabled = false;
     return;
   }
   const now = new Date();
@@ -382,22 +391,22 @@ async function sendToCopilot(data) {
     name: displayName, address, systems: data.getAll('systems'), installer: 'You',
     date: now.toISOString().slice(0, 10), visitEnd: now.toISOString(),
   };
-  const submit = dialog.querySelector('[type="submit"]');
-  sending = true;
-  submit.disabled = true;
   submit.textContent = 'Sending…';
   formError.hidden = true;
   try {
-    const created = await client.createVisit(visitForm({
+    const created = createdNotRun ?? await client.createVisit(visitForm({
       visitId: freshApiId(slugId(name)), meta, photos: photos.map((photo) => photo.file), transcript, checklist, voiceNotes,
     }));
+    createdNotRun = created;
     await client.run(created.visitId);
+    createdNotRun = null;
     addVisit(apiVisitRecord(created));
+    // The button stays disabled until the visit page has loaded: no second visit from a late click.
     location.assign(`/visits/${created.visitId}`);
   } catch (error) {
     const { problems: list, warnings } = error instanceof ApiError ? problemList(error.status, error.body) : { problems: [error.message], warnings: [] };
+    if (createdNotRun) list.push('The visit was saved but its run did not start. Send again to start it.');
     showFormError(list, warnings);
-  } finally {
     sending = false;
     submit.disabled = false;
     submit.textContent = 'Send to the copilot';
@@ -476,7 +485,7 @@ async function syncApiVisits() {
       addVisit(apiVisitRecord(summary));
       changed = true;
     }
-    if (findVisit(id).pipeline === 'done' || summary.status !== 'done') continue;
+    if (!findVisit(id) || findVisit(id).pipeline === 'done' || summary.status !== 'done') continue;
     try {
       const [result, checklistJson] = await Promise.all([client.result(id), client.checklist(id)]);
       savePipeline(id, fieldsFromRun(result.filled, checklistJson, { photoSrc: photoSrcFor(id) }), 'done', summary.finishedAt ?? new Date().toISOString());
