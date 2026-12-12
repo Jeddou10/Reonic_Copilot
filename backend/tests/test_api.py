@@ -806,3 +806,371 @@ def test_two_identical_photos_in_one_request(tmp_path):
     r = c.post("/api/visits/v1/photos", files=[("photos", ("a.jpg", jpeg(95), "image/jpeg")),
                                                ("photos", ("b.jpg", jpeg(95), "image/jpeg"))])
     assert r.status_code == 422 and "a.jpg and b.jpg are the same photo" in r.json()["detail"]["problems"][0]
+
+
+# ------------------------------------------------------------------------------------------------ inputs added later
+
+class InputsRun(FakeRun):
+    """FakeRun that also records which inputs each run saw."""
+
+    def __call__(self, visit, *, mode, max_usd, out_root):
+        out = super().__call__(visit, mode=mode, max_usd=max_usd, out_root=out_root)
+        self.calls[-1].update(photos=[p.name for p in visit.photos],
+                              transcript=visit.transcript.name if visit.transcript else None,
+                              notes=[p.name for p in visit.raw_voice_notes])
+        return out
+
+
+def add(client: TestClient, visit_id: str = "v1", *, photos=(), transcript=None, notes=(), **data):
+    files = [("photos", (f"IMG_{i}.jpg", jpeg(i), "image/jpeg")) for i in photos]
+    if transcript is not None:
+        files.append(("transcript", ("transcript.json", as_json(transcript), "application/json")))
+    files += [("voiceNotes", (name, body, "audio/webm")) for name, body in notes]
+    return client.post(f"/api/visits/{visit_id}/inputs", data=data, files=files or None)
+
+
+def test_empty_visit_is_created_and_run_says_nothing_to_analyse(tmp_path, default_checklist):
+    c = make(tmp_path, default_checklist, run_fn=InputsRun())
+    r = c.post("/api/visits", data={"visitId": "e1"})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["status"] == "created"
+    assert body["inputs"] == {"photos": [], "transcript": None, "voiceNotes": []}
+    run = c.post("/api/visits/e1/run")
+    assert run.status_code == 422
+    assert run.json()["detail"] == {"problems": ["nothing to analyse yet: add photos, a transcript or a voice note"],
+                                    "warnings": []}
+    assert c.post("/api/visits", data={"visitId": "e2", "meta": "[1]"}).status_code == 422  # other checks stay
+    restarted = make(tmp_path, default_checklist).get("/api/visits/e1").json()
+    assert restarted["status"] == "created" and restarted["error"] is None  # an empty visit loads again
+
+
+def test_inputs_added_later_rerun_on_everything(tmp_path, default_checklist):
+    fake = InputsRun()
+    c = make(tmp_path, default_checklist, run_fn=fake)
+    assert c.post("/api/visits", data={"visitId": "e1"}).status_code == 201
+    r = add(c, "e1", transcript=SEGMENTS)
+    assert r.status_code == 202, r.text
+    body = r.json()
+    assert body["status"] == "queued" and body["visitId"] == "e1"
+    assert body["added"] == {"photos": [], "transcript": "transcript.json", "voiceNotes": []}
+    c.app.state.visits.wait("e1", timeout=10)
+    assert c.get("/api/visits/e1").json()["status"] == "done"
+    assert fake.calls[-1]["transcript"] == "transcript.json" and fake.calls[-1]["max_usd"] == 0
+
+    r = add(c, "e1", photos=(1, 2), notes=[("memo.webm", b"\x1aE\xdf\xa3 fake webm")])
+    assert r.status_code == 202, r.text
+    assert r.json()["added"] == {"photos": ["IMG_1.jpg", "IMG_2.jpg"], "transcript": None, "voiceNotes": ["memo.webm"]}
+    c.app.state.visits.wait("e1", timeout=10)
+    last = fake.calls[-1]
+    assert last["photos"] == ["IMG_1.jpg", "IMG_2.jpg"] and last["transcript"] == "transcript.json"
+    assert last["notes"] == ["memo.webm"]
+    summary = c.get("/api/visits/e1").json()
+    assert summary["inputs"] == {"photos": ["IMG_1.jpg", "IMG_2.jpg"], "transcript": "transcript.json",
+                                 "voiceNotes": ["memo.webm"]}
+    assert summary["photos"] == ["IMG_1.jpg", "IMG_2.jpg"] and summary["hasTranscript"] is True
+    assert c.get("/api/visits").json()[0]["inputs"] == summary["inputs"]
+    assert c.get("/api/visits/e1/photos/IMG_1.jpg").content == jpeg(1)  # original bytes kept
+
+    again = add(c, "e1", transcript=SEGMENTS)
+    assert again.status_code == 409 and again.json()["detail"] == "this visit already has a transcript"
+
+    dup = add(c, "e1", photos=(1, 3, 3))
+    assert dup.status_code == 202, dup.text
+    assert dup.json()["added"]["photos"] == ["IMG_3.jpg"]
+    assert any("IMG_1.jpg is already in this visit as IMG_1.jpg" in w for w in dup.json()["warnings"])
+    assert any("IMG_3.jpg is already in this visit" in w for w in dup.json()["warnings"])  # twice in one upload
+    c.app.state.visits.wait("e1", timeout=10)
+
+    second = make(tmp_path, default_checklist, run_fn=InputsRun())  # restart on the same out/
+    after = second.get("/api/visits/e1").json()
+    assert after["inputs"] == {"photos": ["IMG_1.jpg", "IMG_2.jpg", "IMG_3.jpg"], "transcript": "transcript.json",
+                               "voiceNotes": ["memo.webm"]}
+    second.app.state.visits.wait("e1", timeout=10)
+    assert second.get("/api/visits/e1").json()["status"] == "done"
+
+
+def test_inputs_refusals(tmp_path, default_checklist):
+    c = make(tmp_path, default_checklist, run_fn=InputsRun())
+    assert add(c, "nope", photos=(1,)).status_code == 404
+    assert c.post("/api/visits", data={"visitId": "e1"}).status_code == 201
+    empty = c.post("/api/visits/e1/inputs", data={"author": "Installer"})
+    assert empty.status_code == 422
+    assert empty.json()["detail"]["problems"] == ["nothing uploaded: add photos, a transcript or a voice note"]
+    files = [("photos", ("notes.jpg", b"not a photo", "image/jpeg")),
+             ("voiceNotes", ("memo.txt", b"text", "text/plain")),
+             ("transcript", ("t.json", b"Consultant: hello", "application/json"))]
+    bad = c.post("/api/visits/e1/inputs", files=files)
+    assert bad.status_code == 422
+    problems = " ".join(bad.json()["detail"]["problems"])
+    assert "notes.jpg" in problems and "memo.txt" in problems and "t.json is not JSON" in problems
+    assert c.get("/api/visits/e1").json()["inputs"]["photos"] == []  # a refused upload adds nothing
+    small = make(tmp_path / "small", default_checklist, max_file_mb=1)
+    assert small.post("/api/visits", data={"visitId": "s"}).status_code == 201
+    too_large = small.post("/api/visits/s/inputs",
+                           files=[("photos", ("big.jpg", b"x" * (2 * 1024 * 1024), "image/jpeg"))])
+    assert too_large.status_code == 413
+
+
+def test_inputs_are_409_while_a_run_is_in_progress(tmp_path):
+    gate = threading.Event()
+    fake = InputsRun(block=gate)
+    c = make(tmp_path, run_fn=fake)
+    upload(c, "v1")
+    assert c.post("/api/visits/v1/run").status_code == 202
+    assert fake.started.wait(5)
+    r = add(c, "v1", photos=(5,))
+    assert r.status_code == 409 and "add files when it is done" in r.json()["detail"]
+    gate.set()
+    c.app.state.visits.wait("v1", timeout=10)
+    assert add(c, "v1", photos=(5,)).status_code == 202
+    c.app.state.visits.wait("v1", timeout=10)
+    assert fake.calls[-1]["photos"] == ["IMG_1.jpg", "IMG_2.jpg", "IMG_5.jpg"]
+
+
+# ------------------------------------------------------------------------------------------------ spend: open by default
+
+def test_spend_setting_unset_means_open():
+    from copilot.config import Settings
+
+    assert Settings.model_fields["copilot_api_max_usd"].default is None
+    assert Settings(_env_file=None, copilot_api_max_usd="").copilot_api_max_usd is None  # `KEY=` as in .env.example
+    assert Settings(_env_file=None, copilot_api_max_usd="0").copilot_api_max_usd == 0
+
+
+def test_open_server_runs_and_edits_without_a_cap(tmp_path, default_checklist):
+    fake, spy = InputsRun(), SpyRefine()
+    c = make(tmp_path, default_checklist, run_fn=fake, refine_fn=spy, spend_allowed_usd=None)
+    assert c.get("/api/health").json()["spendAllowedUsd"] is None
+    upload(c, "v1")
+    assert c.post("/api/visits/v1/run?wait=true", json={}).json()["status"] == "done"
+    assert fake.calls[-1]["max_usd"] is None  # omitted maxUsd on an open server: no per-run cap
+    assert c.post("/api/visits/v1/run?wait=true", json={"maxUsd": 5}).status_code == 200
+    assert fake.calls[-1]["max_usd"] == 5  # an explicit maxUsd is the cap of that run
+    assert c.post("/api/visits/v1/run", json={"maxUsd": -1}).status_code == 422
+    assert add(c, "v1", photos=(7,)).status_code == 202
+    c.app.state.visits.wait("v1", timeout=10)
+    assert fake.calls[-1]["max_usd"] is None
+
+
+def test_omitted_max_usd_gets_the_server_cap_or_zero(tmp_path):
+    fake = FakeRun()
+    capped = make(tmp_path, run_fn=fake, spend_allowed_usd=2.0)
+    upload(capped, "v1")
+    assert capped.post("/api/visits/v1/run?wait=true").status_code == 200
+    assert fake.calls[-1]["max_usd"] == 2.0
+    assert capped.post("/api/visits/v1/run", json={"maxUsd": 3}).status_code == 422
+    off = make(tmp_path / "off", run_fn=fake, spend_allowed_usd=0)
+    upload(off, "v1")
+    assert off.post("/api/visits/v1/run?wait=true", json={}).status_code == 200
+    assert fake.calls[-1]["max_usd"] == 0
+    assert off.post("/api/visits/v1/run", json={"maxUsd": 1}).status_code == 403
+
+
+def test_cost_safety_of_an_open_run():
+    from copilot.api.schemas import cost_safety
+
+    done = {"mode": "cascade", "maxUsd": None, "llm": {"calls": 12, "cacheHits": 9, "newSpendUsd": 0.04},
+            "photos": {"modelFailed": []}, "stages": [], "voiceNotes": []}
+    cs = cost_safety(done)
+    assert cs["complete"] is True and cs["maxUsd"] is None
+    assert cs["message"] == "Complete: 12 model calls, 9 from the cache, new spend $0.04."
+    partial = cost_safety({**done, "photos": {"modelFailed": ["a.jpg"]}})
+    assert partial["complete"] is False and "spending is off" not in partial["message"]
+
+
+def test_cost_safety_says_the_budget_ran_out(monkeypatch):
+    from copilot.api import schemas
+
+    monkeypatch.setattr(schemas, "budget", lambda: {"spentUsd": 15.0, "limitUsd": 15.0})
+    run = {"mode": "cascade", "maxUsd": None, "llm": {"calls": 3, "cacheHits": 1, "newSpendUsd": 0.0},
+           "photos": {"modelFailed": ["a.jpg"]}, "stages": [], "voiceNotes": []}
+    assert "the budget ran out ($15.00 of $15.00" in schemas.cost_safety(run)["message"]
+
+
+# ------------------------------------------------------------------------------------------------ instant photo check
+
+def png(pixels: np.ndarray) -> bytes:
+    buf = io.BytesIO()
+    Image.fromarray(pixels.astype(np.uint8)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def blurred_photo() -> bytes:
+    """A smooth gradient: no edges at all, so the Laplacian variance is far below the blur gate."""
+    row = np.linspace(80, 200, 160)
+    return png(np.repeat(np.tile(row, (120, 1))[:, :, None], 3, axis=2))
+
+
+def dark_photo() -> bytes:
+    """Sharp noise, but dark (mean brightness ~30)."""
+    return png(np.random.default_rng(3).integers(0, 60, (120, 160, 3)))
+
+
+class FakeClassifier:
+    """Stands in for the triage classifier: a fixed model answer, or an error (spending off: BudgetExceeded)."""
+
+    def __init__(self, *, error: Exception | None = None, subject: str = "full", issues=()):
+        self.error, self.subject, self.issues = error, subject, issues
+        self.factory_calls: list[tuple] = []
+        self.paths: list[Path] = []
+
+    def factory(self, mode, max_usd):
+        self.factory_calls.append((mode, max_usd))
+        return self
+
+    def __call__(self, path):
+        from copilot.photos.models import TriageVLM, VLMIssue
+        from copilot.photos.triage import Classification
+
+        self.paths.append(path)
+        if self.error is not None:
+            raise self.error
+        vlm = TriageVLM(primary_category="meter_reading", secondary_categories=[], description="An electricity meter.",
+                        subject_visible=self.subject, issues=[VLMIssue(type=i, affects_subject=True) for i in self.issues],
+                        usable="degraded" if self.issues else "good", confidence="high")
+        return Classification(vlm=vlm, model="fake", prompt_version="t", meta={"cacheHit": True, "usd": 0.0})
+
+
+def check(client, visit_id="e1", files=(), mode=None):
+    url = f"/api/visits/{visit_id}/photos/check" + (f"?mode={mode}" if mode else "")
+    return client.post(url, files=[("photos", (n, b, "image/png")) for n, b in files])
+
+
+def visit_files(tmp_path, visit_id="e1") -> list[str]:
+    return sorted(str(p.relative_to(tmp_path)) for p in (tmp_path / "out" / "visits" / visit_id).rglob("*"))
+
+
+def test_photo_check_code_mode_names_blur_and_dark(tmp_path, default_checklist):
+    fake = FakeClassifier()
+    c = make(tmp_path, default_checklist, photo_classifier=fake.factory)
+    assert c.post("/api/visits", data={"visitId": "e1"}).status_code == 201  # no result yet: a check still works
+    before = visit_files(tmp_path)
+    r = check(c, files=[("blur.png", blurred_photo()), ("dark.png", dark_photo()), ("ok.jpg", jpeg(4))], mode="code")
+    assert r.status_code == 200, r.text
+    blur, dark, ok = r.json()["photos"]
+    assert blur["name"] == "blur.png" and blur["usable"] == "unusable" and "blur" in blur["issues"]
+    assert "The photo is blurred." in blur["problems"] and any("Hold the phone still" in t for t in blur["tips"])
+    assert dark["usable"] == "degraded" and dark["issues"] == ["dark"] and dark["problems"] == ["The photo is too dark."]
+    assert ok["usable"] == "good" and ok["problems"] == [] and ok["checkedBy"] == "code" and ok["costSafety"] is None
+    assert fake.factory_calls == []  # code mode never builds a model client
+    assert visit_files(tmp_path) == before  # nothing is written to the visit
+    assert c.get("/api/visits/e1").json()["status"] == "created"  # no run started
+    assert all(not p.exists() for p in fake.paths)
+
+
+def test_photo_check_full_mode_uses_the_model_and_falls_back_to_code(tmp_path, default_checklist):
+    fake = FakeClassifier(subject="partial", issues=["reflection"])
+    c = make(tmp_path, default_checklist, photo_classifier=fake.factory, spend_allowed_usd=None)
+    c.post("/api/visits", data={"visitId": "e1"})
+    r = check(c, files=[("meter.jpg", jpeg(5))])
+    assert r.status_code == 200, r.text
+    (p,) = r.json()["photos"]
+    assert p["checkedBy"] == "model" and p["shows"] and p["subjectVisible"] == "partial"
+    assert p["usable"] == "degraded" and "reflection" in p["issues"]
+    assert "Strong glare or reflection." in p["problems"] and "Part of the subject is cut off." in p["problems"]
+    assert p["costSafety"] == {"maxUsd": None, "cacheHit": True, "newSpendUsd": 0.0}
+    assert fake.factory_calls == [("offline", None)]  # the server's mode and spend allowance (open here)
+
+    from copilot.llm import BudgetExceeded
+
+    off = FakeClassifier(error=BudgetExceeded("No cached answer; spending is off"))
+    c2 = make(tmp_path / "off", default_checklist, photo_classifier=off.factory, spend_allowed_usd=0)
+    c2.post("/api/visits", data={"visitId": "e1"})
+    (q,) = check(c2, files=[("blur.png", blurred_photo())]).json()["photos"]
+    assert q["checkedBy"] == "code" and q["usable"] == "unusable" and "blur" in q["issues"]
+    assert any("BudgetExceeded" in n for n in q["notes"]) and off.factory_calls == [("offline", 0)]
+
+
+def test_photo_check_refusals(tmp_path, default_checklist):
+    c = make(tmp_path, default_checklist, photo_classifier=FakeClassifier().factory)
+    assert check(c, "nope", files=[("a.jpg", jpeg(1))]).status_code == 404
+    c.post("/api/visits", data={"visitId": "e1"})
+    assert check(c, files=[]).status_code == 422
+    bad = check(c, files=[("notes.jpg", b"text, not a photo")])
+    assert bad.status_code == 422 and "notes.jpg" in " ".join(bad.json()["detail"]["problems"])
+    assert check(c, files=[("a.jpg", jpeg(1))], mode="fast").status_code == 422
+    small = make(tmp_path / "small", default_checklist, max_file_mb=1)
+    small.post("/api/visits", data={"visitId": "s"})
+    assert check(small, "s", files=[("big.jpg", b"x" * (2 * 1024 * 1024))]).status_code == 413
+
+
+def test_every_photo_issue_has_a_plain_sentence_and_tip():
+    from typing import get_args
+
+    from copilot.api.photo_check import PROBLEMS
+    from copilot.fusion.models import PhotoIssue
+
+    assert set(get_args(PhotoIssue)) <= set(PROBLEMS)
+    assert all(p and t and "_" not in p + t for p, t in PROBLEMS.values())
+
+
+# ------------------------------------------------------------------------------------------------ review fixes
+
+def restarted_with_result(tmp_path) -> TestClient:
+    first = make(tmp_path)
+    upload(first, "v1")
+    assert first.post("/api/visits/v1/run?wait=true").json()["status"] == "done"
+    return make(tmp_path)  # a new process on the same out/
+
+
+def result_after_rebuild(c: TestClient, visit_id: str = "v1"):
+    c.get(f"/api/visits/{visit_id}")  # touching it queues the $0 rebuild
+    c.app.state.visits.wait(visit_id, timeout=20)
+    return c.get(f"/api/visits/{visit_id}/result")
+
+
+def test_photo_check_after_a_restart_keeps_the_rebuild_and_writes_nothing(tmp_path):
+    c = restarted_with_result(tmp_path)
+    inputs = tmp_path / "out" / "visits" / "v1" / "inputs"
+    before = sorted(p.name for p in inputs.iterdir())
+    assert check(c, "v1", files=[("a.jpg", jpeg(30))], mode="code").status_code == 200
+    assert c.get("/api/visits").json()[0]["status"] == "stored"  # the check did not load the visit
+    assert sorted(p.name for p in inputs.iterdir()) == before  # no restore-<stamp> copy
+    r = result_after_rebuild(c)
+    assert r.status_code == 200 and r.json()["run"]["rebuilt"] is True
+
+
+@pytest.mark.parametrize("files", [
+    [("photos", ("notes.jpg", b"not a photo", "image/jpeg"))],
+    [("transcript", ("transcript.json", as_json(SEGMENTS), "application/json"))],  # a second transcript: 409
+    [("photos", ("IMG_1.jpg", jpeg(1), "image/jpeg")), ("voiceNotes", ("memo.txt", b"x", "text/plain"))],
+])
+def test_refused_inputs_after_a_restart_keep_the_rebuild(tmp_path, files):
+    c = restarted_with_result(tmp_path)
+    assert c.post("/api/visits/v1/inputs", files=files).status_code in (409, 422)
+    r = result_after_rebuild(c)
+    assert r.status_code == 200 and r.json()["run"]["rebuilt"] is True
+
+
+def test_a_restore_without_its_rebuild_is_rebuilt_on_the_next_get(tmp_path):
+    c = restarted_with_result(tmp_path)
+    visits = c.app.state.visits
+    state = visits.get("v1", rebuild=False)  # e.g. an /inputs upload refused after the visit was loaded
+    assert state.status == "created" and state.needs_rebuild is True
+    r = result_after_rebuild(c)
+    assert r.status_code == 200 and state.needs_rebuild is False
+
+
+def test_inputs_name_taken_in_between_is_409(tmp_path):
+    c = make(tmp_path, run_fn=InputsRun())
+    upload(c, "v1")
+    other = tmp_path / "elsewhere" / "IMG_1.jpg"
+    other.parent.mkdir()
+    other.write_bytes(jpeg(40))
+    from copilot.api.state import NameTaken
+
+    with pytest.raises(NameTaken):
+        c.app.state.visits.add_inputs("v1", photos=[other], transcript=None, voice_notes=[], warnings=[], sources={},
+                                      author="Installer", max_usd=0.0, mode="offline")
+    assert c.get("/api/visits/v1").json()["inputs"]["photos"] == ["IMG_1.jpg", "IMG_2.jpg"]
+
+
+def test_cost_safety_of_a_rebuild_does_not_blame_the_spend_switch():
+    from copilot.api.schemas import cost_safety
+
+    run = {"mode": "cascade", "maxUsd": 0.0, "llm": {"calls": 3, "cacheHits": 2, "newSpendUsd": 0.0},
+           "photos": {"modelFailed": ["a.jpg"]}, "stages": [], "voiceNotes": []}
+    msg = cost_safety(run, rebuilt=True)["message"]
+    assert "cache-only rebuild after a restart" in msg and "spending is off" not in msg
+    assert "spending is off" in cost_safety(run)["message"]
