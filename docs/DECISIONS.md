@@ -2,6 +2,17 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Submission numbers refreshed on main 7882958; the demo drops "Add photo" (D5)
+
+- **Decided:**
+  - All quoted numbers come from a new cache-only eval on main 7882958 ($0, 581/581 calls from cache, 11 visits with the new voice-memo visit v-001): 0/180 inventions, evidence 844/844, 333/333 answered, status right 277/333, fully right 256/333, conflicts 3/3, flags 37/46 (88 raised). The report is committed as `docs/submission/eval_report.md`. The "no voice-note test case" limitation becomes "one voice-memo test visit only".
+  - The video script follows an independent e2e test by another session: Brandl shows 10 issues; Becker goes from 27/45 to 28/45 after the tile edit and from 11 to 10 flags. It adds a warm-up step (`/api/health`, and check that New visit shows "Send to the copilot"). It drops the reload warning, which #107 and #116 made obsolete.
+  - The optional "Add nameplate photo" step is removed. The photo set has no nameplate photo, and an unrelated cached photo creates a new gas-vs-oil conflict.
+  - Screenshots 02, 05, 06 and 07b are re-captured; 06 now shows one button per value (#117).
+- **Why:** main gained #108 (flag recall), #110 (voice notes end to end, v-001) and #117 (demo path fixes) after the first package.
+- **Rejected:** keeping the add-photo step with a cached boiler photo, because the new conflict it creates would confuse the jury.
+- Owner: D5 demo and submission.
+
 ## 2026-12-12 — A settled conflict keeps its sides in history; "Changes" lists them (D3/stage 10)
 
 - **Decided:**
