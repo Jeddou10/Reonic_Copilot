@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import unicodedata
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -59,6 +60,10 @@ class PhotoIntake:
     problems: list[str] = field(default_factory=list)
 
 
+MAX_NAME = 110
+"""Longer names are shortened (Windows path limits); the stem keeps room for `_NN` and the suffix."""
+
+
 def check_bytes(data: bytes, name: str) -> tuple[str | None, str | None]:
     """(format 'jpeg' | 'png' | 'webp', None) for a usable photo, else (None, why not) with `name` in the reason."""
     from PIL import Image, UnidentifiedImageError
@@ -70,14 +75,16 @@ def check_bytes(data: bytes, name: str) -> tuple[str | None, str | None]:
     if data[4:8] == b"ftyp" and data[8:12] in AVIF_BRANDS:
         return None, f"{name} is an AVIF image; save it as JPEG, PNG or WebP"
     try:
-        with Image.open(io.BytesIO(data)) as im:
-            fmt = im.format or "?"
-            if fmt not in FORMATS:
-                return None, f"{name} is a {fmt} image; only JPEG, PNG and WebP are supported"
-            im.load()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)  # >89 MP: ~0.5 GB per decode later
+            with Image.open(io.BytesIO(data)) as im:
+                fmt = im.format or "?"
+                if fmt not in FORMATS:
+                    return None, f"{name} is a {fmt} image; only JPEG, PNG and WebP are supported"
+                im.load()
     except UnidentifiedImageError:
         return None, f"{name} is not a photo"
-    except Image.DecompressionBombError:
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         return None, f"{name} is too large an image"
     except (OSError, SyntaxError, ValueError) as exc:
         why = "file is cut off" if "truncated" in str(exc).lower() else str(exc)[:80]
@@ -120,7 +127,8 @@ def evidence_names(photos: list[tuple[str, str]]) -> list[str]:
     taken: set[str] = set()
     out: list[str | None] = [None] * len(photos)
     for i, (name, fmt) in enumerate(photos):
-        if SAFE_NAME.match(name) and Path(name).suffix.lower() in SUFFIXES[fmt] and _key(name) not in taken:
+        if (SAFE_NAME.match(name) and len(name) <= MAX_NAME and Path(name).suffix.lower() in SUFFIXES[fmt]
+                and _key(name) not in taken):
             out[i] = name
             taken.add(_key(name))
     for i, (name, fmt) in enumerate(photos):
@@ -128,7 +136,7 @@ def evidence_names(photos: list[tuple[str, str]]) -> list[str]:
             continue
         p = Path(name)
         suffix = p.suffix if p.suffix.lower() in SUFFIXES[fmt] else SUFFIXES[fmt][0]
-        stem = fold_name(p.stem if p.suffix else name)[:100].rstrip(" .") or "photo"
+        stem = fold_name(p.stem if p.suffix else name)[:MAX_NAME - 10].rstrip(" .") or "photo"
         candidate, n = stem + suffix, 1
         while _key(candidate) in taken:
             n += 1
@@ -148,8 +156,15 @@ def folder_files(folder: Path) -> tuple[list[tuple[Path, str]], list[str]]:
     def failed(exc: OSError) -> None:
         problems.append(f"photo folder cannot be read: {exc.filename} ({exc.strerror})")
 
+    visited = {_same_file_key(folder)}
     for root, dirs, files in os.walk(folder, onerror=failed):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        keep = []
+        for d in dirs:
+            key = _same_file_key(Path(root) / d)
+            if not d.startswith(".") and key not in visited:  # a junction back up the tree is read once
+                visited.add(key)
+                keep.append(d)
+        dirs[:] = keep
         for f in files:
             if f.startswith(".") or f.casefold() in QUIET_SKIP:
                 continue
@@ -212,9 +227,9 @@ def collect_photos(candidates: list[Candidate], stage_dir: Path) -> PhotoIntake:
             continue
         seen_bytes[digest] = c.label
         usable.append((c, fmt))
-    if len(usable) > MAX_PHOTOS:
-        intake.problems.append(f"{len(usable)} photos; at most {MAX_PHOTOS} per visit. Select the visit's photos")
-        return intake
+        if len(usable) > MAX_PHOTOS:  # stop now: a camera-roll dump is not decoded to the end
+            intake.problems.append(f"more than {MAX_PHOTOS} photos; at most {MAX_PHOTOS} per visit. Select the visit's photos")
+            return intake
 
     names = evidence_names([(c.name, fmt) for c, fmt in usable])
     for (c, _fmt), name in zip(usable, names, strict=True):

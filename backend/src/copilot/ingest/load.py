@@ -26,6 +26,9 @@ from copilot.ingest.photos import Candidate, candidates_from, collect_photos, fo
 from copilot.ingest.transcript import load_transcript, read_json
 from copilot.llm.audio import AUDIO_SUFFIXES
 
+VIDEO_SUFFIXES = frozenset({".mp4", ".mov", ".webm", ".mpeg", ".avi", ".mkv", ".3gp"})
+"""In a visit folder these are phone videos, not voice notes (an explicit --voice-note may still be an .mp4)."""
+
 OUT_VISITS = REPO_ROOT / "out" / "visits"
 
 
@@ -211,6 +214,9 @@ def load_folder(folder: Path, visit_id: str | None = None, checklist: Path | Non
     files, found = folder_files(folder)
     problems += found
 
+    videos = [label for path, label in files if path.suffix.lower() in VIDEO_SUFFIXES]
+    warnings += [f"{label} looks like a video; skipped (record voice notes as audio, e.g. .m4a)" for label in videos]
+    files = [(path, label) for path, label in files if label not in videos]
     audio = {label: path for path, label in files if path.suffix.lower() in AUDIO_SUFFIXES}
     checklists: list[tuple[Path, str]] = []
     transcripts: list[tuple[Path, str]] = []

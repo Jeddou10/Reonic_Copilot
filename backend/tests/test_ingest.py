@@ -516,7 +516,7 @@ def test_too_many_photos_is_a_problem(tmp_path, monkeypatch):  # P18
     monkeypatch.setattr(photos_mod, "MAX_PHOTOS", 3)
     for i in range(4):
         img(tmp_path / "f" / f"p{i}.jpg", seed=i)
-    assert "4 photos; at most 3" in problems_of(photos_only(tmp_path, [tmp_path / "f"]))
+    assert "more than 3 photos; at most 3" in problems_of(photos_only(tmp_path, [tmp_path / "f"]))
 
 
 def test_visit_json_may_list_a_folder(tmp_path):  # P19
@@ -599,3 +599,69 @@ def test_raw_photos_keep_their_names_and_are_not_copied(visits_dir):
     assert vin.problems() == [] and len(vin.photos) == 48 and vin.warnings == []
     assert all(p.parent == folder for p in vin.photos) and vin.photo_sources == {}
     assert not visits_dir.exists()
+
+
+# ------------------------------------------------------------------ review of PR 2 (minor findings)
+
+
+def test_folder_of_only_heic_shows_the_export_hint_in_the_refusal(tmp_path):
+    d = tmp_path / "iphone"
+    d.mkdir()
+    for i in range(2):
+        (d / f"IMG_{i}.HEIC").write_bytes(HEIC_BYTES)
+    p = problems_of(photos_only(tmp_path, [d]))
+    assert "nothing to analyse" in p and "HEIC" in p
+
+
+def test_photo_limit_stops_decoding_early(tmp_path, monkeypatch):
+    monkeypatch.setattr(photos_mod, "MAX_PHOTOS", 2)
+    for i in range(6):
+        img(tmp_path / "f" / f"p{i}.jpg", seed=i)
+    calls = []
+    real = photos_mod.check_bytes
+    monkeypatch.setattr(photos_mod, "check_bytes", lambda data, name: calls.append(name) or real(data, name))
+    assert "more than 2 photos" in problems_of(photos_only(tmp_path, [tmp_path / "f"]))
+    assert len(calls) == 3
+
+
+def test_long_safe_upload_name_is_shortened_not_refused(tmp_path):
+    data = img(tmp_path / "src.jpg").read_bytes()
+    vin = from_uploads("v1", [("a" * 300 + ".jpg", data)], dest=tmp_path / "d")
+    assert vin.problems() == [] and len(names(vin)[0]) <= photos_mod.MAX_NAME
+
+
+def test_folder_loop_is_read_once(tmp_path):
+    import os
+    import subprocess
+
+    d = tmp_path / "f"
+    img(d / "real" / "a.jpg")
+    link = d / "real" / "back"
+    if os.name == "nt":
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(d)], capture_output=True, check=False).returncode == 0
+    else:
+        link.symlink_to(d, target_is_directory=True)
+        made = True
+    if not made:
+        pytest.skip("cannot create a junction here")
+    try:
+        vin = photos_only(tmp_path, [d])
+        assert names(vin) == ["a.jpg"] and vin.problems() == []
+    finally:
+        os.rmdir(link) if os.name == "nt" else link.unlink()
+
+
+def test_decompression_bomb_sized_image_is_refused(tmp_path):
+    big = tmp_path / "big.png"
+    Image.new("1", (13000, 13000)).save(big)
+    fmt, why = photos_mod.check_photo(big)
+    assert fmt is None and "too large" in why
+
+
+def test_videos_in_a_visit_folder_are_not_voice_notes(tmp_path):
+    d = tmp_path / "visit"
+    img(d / "a.jpg")
+    write(d / "c.json", small_checklist())
+    (d / "clip.mp4").write_bytes(b"\0" * 16)
+    vin = load_folder(d, inputs_dir=tmp_path / "in")
+    assert vin.raw_voice_notes == [] and any("clip.mp4 looks like a video" in w for w in vin.warnings)

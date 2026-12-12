@@ -41,7 +41,8 @@ class VisitInput:
     @classmethod
     def from_paths(cls, visit_id: str, checklist: Path | None, photos: list[Path],
                    transcript: Path | None = None) -> VisitInput:
-        """Photos may be files or folders (every image inside, sorted by name). No checklist = transcript-only run."""
+        """Photos may be files or folders (read recursively, checked by content, see copilot.ingest.photos). No checklist =
+        transcript-only run."""
         from copilot.ingest.load import load_paths
 
         return load_paths(visit_id, checklist, photos, transcript)
@@ -64,7 +65,9 @@ class VisitInput:
         out += [f"voice note {path.name} has an unsupported audio format; use {', '.join(sorted(AUDIO_SUFFIXES))}"
                 for path in self.raw_voice_notes if path.suffix.lower() not in AUDIO_SUFFIXES]
         if not (self.photos or self.transcript or self.voice_notes or self.raw_voice_notes):
-            out.append("nothing to analyse: give photos, a transcript or a voice note")
+            skipped = [w for w in self.warnings if w.endswith("; skipped")]
+            out.append("nothing to analyse: give photos, a transcript or a voice note"
+                       + (f" ({'; '.join(skipped[:5])})" if skipped else ""))
         names = [p.name for p in [*self.voice_notes, *self.raw_voice_notes]]
         out += [f"two voice notes share the filename {n}" for n in sorted({n for n in names if names.count(n) > 1})]
         return list(dict.fromkeys(out))  # a loader problem and the same check here are reported once
