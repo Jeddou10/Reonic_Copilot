@@ -1,7 +1,13 @@
 """A6 eval runner metrics (eval/run_eval.py) on small hand-made FilledChecklist / expected dicts. No network, no LLM."""
 import importlib.util
+import json
+from types import SimpleNamespace
 
-from copilot.config import REPO_ROOT
+import pytest
+from PIL import Image
+from pydantic import BaseModel
+
+from copilot.config import REPO_ROOT, Settings
 
 
 def _load():
@@ -114,7 +120,8 @@ def test_evidence_quote_check():
     def check(e):
         return ev.check_evidence(e, photos, segments, {})[0]
 
-    assert check({"type": "transcript", "segments": [0], "quote": "in the HALL, by"})
+    assert check({"type": "transcript", "segments": [0], "quote": "in the hall, by"})
+    assert not check({"type": "transcript", "segments": [0], "quote": "in the HALL, by"})   # case must match
     assert check({"type": "transcript", "segments": [1], "quote": "that's the one"})      # curly quote, spaces
     assert check({"type": "transcript", "segments": [0, 1], "quote": "stairs. Yes"})       # across cited segments
     assert not check({"type": "transcript", "segments": [1], "quote": "in the hall"})      # not in the cited one
@@ -131,3 +138,116 @@ def test_score_evidence_counts_items_and_flags():
               "flags": [{"id": "f", "evidence": [{"type": "photo", "file": "gone.jpg"}]}]}
     out = ev.score_evidence(filled, {"a.jpg"}, [], {})
     assert (out["checked"], out["valid"]) == (2, 1) and "gone.jpg" in out["invalid"][0]
+
+
+def test_quote_needs_contiguous_segments():
+    segments = ["Out in the hall.", "Something else.", "By the stairs."]
+
+    def check(idx, quote):
+        return ev.check_evidence({"type": "transcript", "segments": idx, "quote": quote}, set(), segments, {})
+
+    ok, _ = check([0, 1], "hall. Something")
+    assert ok
+    ok, why = check([0, 2], "hall.")         # the quote is in segment 0, but 0 and 2 are not one passage
+    assert not ok and "contiguous" in why
+
+
+def test_at_risk_counts_answered_apart():
+    filled = {"items": {"radio": answer("radio", "missing"), "sig": answer("sig", "needs_human")}}
+    expected = {"items": {"radio": {"status": "missing"}, "text": {"status": "needs_human"}},
+                "mustNotFill": ["sig", "dob"]}
+    agg = ev.aggregate(ev.score_items(filled, expected, TYPES))
+    assert (agg["atRisk"], agg["atRiskAnswered"], agg["atRiskNotAnswered"]) == (4, 2, 2)
+    assert agg["invented"] == 0 and agg["inventionRate"] == 0.0
+
+
+def test_invention_rate_is_over_answered_at_risk_items():
+    filled = {"items": {"radio": answer("radio", "filled", {"partIds": ["a"], "labels": ["A"]})}}
+    expected = {"items": {"radio": {"status": "missing"}, "text": {"status": "missing"}}}
+    agg = ev.aggregate(ev.score_items(filled, expected, TYPES))
+    assert (agg["invented"], agg["atRiskAnswered"], agg["inventionRate"]) == (1, 1, 1.0)
+
+
+def test_unanswered_image_counts_missed_slots():
+    filled = {"items": {}}
+    expected = {"items": {"img": {"status": "filled", "slots": {"p1": ["a.jpg", "b.jpg"], "p2": ["c.jpg"]}}}}
+    rec = ev.score_items(filled, expected, TYPES)[0]
+    assert not rec["answered"] and rec["slots"] == {"tp": 0, "fp": 0, "fn": 3}
+    agg = ev.aggregate([rec])
+    assert agg["slotRecall"] == 0.0 and agg["slotItemsNotAnswered"] == 1 and agg["slotPrecision"] is None
+
+
+def test_fully_right_needs_status_choice_text_and_exact_slots():
+    filled = {"items": {"radio": answer("radio", "filled", {"partIds": ["a"], "labels": ["A"]}),
+                        "img": answer("img", "filled", {"slots": {"p1": ["a.jpg", "x.jpg"]}}),
+                        "text": answer("text", "filled", {"text": "by the stairs"})}}
+    expected = {"items": {"radio": {"status": "filled", "partIds": ["a"]},
+                          "img": {"status": "filled", "slots": {"p1": ["a.jpg"]}},
+                          "text": {"status": "filled", "textContains": ["stairs"]}}}
+    recs = by_id(ev.score_items(filled, expected, TYPES))
+    assert recs["radio"]["fullyRight"] and recs["text"]["fullyRight"]
+    assert not recs["img"]["fullyRight"]                  # status right, but an extra photo
+    assert ev.aggregate(list(recs.values()))["fullyRight"] == 2
+
+
+def test_extra_output_lists_items_not_in_the_key():
+    filled = {"items": {"radio": answer("radio", "filled"), "img": answer("img", "missing"),
+                        "sig": answer("sig", "needs_human")}}
+    expected = {"items": {"radio": {"status": "filled"}}, "mustNotFill": ["sig"]}
+    assert ev.extra_output(filled, expected) == [{"itemId": "img", "status": "missing"}]
+
+
+class _Answer(BaseModel):
+    label: str
+
+
+class _NeverCall:
+    calls = 0
+
+    def parse(self, **kwargs):
+        _NeverCall.calls += 1
+        raise AssertionError("the eval runner must never call the model")
+
+
+def test_zero_spend_llm_refuses_uncached_calls(tmp_path):
+    from copilot.llm import BudgetExceeded, Prompt
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    # real-looking spend on the machine log, well below the normal budget
+    (cache / "cost_log.jsonl").write_text(json.dumps({"usd": 0.5, "cacheHit": False}) + "\n", encoding="utf-8")
+    cfg = Settings(_env_file=None, copilot_cache_dir=cache, copilot_vision_model="fake-vision",
+                   copilot_vision_price_in_per_m=1.0, copilot_vision_price_out_per_m=10.0,
+                   langfuse_public_key="pk", langfuse_secret_key="sk-test", copilot_tracing=True)
+    photo = tmp_path / "p.jpg"
+    Image.new("RGB", (64, 64), (1, 2, 3)).save(photo)
+    llm, counter = ev.zero_spend_llm(cfg, cost_dir=tmp_path / "costs", client=SimpleNamespace(responses=_NeverCall()))
+    assert not llm.tracer.enabled                           # no Langfuse traces from an eval run
+    before = counter.refused
+    with pytest.raises(BudgetExceeded):
+        llm.vision_json(stage="t", prompt=Prompt(name="t", version="1", text="?"), image_path=photo, schema=_Answer)
+    assert _NeverCall.calls == 0
+    assert counter.refused - before == 1
+    assert llm.costs.path.parent == tmp_path / "costs"     # cache-hit lines never reach the machine log
+
+
+def test_failed_visit_is_reported(tmp_path):
+    folder = tmp_path / "x-001"
+    folder.mkdir()
+    (folder / "visit.json").write_text("{not json", encoding="utf-8")
+    (folder / "expected.json").write_text(json.dumps({"visitId": "x-001", "items": {}}), encoding="utf-8")
+    result, expected = ev.run_one(folder, tmp_path / "runs")
+    assert "error" in result and result["visit"] == "x-001" and expected is None
+    good = {"visit": "g-001", "kind": "composed", "heldOut": False, "items": [], "extra": [], "flags": [],
+            "evidence": {"checked": 0, "valid": 0, "unchecked": 0, "invalid": []},
+            "run": {"llmCalls": 0, "cacheHits": 0, "newSpendUsd": 0.0, "refusedCalls": 0, "slotsNotDoubleChecked": 0,
+                    "photosNotInspected": 0, "durationS": 0.0, "stages": {}, "contractErrors": []}}
+    out = tmp_path / "out"
+    out.mkdir()
+    totals = ev.write_report(out, [result, good], {"g-001": {"items": {}}}, "", testcases=tmp_path)
+    assert totals["All"]["visitsFailed"] == 1
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert "Metrics exclude 1 failed visits" in report
+    header = next(line for line in report.splitlines() if line.startswith("| Visit |"))
+    failed_row = next(line for line in report.splitlines() if line.startswith("| x-001 |"))
+    assert failed_row.count("|") == header.count("|")

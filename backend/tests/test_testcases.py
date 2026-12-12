@@ -45,6 +45,20 @@ def test_expected_validates_and_matches_folder(folder):
 
 
 @pytest.mark.parametrize("folder", FOLDERS, ids=IDS)
+def test_every_flag_has_keywords(folder):
+    """A flag with no keyword would match any raised flag (all() of nothing is True)."""
+    _, expected = load(folder)
+    empty = [i for i, f in enumerate(expected.get("flags", [])) if not [k for k in f.get("keywords", []) if k.strip()]]
+    assert not empty, f"flags without keywords: {empty}"
+
+
+def test_schema_rejects_a_flag_without_keywords():
+    bad = {"visitId": "x", "items": {}, "flags": [{"keywords": []}]}
+    errors = list(jsonschema.Draft202012Validator(SCHEMA).iter_errors(bad))
+    assert any("keywords" in [str(p) for p in e.absolute_path] for e in errors), errors
+
+
+@pytest.mark.parametrize("folder", FOLDERS, ids=IDS)
 def test_items_parts_and_slots_belong_to_the_checklist(folder):
     visit, expected = load(folder)
     items = checklist_items(visit)

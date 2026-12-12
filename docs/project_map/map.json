@@ -3074,7 +3074,7 @@
               "id": "ev.invention",
               "title": "Invention rate (must be 0)",
               "status": "done",
-              "detail": "Filled although expected missing/needs_human/not_applicable, or a mustNotFill item filled or with any value. First run: 0 of 82 items at risk.",
+              "detail": "Filled although expected missing/needs_human/not_applicable, or a mustNotFill item filled or with any value. Rate over answered at-risk items: 0 of 7 answered (75 at risk not answered), measured before the cache loss.",
               "task": "A6",
               "files": [
                 "eval/run_eval.py"
@@ -3093,7 +3093,7 @@
               "id": "ev.evidence",
               "title": "Evidence validity (must be 100%)",
               "status": "done",
-              "detail": "Every evidence entry of every output item and flag: photo file in the visit; transcript/voice-note quote verbatim (case, whitespace, curly quotes normalized) in the cited segments. First run: 177/177 (photo evidence only, no transcript evidence exists yet).",
+              "detail": "Every evidence entry of every output item and flag: photo file in the visit; transcript/voice-note quote verbatim (whitespace, curly quotes, dashes normalized; case must match) in contiguous cited segments. First run: 177/177 (photo evidence only, no transcript evidence exists yet).",
               "task": "A6",
               "files": [
                 "eval/run_eval.py"

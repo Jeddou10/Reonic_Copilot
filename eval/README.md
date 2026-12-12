@@ -21,11 +21,15 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
-2026-12-12, `run_eval.py`, 6 visits (dev: c-001, c-002, p-001; held out: c-003, p-002, p-003), cache only, $0.
+**Not measurable now (LLM cache lost on 2026-12-12):** the shared `.cache/llm` was deleted by accident, so a
+cache-only run gets no model answers (every call refused, every photo item `missing`). The numbers below were
+**measured on e36e4ad before the cache loss**, 6 visits (dev: c-001, c-002, p-001; held out: c-003, p-002, p-003),
+cache only, $0. The runner now also reports "answered items fully right", "slot items not answered" and "output
+items not in the key"; those rows were not measured before the loss.
 
 | Metric | Development | Held-out | All |
 |---|---|---|---|
-| Invention (target 0) | 0 of 34 | 0 of 48 | 0 of 82 |
+| Invention (target 0) | 0 of 3 answered at-risk items (31 not answered) | 0 of 4 (44 not answered) | 0 of 7 answered at-risk items (75 at risk not answered) |
 | Evidence validity | 80/80 | 97/97 | 177/177 |
 | Coverage: scored items answered | 22/103 (21%) | 18/84 (21%) | 40/187 (21%) |
 | Status right, of answered | 22/22 | 18/18 | 40/40 |
@@ -36,7 +40,11 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 | Calls (cache) / refused | 143 (143) / 0 | 147 (147) / 2 | 290 (290) / 2 |
 
 Only Image items are answered today; all evidence is photo evidence, so the transcript quote check has nothing to
-check yet. Choice, freetext, conflict and most flags wait for C2, C4 and C5.
+check yet. Choice, freetext, conflict and most flags wait for C2, C4 and C5. The invention count tests only the 7
+at-risk items the pipeline answered; the other 75 (mostly signatures and transcript items) test nothing until C4.
+
+**Held-out photo items are not independent today:** p-002 uses c-001's 12 photos, and c-003 and p-003 share 5
+photos with c-001, so held-out numbers for Image items partly repeat development numbers.
 
 ## Known weak spots
 
