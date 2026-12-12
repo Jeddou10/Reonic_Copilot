@@ -871,3 +871,23 @@ def test_a_year_keeps_its_reading_next_to_a_stray_unit_word_but_not_with_its_own
     assert store.fact(ok(store, said("property.build_year", 2019, "stated", 1, lines[1][1]))).value == 2019
     res = store.record_fact(said("heating.install_year", 2019, "stated", 2, lines[2][1]))
     assert not res.ok and "cannot be derived" in " ".join(res.reasons)
+
+
+def test_a_number_the_speaker_took_back_is_no_reading():
+    """Self-corrections (docs/CHALLENGE.md), transcript 3: a pitch of 40 verified against "Thirty-five degrees. Not
+    forty." and an install year of 2000 against "end of two thousand, sorry, ... end of 2005"."""
+    from copilot.fusion.normalize import roundtrip_readings
+
+    lines = [("Speaker 2", "Here. Thirty-five degrees. Not forty."),
+             ("Speaker 2", "My heat pump was put in at the end of two thousand, sorry, my oil heating was put in at "
+                           + "the end of 2005."),
+             ("Speaker 1", "There is no insulation, 18 cm."), ("Speaker 2", "Two thousand five hundred. Okay.")]
+    store = store_with(lines, {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    for topic, value, seg in [("roof.pitch_deg", 40, 0), ("heating.install_year", 2000, 1)]:
+        res = store.record_fact(said(topic, value, "stated", seg, lines[seg][1]))
+        assert not res.ok and "cannot be derived" in " ".join(res.reasons), (topic, value)
+    for topic, value, seg in [("roof.pitch_deg", 35, 0), ("heating.install_year", 2005, 1),
+                              ("hp_indoor.passage_width_cm", 18, 2), ("meter.reading_1_8_0", 2500, 3)]:
+        assert store.fact(ok(store, said(topic, value, "stated", seg, lines[seg][1]))).value == value
+    assert roundtrip_readings("63 A. No, 50 A.", None) == [({50.0}, {1.0})]
+    assert roundtrip_readings("No, nothing.", None) == []

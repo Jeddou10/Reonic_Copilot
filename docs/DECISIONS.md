@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — A number the speaker took back does not verify (C3)
+
+- **The round-trip drops retracted numbers** (`_without_retracted` in `normalize.py`): a number right after "not" is never a reading, and after a correction cue ("no" with punctuation after it, "sorry", "I mean", "correction") the numbers before the last cue that a number follows are not readings. Transcript 3 verified a 40 deg pitch against "Thirty-five degrees. Not forty." (#285) and an install year of 2000 against "end of two thousand, sorry, ... end of 2005" (#24); both are refused now, 35 and 2005 still verify.
+- **"no" without punctuation is not a cue**: "no insulation, 18 cm" still verifies 18 cm. A cue with no number after it ("No, nothing.") changes nothing.
+- **Rejected:** a model judge for corrections (the round-trip is code only); treating every "no" as a cue (would drop the 18 cm in "no insulation, 18 cm").
+- Owner: workstream C (asked by the supervisor, 2026-12-12).
+
 ## 2026-12-12 — Adversarial visit a-001 and other-checklist visit x-001 (D4)
 
 - **`a-001-hedges-bad-photos` (held out)**: a transcript we wrote ourselves (fictional people, 91 segments, 3 speakers incl. a neighbour who drops in) on the example checklist, with 6 photos from the catalog's "deliberately bad" list, checked by eye. Every trap has one unambiguous reading in the text: numbers about another property or person (brother's 10 kWp barn, neighbour's heat pump 4 m from the fence, his 40 degree roof and 80 cm cellar door, an aunt's birth year on a phone call, the customer number read instead of the meter number, a main fuse "or was that at my mother's old flat"), questions asked and never answered (date of birth, §14a, power of attorney), one self-correction that settles an answer (detached -> semi-detached, filled) and one that unsettles it ("no panels" -> "a balcony panel, maybe still up": `needs_human`).
