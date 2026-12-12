@@ -1,0 +1,23 @@
+{
+  "visitId": "p-001-becker-tile-uncorrected",
+  "kind": "perturbed",
+  "heldOut": false,
+  "description": "Transcript 1 with the consultant's tile correction removed: only the homeowner's hedged 'beaver tails, I think' is left, while the tile close-up shows Frankfurt pan tiles. Tests a photo-vs-speech conflict that is shown, not resolved silently.",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/testcases/p-001-becker-tile-uncorrected/transcript.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_6rqpx36rqpx36rqp.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ud0zlwud0zlwud0z.jpeg",
+    "data/raw/images/Gemini_Generated_Image_pg4729pg4729pg47.jpeg",
+    "data/raw/images/Gemini_Generated_Image_jjtt1yjjtt1yjjtt.jpeg",
+    "data/raw/images/Gemini_Generated_Image_dojgfxdojgfxdojg.jpeg",
+    "data/raw/images/Gemini_Generated_Image_z587n9z587n9z587.jpeg",
+    "data/raw/images/Gemini_Generated_Image_xue694xue694xue6.jpeg",
+    "data/raw/images/Gemini_Generated_Image_3pcwxa3pcwxa3pcw.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg",
+    "data/raw/images/Gemini_Generated_Image_djus69djus69djus.jpeg",
+    "data/raw/images/Gemini_Generated_Image_5cq8xi5cq8xi5cq8.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "From transcript-1.json: removed segments #212 (consultant: 'No, those aren't beaver tails. ... These are concrete, Frankfurt pan tiles. ...') and #213 (homeowner: 'Ah. Okay.'). Everything else unchanged, so later segment indices shift down by 2. Photos: the same as c-002."
+}

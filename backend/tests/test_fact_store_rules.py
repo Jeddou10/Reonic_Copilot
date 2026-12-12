@@ -2,7 +2,10 @@
 Plain fact lists, no model calls, no data files."""
 from __future__ import annotations
 
+import pytest
+
 from copilot.fusion import FactStore, Segment, VisitContext
+from copilot.fusion.topics import Topic, default_catalog
 
 EX = {"stage": "test"}
 PHOTOS = {"tile.jpeg", "meter.jpeg"}
@@ -752,3 +755,88 @@ def test_a_unit_after_two_alternatives_belongs_to_both_and_a_half_thousand_is_on
     assert store.fact(ok(store, said("hot_water.tank_volume_l", 3500, "stated", 1, lines[1][1]))).value == 3500
     res = store.record_fact(said("hot_water.tank_volume_l", 3.5, "stated", 1, lines[1][1]))
     assert not res.ok
+# ------------------------------------------------------------------------------------------- several measurement points
+
+# transcript 3, the delivery path for the heat pump's indoor unit (Speaker 1 is the consultant)
+T3_PATH = {61: ("Speaker 2", "Mind your head at the bottom. The beam."),
+           63: ("Speaker 1", "One eighty-five. To the underside of the beam."),
+           66: ("Speaker 2", "Through here. The door's about eighty, I'd say. At least."),
+           68: ("Speaker 1", "Seventy-one. Seventy-one wide, and one ninety-eight high."),
+           70: ("Speaker 1", ("That's fine. The storage tank is the critical part, the rest comes in pieces. "
+                              "But seventy-one works. So the lowest point is the beam on the stairs."))}
+
+
+def t3_store() -> FactStore:
+    return store_with([T3_PATH.get(i, ("Speaker 2", "Mm-hmm.")) for i in range(71)],
+                      {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+
+
+def test_the_lowest_measurement_point_of_a_passage_wins():
+    """Transcript 3: the beam on the stairs (185) and the door (198) are two points of one delivery path. The later
+    198 used to replace 185 as a correction; on an `aggregate: min` topic the lowest point wins, without a conflict."""
+    store = t3_store()
+    beam = ok(store, said("hp_indoor.passage_height_cm", 185, "measured", 63, "One eighty-five. To the underside of the beam."))
+    door = ok(store, said("hp_indoor.passage_height_cm", 198, "measured", 68, "one ninety-eight high"))
+    claim = store.claim("hp_indoor_site:main", "hp_indoor.passage_height_cm")
+    assert claim.status == "resolved" and claim.value == 185 and claim.winner == beam
+    assert claim.opposing == [door] and claim.superseded == []
+    assert claim.rule == "number:min:measured" and "185 (also 198)" in (claim.explanation or "")
+    assert not claim.cross_source_disagreement
+    assert not [q for q in store.open_questions() if q.topic == "hp_indoor.passage_height_cm"]
+
+
+def test_points_from_different_people_still_take_the_lowest_but_reach_the_planner():
+    """Review of #41: the homeowner's 198 and the consultant's 185 may be the same beam measured twice. The lowest
+    wins (the safe side), but the disagreement must reach the planner (crossSourceDisagreement), not vanish."""
+    store = store_with([("Speaker 2", "I measured it, one ninety-eight."), ("Speaker 1", "One eighty-five to the beam.")],
+                       {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    ok(store, said("hp_indoor.passage_height_cm", 198, "measured", 0, "I measured it, one ninety-eight."))
+    beam = ok(store, said("hp_indoor.passage_height_cm", 185, "measured", 1, "One eighty-five to the beam."))
+    claim = store.claim("hp_indoor_site:main", "hp_indoor.passage_height_cm")
+    assert claim.status == "resolved" and claim.value == 185 and claim.winner == beam
+    assert claim.cross_source_disagreement
+
+
+def test_the_narrowest_measured_width_beats_a_customers_hedge():
+    store = t3_store()
+    ok(store, said("hp_indoor.passage_width_cm", 80, "hedged", 66, "The door's about eighty, I'd say. At least."))
+    door = ok(store, said("hp_indoor.passage_width_cm", 71, "measured", 68, "Seventy-one wide"))
+    claim = store.claim("hp_indoor_site:main", "hp_indoor.passage_width_cm")
+    assert claim.status == "resolved" and claim.value == 71 and claim.winner == door
+
+
+def test_a_smaller_value_from_a_weaker_source_does_not_win():
+    store = store_with([("Speaker 2", "The door is sixty, I reckon."), ("Speaker 1", "Seventy-one wide.")],
+                       {"Speaker 1": "consultant", "Speaker 2": "homeowner"})
+    guess = ok(store, said("hp_indoor.passage_width_cm", 60, "estimated", 0, "The door is sixty, I reckon."))
+    door = ok(store, said("hp_indoor.passage_width_cm", 71, "measured", 1, "Seventy-one wide."))
+    claim = store.claim("hp_indoor_site:main", "hp_indoor.passage_width_cm")
+    assert claim.status == "resolved" and claim.value == 71 and claim.winner == door and claim.opposing == [guess]
+
+
+def test_an_explicit_correction_still_replaces_a_measurement_point():
+    store = store_with([("Speaker 1", "One eighty-five to the beam."), ("Speaker 1", "Sorry, one ninety, not eighty-five.")],
+                       {"Speaker 1": "consultant"})
+    first = ok(store, said("hp_indoor.passage_height_cm", 185, "measured", 0, "One eighty-five to the beam."))
+    fix = ok(store, said("hp_indoor.passage_height_cm", 190, "measured", 1, "one ninety", supersedes=first))
+    claim = store.claim("hp_indoor_site:main", "hp_indoor.passage_height_cm")
+    assert claim.status == "resolved" and claim.value == 190 and claim.winner == fix and claim.superseded == [first]
+
+
+def test_a_topic_without_aggregate_keeps_the_latest_of_one_speaker():
+    store = store_with([("Speaker 1", "Two twenty to the ceiling."), ("Speaker 1", "Two forty to the ceiling.")],
+                       {"Speaker 1": "consultant"})
+    first = ok(store, said("hp_indoor.ceiling_height_cm", 220, "measured", 0, "Two twenty to the ceiling."))
+    ok(store, said("hp_indoor.ceiling_height_cm", 240, "measured", 1, "Two forty to the ceiling."))
+    claim = store.claim("hp_indoor_site:main", "hp_indoor.ceiling_height_cm")
+    assert claim.value == 240 and claim.superseded == [first]
+
+
+def test_aggregate_is_checked_when_the_catalog_loads():
+    assert default_catalog().get("hp_indoor.passage_height_cm").aggregate == "min"
+    assert default_catalog().get("hp_indoor.ceiling_height_cm").aggregate is None
+    base = default_catalog().get("hp_indoor.passage_width_cm").model_dump(by_alias=True)
+    with pytest.raises(ValueError, match="unknown aggregate"):
+        Topic.model_validate({**base, "aggregate": "max"})
+    with pytest.raises(ValueError, match="single-valued number topic"):
+        Topic.model_validate({**base, "aggregate": "min", "cardinality": "multi"})

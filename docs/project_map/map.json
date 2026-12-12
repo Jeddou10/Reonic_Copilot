@@ -2202,9 +2202,21 @@
             {
               "id": "fs.minpoint",
               "title": "Several measurement points of one passage: the lowest wins",
-              "detail": "Transcript 3: beam 185 cm, then door 198 cm; the correction chain keeps the later 198.",
-              "status": "todo",
+              "detail": "Transcript 3: beam 185 cm, then door 198 cm; the correction chain kept the later 198. Topics with \"aggregate\": \"min\" (passage width and height) skip the automatic correction chain; among equally strong facts the lowest wins, higher points go to opposing without a conflict, weaker facts still lose by precedence, and an explicit supersedes still replaces.",
+              "status": "done",
               "task": "C3",
+              "files": [
+                "contracts/topics.json",
+                "backend/src/copilot/fusion/topics.py",
+                "backend/src/copilot/fusion/resolve.py"
+              ],
+              "tests": [
+                "backend/tests/test_fact_store_rules.py"
+              ],
+              "detect": {
+                "grep": "aggregate == \"min\"",
+                "path": "backend/src/copilot/fusion/resolve.py"
+              },
               "updated": "2026-12-12"
             },
             {
@@ -3002,8 +3014,22 @@
             {
               "id": "tc.perturbed",
               "title": "3 perturbed visits (changed corrections, numbers, removed sections)",
-              "status": "todo",
-              "task": "D4"
+              "status": "done",
+              "task": "D4",
+              "detail": "p-001 (transcript 1 without the tile correction: conflict), p-002 (transcript 3 distance 3.60 -> 6.20 m, held out), p-003 (transcript 2 without the meter walk-through, 23 must-not-fill items, held out). Transcript copied into the test folder, one change each, recorded in visit.json.",
+              "files": [
+                "data/testcases/p-001-becker-tile-uncorrected/",
+                "data/testcases/p-002-hoffmann-distance-6m20/",
+                "data/testcases/p-003-fischer-no-meter-walkthrough/"
+              ],
+              "detect": {
+                "file": [
+                  "data/testcases/p-001-becker-tile-uncorrected/transcript.json",
+                  "data/testcases/p-002-hoffmann-distance-6m20/transcript.json",
+                  "data/testcases/p-003-fischer-no-meter-walkthrough/transcript.json"
+                ]
+              },
+              "updated": "2026-12-12"
             },
             {
               "id": "tc.synthetic",
