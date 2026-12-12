@@ -169,7 +169,8 @@ def assign(analyses: list[PhotoAnalysis], slots: list[Slot]) -> list[SlotResult]
         for a in cands[: slot.max_attachments]:
             primary = a.category in slot.categories
             matched = sorted(set(a.categories) & set(slot.categories))
-            reason = f"triage: {', '.join(matched)} ({'primary' if primary else 'secondary'} category)"
+            # Shown to the planner as the photo's evidence note: plain words, not category keys.
+            reason = f"sorted as {', '.join(c.replace('_', ' ') for c in matched)} ({'main' if primary else 'side'} subject)"
             if a.quality.usable == "degraded":
                 reason += "; quality degraded: " + (", ".join(a.quality.issues) or "see triage notes")
             res.placements.append(Placement(a.file, reason, primary, a.quality.usable))

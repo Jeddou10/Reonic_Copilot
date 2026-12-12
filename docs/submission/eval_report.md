@@ -1,27 +1,27 @@
-# Evaluation report 20261212-170728-eval-submission-2
+# Evaluation report 20261212-174423-eval-submission-3
 
-10 test visits from `data/testcases/`, pipeline run from the LLM cache only (zero new-spend budget). Scored items are the ones listed in each `expected.json`; an item the pipeline did not output is **not answered**, never counted as right. Held-out visits are kept apart from development visits.
+11 test visits from `data/testcases/`, pipeline run from the LLM cache only (zero new-spend budget). Scored items are the ones listed in each `expected.json`; an item the pipeline did not output is **not answered**, never counted as right. Held-out visits are kept apart from development visits.
 
 ## Headline
 
 | Metric | Development | Held-out | All |
 |---|---|---|---|
-| Visits | 5 | 5 | 10 |
-| **Invention** (target 0) | 0 of 56 answered at-risk items (0%); 0 at risk not answered | 0 of 114 answered at-risk items (0%); 0 at risk not answered | 0 of 170 answered at-risk items (0%); 0 at risk not answered |
-| Evidence validity (target 100%) | 343/343 (100%) | 372/372 (100%) | 715/715 (100%) |
-| Coverage: scored items answered | 161/161 (100%) | 146/146 (100%) | 307/307 (100%) |
-| Answered items fully right (status, choice, text, exact slots) | 109/161 (68%) | 124/146 (85%) | 233/307 (76%) |
-| Status right, of answered | 119/161 (74%) | 134/146 (92%) | 253/307 (82%) |
-| Status right, of all scored | 119/161 (74%) | 134/146 (92%) | 253/307 (82%) |
-| Choice right (Radio/Checkbox), of answered | 37/57 (65%); not answered 0 | 38/44 (86%); not answered 0 | 75/101 (74%); not answered 0 |
-| Freetext match, of answered | 20/36 (56%); not answered 0 | 15/21 (71%); not answered 0 | 35/57 (61%); not answered 0 |
-| Slot precision / recall (listed parts) | 77% / 75% (tp 27, fp 8, fn 9); slot items not answered 0 | 73% / 100% (tp 27, fp 10, fn 0); slot items not answered 0 | 75% / 86% (tp 54, fp 18, fn 9); slot items not answered 0 |
-| Conflict recall | 1/1 (100%); not answered 0 | 1/1 (100%); not answered 0 | 2/2 (100%); not answered 0 |
-| Flag recall | 13/21 (62%) | 12/19 (63%) | 25/40 (62%) |
-| Output items not in the key (not scored) | 94 (23 filled) | 114 (25 filled) | 208 (48 filled) |
-| New spend | $0.0000 (263 calls, 263 from cache) | $0.0000 (251 calls, 251 from cache) | $0.0000 (514 calls, 514 from cache) |
-| Calls refused by the zero budget | 0 (slots not fully double-checked 0, photos not inspected 0) | 0 (slots not fully double-checked 0, photos not inspected 0) | 0 (slots not fully double-checked 0, photos not inspected 0) |
-| Pipeline time (cached run) | 7.2 s | 6.4 s | 13.6 s |
+| Visits | 6 | 5 | 11 |
+| **Invention** (target 0) | 0 of 66 answered at-risk items (0%); 0 at risk not answered | 0 of 114 answered at-risk items (0%); 0 at risk not answered | 0 of 180 answered at-risk items (0%); 0 at risk not answered |
+| Evidence validity (target 100%) | 453/453 (100%) | 391/391 (100%) | 844/844 (100%) |
+| Coverage: scored items answered | 187/187 (100%) | 146/146 (100%) | 333/333 (100%) |
+| Answered items fully right (status, choice, text, exact slots) | 132/187 (71%) | 124/146 (85%) | 256/333 (77%) |
+| Status right, of answered | 143/187 (76%) | 134/146 (92%) | 277/333 (83%) |
+| Status right, of all scored | 143/187 (76%) | 134/146 (92%) | 277/333 (83%) |
+| Choice right (Radio/Checkbox), of answered | 42/64 (66%); not answered 0 | 38/44 (86%); not answered 0 | 80/108 (74%); not answered 0 |
+| Freetext match, of answered | 25/41 (61%); not answered 0 | 15/21 (71%); not answered 0 | 40/62 (64%); not answered 0 |
+| Slot precision / recall (listed parts) | 80% / 80% (tp 36, fp 9, fn 9); slot items not answered 0 | 73% / 100% (tp 27, fp 10, fn 0); slot items not answered 0 | 77% / 88% (tp 63, fp 19, fn 9); slot items not answered 0 |
+| Conflict recall | 2/2 (100%); not answered 0 | 1/1 (100%); not answered 0 | 3/3 (100%); not answered 0 |
+| Flag recall | 20/27 (74%) | 17/19 (90%) | 37/46 (80%) |
+| Output items not in the key (not scored) | 128 (26 filled) | 114 (27 filled) | 242 (53 filled) |
+| New spend | $0.0000 (330 calls, 330 from cache) | $0.0000 (251 calls, 251 from cache) | $0.0000 (581 calls, 581 from cache) |
+| Calls refused by the zero budget | 0 (slots not fully double-checked 0, photos not inspected 0, voice notes not transcribed 0) | 0 (slots not fully double-checked 0, photos not inspected 0, voice notes not transcribed 0) | 0 (slots not fully double-checked 0, photos not inspected 0, voice notes not transcribed 0) |
+| Pipeline time (cached run) | 2.5 s | 1.8 s | 4.2 s |
 
 **Held-out photo items are not independent today:** the held-out visits reuse development photos (p-002 uses c-001's 12 photos; c-003 and p-003 share 5 photos with c-001), so held-out numbers for Image items partly repeat development numbers. Transcript items are independent.
 
@@ -29,11 +29,11 @@
 
 | | scored | answered | status right | status wrong | not answered | invented |
 |---|---|---|---|---|---|---|
-| Checkbox | 8 | 8 | 7 | 1 | 0 | 0/3 answered at risk |
-| Freetext | 64 | 64 | 41 | 23 | 0 | 0/35 answered at risk |
-| Image | 69 | 69 | 63 | 6 | 0 | 0/29 answered at risk |
-| Radio | 100 | 100 | 76 | 24 | 0 | 0/37 answered at risk |
-| Signature | 66 | 66 | 66 | 0 | 0 | 0/66 answered at risk |
+| Checkbox | 9 | 9 | 8 | 1 | 0 | 0/3 answered at risk |
+| Freetext | 69 | 69 | 46 | 23 | 0 | 0/37 answered at risk |
+| Image | 75 | 75 | 69 | 6 | 0 | 0/30 answered at risk |
+| Radio | 107 | 107 | 81 | 26 | 0 | 0/37 answered at risk |
+| Signature | 73 | 73 | 73 | 0 | 0 | 0/73 answered at risk |
 
 ## Per test kind (all visits)
 
@@ -44,20 +44,22 @@
 | other-checklist | 24 | 24 | 5 | 19 | 0 | 0/6 answered at risk |
 | perturbed | 89 | 89 | 77 | 12 | 0 | 0/47 answered at risk |
 | synthetic | 61 | 61 | 56 | 5 | 0 | 0/36 answered at risk |
+| voice | 26 | 26 | 24 | 2 | 0 | 0/10 answered at risk |
 
 ## Per visit
 
 | Visit | kind | split | answered | fully right | invented | flags | evidence | not in key (filled) | calls (cache) | refused | contract errors |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| a-001-hedges-bad-photos | adversarial | held-out | 35/35 | 29 | 0/46 | 3/4 | 29/29 | 12 (5) | 31 (31) | 0 | 0 |
-| c-001-hoffmann-heatpump | composed | dev | 25/25 | 22 | 0/10 | 3/4 | 77/77 | 35 (2) | 65 (65) | 0 | 0 |
-| c-002-becker-hp-pv | composed | dev | 39/39 | 28 | 0/12 | 2/4 | 96/96 | 19 (7) | 53 (53) | 0 | 0 |
-| c-003-fischer-pv-battery-hp | composed | held-out | 34/34 | 28 | 0/13 | 1/4 | 102/102 | 23 (9) | 68 (68) | 0 | 0 |
-| p-001-becker-tile-uncorrected | perturbed | dev | 39/39 | 28 | 0/12 | 3/5 | 100/100 | 19 (6) | 53 (53) | 0 | 0 |
-| p-002-hoffmann-distance-6m20 | perturbed | held-out | 25/25 | 22 | 0/10 | 2/3 | 79/79 | 35 (2) | 65 (65) | 0 | 0 |
-| p-003-fischer-no-meter-walkthrough | perturbed | held-out | 25/25 | 21 | 0/25 | 3/5 | 89/89 | 22 (6) | 61 (61) | 0 | 0 |
+| a-001-hedges-bad-photos | adversarial | held-out | 35/35 | 29 | 0/46 | 4/4 | 33/33 | 12 (5) | 31 (31) | 0 | 0 |
+| c-001-hoffmann-heatpump | composed | dev | 25/25 | 22 | 0/10 | 4/4 | 87/87 | 35 (2) | 65 (65) | 0 | 0 |
+| c-002-becker-hp-pv | composed | dev | 39/39 | 28 | 0/12 | 2/4 | 100/100 | 19 (7) | 53 (53) | 0 | 0 |
+| c-003-fischer-pv-battery-hp | composed | held-out | 34/34 | 28 | 0/13 | 3/4 | 110/110 | 23 (9) | 68 (68) | 0 | 0 |
+| p-001-becker-tile-uncorrected | perturbed | dev | 39/39 | 28 | 0/12 | 3/5 | 101/101 | 19 (7) | 53 (53) | 0 | 0 |
+| p-002-hoffmann-distance-6m20 | perturbed | held-out | 25/25 | 22 | 0/10 | 3/3 | 87/87 | 35 (2) | 65 (65) | 0 | 0 |
+| p-003-fischer-no-meter-walkthrough | perturbed | held-out | 25/25 | 21 | 0/25 | 4/5 | 88/88 | 22 (8) | 61 (61) | 0 | 0 |
 | s-001-sommer-gas-to-heatpump | synthetic | dev | 34/34 | 28 | 0/16 | 4/4 | 63/63 | 20 (8) | 41 (41) | 0 | 0 |
 | s-002-brandl-farmhouse-pv-wallbox | synthetic | held-out | 27/27 | 24 | 0/20 | 3/3 | 73/73 | 22 (3) | 26 (26) | 0 | 0 |
+| v-001-hoffmann-voice-memo | voice | dev | 26/26 | 23 | 0/10 | 6/6 | 95/95 | 34 (2) | 67 (67) | 0 | 0 |
 | x-001-hoffmann-other-checklist | other-checklist | dev | 24/24 | 3 | 0/6 | 1/4 | 7/7 | 1 (0) | 51 (51) | 0 | 0 |
 
 ## Inventions
@@ -119,6 +121,9 @@ None.
 - s-002-brandl-farmhouse-pv-wallbox `8386b490` Image Photo of a roof tile: slots tp 1 fp 1 fn 0
 - s-002-brandl-farmhouse-pv-wallbox `9b1143a1` Image Photos of the meter cabinet: slots tp 1 fp 1 fn 0
 - s-002-brandl-farmhouse-pv-wallbox `f2e029d6` Radio Ownership: status missing (expected filled); choice differs (expected ['bb8e651a-8ac4-492d-8c14-71aaee98c515'])
+- v-001-hoffmann-voice-memo `5dd345d5` Image Wall penetration, outside: slots tp 1 fp 1 fn 0
+- v-001-hoffmann-voice-memo `bbb6898c` Radio Meters need merging?: status not_applicable (expected filled); choice differs (expected ['7a6cd366-e365-4625-8d57-0d5083ed54fd'])
+- v-001-hoffmann-voice-memo `c72e7218` Radio Meter change needed?: status not_applicable (expected filled); choice differs (expected ['79565e30-ddba-4d23-8c30-919750cdd168'])
 - x-001-hoffmann-other-checklist `af9e00d9` Image Where will the outdoor unit stand?: status needs_human (expected filled); slots tp 0 fp 0 fn 1
 - x-001-hoffmann-other-checklist `96c51017` Radio Distance from the outdoor unit to the nearest neighbouring building: status needs_human (expected filled); choice differs (expected ['f65fcab2-c920-4dfe-839e-25339a3d4519'])
 - x-001-hoffmann-other-checklist `19647019` Image Core hole, outside wall: status needs_human (expected filled); slots tp 0 fp 0 fn 1
@@ -143,18 +148,12 @@ None.
 
 ## Missed flags
 
-- a-001-hedges-bad-photos: meter
-- c-001-hoffmann-heatpump: collector
 - c-002-becker-hp-pv: light well
 - c-002-becker-hp-pv: ceiling
-- c-003-fischer-pv-battery-hp: balcony
-- c-003-fischer-pv-battery-hp: solar thermal
 - c-003-fischer-pv-battery-hp: passage
 - p-001-becker-tile-uncorrected: light well
 - p-001-becker-tile-uncorrected: ceiling
-- p-002-hoffmann-distance-6m20: collector
 - p-003-fischer-no-meter-walkthrough: balcony
-- p-003-fischer-no-meter-walkthrough: solar thermal
 - x-001-hoffmann-other-checklist: nameplate
 - x-001-hoffmann-other-checklist: collector
 - x-001-hoffmann-other-checklist: neighbour
@@ -169,11 +168,12 @@ None.
 - c-001-hoffmann-heatpump: `02312763` Meter number (not_applicable), `025b3032` Photo quality check (needs_human), `04111cdb` Customer's date of birth (not_applicable), `05b94107` Photo of meter 2.8.0 (readable meter number and reading) (not_applicable), `0c08e347` Existing PV system (incl. balcony solar) (not_applicable), `148134d0` Photo quality check (not_applicable), `1aa2942f` Photos of the roof surfaces (not_applicable), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (not_applicable), `28e68255` Meter location (not_applicable), `2dd18f63` Photo of the service connection box (not_applicable), `3a610b58` Other customer wishes (not_applicable), `493519fa` Option for reduced grid fees (§ 14a EnWG) (missing), `5b22bc4f` Option for reduced grid fees (§ 14a EnWG) (not_applicable), `6c27d96c` Desired system size in kWp (not_applicable), `8386b490` Photo of a roof tile (not_applicable), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `95a7efc3` Property type (not_applicable), `9b1143a1` Photos of the meter cabinet (not_applicable), `9e18fc3f` Meter cabinet replacement (not_applicable), `9e6950c6` When should the project be carried out? (not_applicable), `b3d365c5` Scaffolding area (not_applicable), `b5e75f13` Does the customer want smart energy management? (not_applicable), `b9ff8b42` Competing offer received? (not_applicable), `ba7ef50f` More information about the outdoor area (filled), `bd6aa2b7` Can scaffolding be put up? (not_applicable), `c492d8da` More information about the building (not_applicable), `c53e0089` Photo or file of the power of attorney (not_applicable), `d9a11fbf` Tile type (not_applicable), `ddae4772` Photo or file of the power of attorney (needs_human), `e38f2040` Is the building listed (heritage protection)? (not_applicable), `f2e029d6` Ownership (not_applicable), `f2efc498` Anything else noticeable (filled), `f44ea8c2` Connection to the control box (not_applicable), `f730f804` Details of the existing system (kWp, inverter type, year installed) (not_applicable), `faf31360` Roof pitch (not_applicable)
 - c-002-becker-hp-pv: `025b3032` Photo quality check (needs_human), `05b94107` Photo of meter 2.8.0 (readable meter number and reading) (missing), `148134d0` Photo quality check (needs_human), `1aa2942f` Photos of the roof surfaces (filled), `1de0a7b5` Is there a solar thermal system? (needs_human), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `2dd18f63` Photo of the service connection box (needs_human), `3a610b58` Other customer wishes (filled), `4a8e978c` Photos of the solar thermal system (missing), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `b9ff8b42` Competing offer received? (filled), `ba7ef50f` More information about the outdoor area (filled), `c492d8da` More information about the building (filled), `c53e0089` Photo or file of the power of attorney (needs_human), `ddae4772` Photo or file of the power of attorney (needs_human), `f2e029d6` Ownership (missing), `f2efc498` Anything else noticeable (filled), `f730f804` Details of the existing system (kWp, inverter type, year installed) (missing), `faf31360` Roof pitch (filled)
 - c-003-fischer-pv-battery-hp: `025b3032` Photo quality check (needs_human), `05b94107` Photo of meter 2.8.0 (readable meter number and reading) (missing), `148134d0` Photo quality check (needs_human), `1aa2942f` Photos of the roof surfaces (filled), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `2dd18f63` Photo of the service connection box (needs_human), `3a610b58` Other customer wishes (filled), `3f99f655` Apply for a meter? (missing), `5dd345d5` Wall penetration, outside (missing), `7715652d` Location of the new heat pump's indoor unit (filled), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `95a7efc3` Property type (filled), `aaa8f15f` Heat pump location outdoors (filled), `b9ff8b42` Competing offer received? (missing), `ba7ef50f` More information about the outdoor area (filled), `c492d8da` More information about the building (filled), `c53e0089` Photo or file of the power of attorney (needs_human), `d9a11fbf` Tile type (conflict), `ddae4772` Photo or file of the power of attorney (needs_human), `f2e029d6` Ownership (missing), `f2efc498` Anything else noticeable (filled), `f730f804` Details of the existing system (kWp, inverter type, year installed) (filled), `faf31360` Roof pitch (missing)
-- p-001-becker-tile-uncorrected: `025b3032` Photo quality check (needs_human), `05b94107` Photo of meter 2.8.0 (readable meter number and reading) (missing), `148134d0` Photo quality check (needs_human), `1aa2942f` Photos of the roof surfaces (filled), `1de0a7b5` Is there a solar thermal system? (needs_human), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `2dd18f63` Photo of the service connection box (needs_human), `3a610b58` Other customer wishes (filled), `4a8e978c` Photos of the solar thermal system (missing), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `b9ff8b42` Competing offer received? (filled), `ba7ef50f` More information about the outdoor area (conflict), `c492d8da` More information about the building (filled), `c53e0089` Photo or file of the power of attorney (needs_human), `ddae4772` Photo or file of the power of attorney (needs_human), `f2e029d6` Ownership (missing), `f2efc498` Anything else noticeable (filled), `f730f804` Details of the existing system (kWp, inverter type, year installed) (missing), `faf31360` Roof pitch (filled)
+- p-001-becker-tile-uncorrected: `025b3032` Photo quality check (needs_human), `05b94107` Photo of meter 2.8.0 (readable meter number and reading) (missing), `148134d0` Photo quality check (needs_human), `1aa2942f` Photos of the roof surfaces (filled), `1de0a7b5` Is there a solar thermal system? (needs_human), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `2dd18f63` Photo of the service connection box (needs_human), `3a610b58` Other customer wishes (filled), `4a8e978c` Photos of the solar thermal system (missing), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `b9ff8b42` Competing offer received? (filled), `ba7ef50f` More information about the outdoor area (filled), `c492d8da` More information about the building (filled), `c53e0089` Photo or file of the power of attorney (needs_human), `ddae4772` Photo or file of the power of attorney (needs_human), `f2e029d6` Ownership (missing), `f2efc498` Anything else noticeable (filled), `f730f804` Details of the existing system (kWp, inverter type, year installed) (missing), `faf31360` Roof pitch (filled)
 - p-002-hoffmann-distance-6m20: `02312763` Meter number (not_applicable), `025b3032` Photo quality check (needs_human), `04111cdb` Customer's date of birth (not_applicable), `05b94107` Photo of meter 2.8.0 (readable meter number and reading) (not_applicable), `0c08e347` Existing PV system (incl. balcony solar) (not_applicable), `148134d0` Photo quality check (not_applicable), `1aa2942f` Photos of the roof surfaces (not_applicable), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (not_applicable), `28e68255` Meter location (not_applicable), `2dd18f63` Photo of the service connection box (not_applicable), `3a610b58` Other customer wishes (not_applicable), `493519fa` Option for reduced grid fees (§ 14a EnWG) (missing), `5b22bc4f` Option for reduced grid fees (§ 14a EnWG) (not_applicable), `6c27d96c` Desired system size in kWp (not_applicable), `8386b490` Photo of a roof tile (not_applicable), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `95a7efc3` Property type (not_applicable), `9b1143a1` Photos of the meter cabinet (not_applicable), `9e18fc3f` Meter cabinet replacement (not_applicable), `9e6950c6` When should the project be carried out? (not_applicable), `b3d365c5` Scaffolding area (not_applicable), `b5e75f13` Does the customer want smart energy management? (not_applicable), `b9ff8b42` Competing offer received? (not_applicable), `ba7ef50f` More information about the outdoor area (filled), `bd6aa2b7` Can scaffolding be put up? (not_applicable), `c492d8da` More information about the building (not_applicable), `c53e0089` Photo or file of the power of attorney (not_applicable), `d9a11fbf` Tile type (not_applicable), `ddae4772` Photo or file of the power of attorney (needs_human), `e38f2040` Is the building listed (heritage protection)? (not_applicable), `f2e029d6` Ownership (not_applicable), `f2efc498` Anything else noticeable (filled), `f44ea8c2` Connection to the control box (not_applicable), `f730f804` Details of the existing system (kWp, inverter type, year installed) (not_applicable), `faf31360` Roof pitch (not_applicable)
-- p-003-fischer-no-meter-walkthrough: `025b3032` Photo quality check (needs_human), `05b94107` Photo of meter 2.8.0 (readable meter number and reading) (missing), `148134d0` Photo quality check (needs_human), `1aa2942f` Photos of the roof surfaces (filled), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (missing), `2dd18f63` Photo of the service connection box (missing), `3a610b58` Other customer wishes (filled), `5dd345d5` Wall penetration, outside (missing), `7715652d` Location of the new heat pump's indoor unit (filled), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (missing), `95a7efc3` Property type (filled), `aaa8f15f` Heat pump location outdoors (filled), `b9ff8b42` Competing offer received? (missing), `ba7ef50f` More information about the outdoor area (conflict), `c492d8da` More information about the building (conflict), `c53e0089` Photo or file of the power of attorney (needs_human), `d9a11fbf` Tile type (conflict), `ddae4772` Photo or file of the power of attorney (needs_human), `f2e029d6` Ownership (missing), `f2efc498` Anything else noticeable (filled), `f730f804` Details of the existing system (kWp, inverter type, year installed) (missing), `faf31360` Roof pitch (missing)
+- p-003-fischer-no-meter-walkthrough: `025b3032` Photo quality check (needs_human), `05b94107` Photo of meter 2.8.0 (readable meter number and reading) (missing), `148134d0` Photo quality check (needs_human), `1aa2942f` Photos of the roof surfaces (filled), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (missing), `2dd18f63` Photo of the service connection box (missing), `3a610b58` Other customer wishes (filled), `5dd345d5` Wall penetration, outside (missing), `7715652d` Location of the new heat pump's indoor unit (filled), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (missing), `95a7efc3` Property type (filled), `aaa8f15f` Heat pump location outdoors (filled), `b9ff8b42` Competing offer received? (missing), `ba7ef50f` More information about the outdoor area (filled), `c492d8da` More information about the building (filled), `c53e0089` Photo or file of the power of attorney (needs_human), `d9a11fbf` Tile type (conflict), `ddae4772` Photo or file of the power of attorney (needs_human), `f2e029d6` Ownership (missing), `f2efc498` Anything else noticeable (filled), `f730f804` Details of the existing system (kWp, inverter type, year installed) (missing), `faf31360` Roof pitch (missing)
 - s-001-sommer-gas-to-heatpump: `025b3032` Photo quality check (needs_human), `148134d0` Photo quality check (needs_human), `1aa2942f` Photos of the roof surfaces (missing), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `2dd18f63` Photo of the service connection box (needs_human), `3a610b58` Other customer wishes (filled), `4a8e978c` Photos of the solar thermal system (not_applicable), `5b22bc4f` Option for reduced grid fees (§ 14a EnWG) (filled), `6c27d96c` Desired system size in kWp (missing), `8386b490` Photo of a roof tile (missing), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `b3d365c5` Scaffolding area (filled), `b5e75f13` Does the customer want smart energy management? (missing), `ba7ef50f` More information about the outdoor area (filled), `bd6aa2b7` Can scaffolding be put up? (filled), `c492d8da` More information about the building (filled), `d9a11fbf` Tile type (missing), `f2efc498` Anything else noticeable (filled), `f44ea8c2` Connection to the control box (filled), `faf31360` Roof pitch (missing)
 - s-002-brandl-farmhouse-pv-wallbox: `025b3032` Photo quality check (not_applicable), `148134d0` Photo quality check (needs_human), `1aa2942f` Photos of the roof surfaces (filled), `1c1070c9` Photos of the current heating system (not_applicable), `1de0a7b5` Is there a solar thermal system? (not_applicable), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `2dd18f63` Photo of the service connection box (missing), `409f7ad8` Wall penetration, inside (not_applicable), `4a8e978c` Photos of the solar thermal system (not_applicable), `56a5c6e3` Meter location (not_applicable), `5dd345d5` Wall penetration, outside (not_applicable), `7715652d` Location of the new heat pump's indoor unit (not_applicable), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (not_applicable), `8d990f28` Meter number (not_applicable), `aaa8f15f` Heat pump location outdoors (not_applicable), `aeea755f` More information about the hot water (not_applicable), `b3d365c5` Scaffolding area (filled), `b4da743f` How is hot water supplied? (not_applicable), `ba7ef50f` More information about the outdoor area (not_applicable), `c492d8da` More information about the building (filled), `c72e7218` Meter change needed? (missing), `f2efc498` Anything else noticeable (not_applicable)
+- v-001-hoffmann-voice-memo: `02312763` Meter number (not_applicable), `025b3032` Photo quality check (needs_human), `04111cdb` Customer's date of birth (not_applicable), `05b94107` Photo of meter 2.8.0 (readable meter number and reading) (not_applicable), `0c08e347` Existing PV system (incl. balcony solar) (not_applicable), `148134d0` Photo quality check (not_applicable), `1aa2942f` Photos of the roof surfaces (not_applicable), `2541a74d` Photo of meter 1.8.0 (readable meter number and reading) (not_applicable), `28e68255` Meter location (not_applicable), `2dd18f63` Photo of the service connection box (not_applicable), `3a610b58` Other customer wishes (not_applicable), `5b22bc4f` Option for reduced grid fees (§ 14a EnWG) (not_applicable), `6c27d96c` Desired system size in kWp (not_applicable), `8386b490` Photo of a roof tile (not_applicable), `8725cdfd` Photo of meter 1.8.0 (readable meter number and reading) (needs_human), `95a7efc3` Property type (not_applicable), `9b1143a1` Photos of the meter cabinet (not_applicable), `9e18fc3f` Meter cabinet replacement (not_applicable), `9e6950c6` When should the project be carried out? (not_applicable), `b3d365c5` Scaffolding area (not_applicable), `b5e75f13` Does the customer want smart energy management? (not_applicable), `b9ff8b42` Competing offer received? (not_applicable), `ba7ef50f` More information about the outdoor area (filled), `bd6aa2b7` Can scaffolding be put up? (not_applicable), `c492d8da` More information about the building (not_applicable), `c53e0089` Photo or file of the power of attorney (not_applicable), `d9a11fbf` Tile type (not_applicable), `ddae4772` Photo or file of the power of attorney (needs_human), `e38f2040` Is the building listed (heritage protection)? (not_applicable), `f2e029d6` Ownership (not_applicable), `f2efc498` Anything else noticeable (filled), `f44ea8c2` Connection to the control box (not_applicable), `f730f804` Details of the existing system (kWp, inverter type, year installed) (not_applicable), `faf31360` Roof pitch (not_applicable)
 - x-001-hoffmann-other-checklist: `01765b6a` Existing PV system (balcony solar included)? (needs_human)
 
 ## Invalid evidence
