@@ -1,4 +1,4 @@
-"""Durable intake shared by the website and WhatsApp."""
+"""Durable intake shared by the website, WhatsApp and email."""
 from __future__ import annotations
 
 import hashlib
@@ -23,6 +23,10 @@ CONNECTED = "Visit connected. You can now send photos, voice notes or text messa
 UNLINKED = "Please start the conversation using the WhatsApp link on the visit page."
 INVALID_LINK = "Invalid or expired visit link."
 ANALYSIS_FAILED = "Your submission was uploaded, but automatic analysis failed."
+# Emails have no browser session: they are kept under one mailbox owner and shown on every session's
+# page for their visit. An email that matches no visit waits under the unassigned page.
+EMAIL_OWNER = "mailbox"
+UNASSIGNED = "_unassigned"
 
 IMAGE_FORMATS = {"jpeg": (".jpg", "image/jpeg"), "png": (".png", "image/png"), "webp": (".webp", "image/webp")}
 AUDIO_FORMATS = {
@@ -50,6 +54,15 @@ CREATE TABLE IF NOT EXISTS submissions (
     status TEXT NOT NULL DEFAULT 'uploaded', created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS submissions_visit ON submissions(visit_id, created_at);
+CREATE TABLE IF NOT EXISTS profiles (
+    page TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS emails (
+    message_id TEXT PRIMARY KEY, sender TEXT, subject TEXT, received_at TEXT NOT NULL, reason TEXT
+);
+CREATE TABLE IF NOT EXISTS email_parts (
+    submission TEXT PRIMARY KEY REFERENCES submissions(id), message_id TEXT NOT NULL REFERENCES emails(message_id)
+);
 """
 
 
@@ -231,8 +244,8 @@ class Submissions:
     def list(self, owner: str, page: str) -> list[sqlite3.Row]:
         with self.database() as db:
             return db.execute("""SELECT s.* FROM submissions s JOIN visits v ON s.visit_id=v.id
-                                 WHERE v.owner=? AND v.page=? ORDER BY s.created_at, s.rowid""",
-                              (digest(owner), page)).fetchall()
+                                 WHERE v.page=? AND v.owner IN (?, ?) ORDER BY s.created_at, s.rowid""",
+                              (page, digest(owner), digest(EMAIL_OWNER))).fetchall()
 
     def media_path(self, row: sqlite3.Row) -> Path | None:
         return self.root / (row["id"] + row["extension"]) if row["extension"] else None
@@ -240,8 +253,8 @@ class Submissions:
     def private_media(self, owner: str, page: str, submission: str) -> sqlite3.Row | None:
         with self.database() as db:
             return db.execute("""SELECT s.* FROM submissions s JOIN visits v ON s.visit_id=v.id
-                                 WHERE v.owner=? AND v.page=? AND s.id=? AND s.extension IS NOT NULL""",
-                              (digest(owner), page, submission)).fetchone()
+                                 WHERE v.owner IN (?, ?) AND v.page=? AND s.id=? AND s.extension IS NOT NULL""",
+                              (digest(owner), digest(EMAIL_OWNER), page, submission)).fetchone()
 
     def start(self, submission: str) -> bool:
         with self.database(write=True) as db:
@@ -260,3 +273,73 @@ class Submissions:
     def fail(self, submission: str, reason: str) -> None:
         with self.database(write=True) as db:
             db.execute("UPDATE submissions SET status='failed', error=? WHERE id=?", (reason, submission))
+
+    # ---- email ----
+
+    def save_profile(self, page: str, name: str, address: str) -> None:
+        """Remember a visit's name and address, so an email can be matched to it."""
+        with self.database(write=True) as db:
+            db.execute("""INSERT INTO profiles VALUES (?, ?, ?, ?) ON CONFLICT (page) DO UPDATE
+                          SET name=excluded.name, address=excluded.address, updated_at=excluded.updated_at""",
+                       (page, name[:200], address[:300], utc_now()))
+
+    def profiles(self) -> list[sqlite3.Row]:
+        with self.database() as db:
+            return db.execute("SELECT page, name, address FROM profiles ORDER BY page").fetchall()
+
+    def email_seen(self, message_id: str) -> bool:
+        with self.database() as db:
+            return db.execute("SELECT 1 FROM emails WHERE message_id=?", (message_id,)).fetchone() is not None
+
+    def receive_email(self, message_id: str, *, page: str | None, sender: str, subject: str, reason: str,
+                      parts: list[tuple[str, str | None, str | None, bytes | None]]) -> list[str]:
+        """Store one email as submissions: parts are (type, text, filename, data). Returns their ids,
+        or [] when this email was stored before. page None keeps it for manual assignment."""
+        ids = []
+        with self.database(write=True) as db:
+            if not db.execute("INSERT OR IGNORE INTO emails VALUES (?, ?, ?, ?, ?)",
+                              (message_id, sender[:300], subject[:300], utc_now(), reason[:500])).rowcount:
+                return []
+            visit = self.visit(db, EMAIL_OWNER, page or UNASSIGNED)
+            for kind, text, filename, data in parts:
+                submission = self.insert(db, visit, "email", kind, text)
+                db.execute("INSERT INTO email_parts VALUES (?, ?)", (submission, message_id))
+                if data is not None:
+                    if kind == "text":
+                        ext, mime = ".txt", "text/plain"
+                    else:
+                        _, ext, mime = media_type(filename or "attachment", data, kind)
+                    self.write_media(db, submission, filename or "attachment", ext, mime, data)
+                ids.append(submission)
+        return ids
+
+    def unassigned_emails(self) -> list[dict]:
+        """Emails that matched no visit, newest first, with their parts."""
+        with self.database() as db:
+            rows = db.execute("""SELECT e.*, s.id AS part, s.type, s.text, s.filename FROM emails e
+                                 JOIN email_parts p ON p.message_id=e.message_id
+                                 JOIN submissions s ON s.id=p.submission JOIN visits v ON s.visit_id=v.id
+                                 WHERE v.owner=? AND v.page=? ORDER BY e.received_at DESC, s.rowid""",
+                              (digest(EMAIL_OWNER), UNASSIGNED)).fetchall()
+        emails: dict[str, dict] = {}
+        for row in rows:
+            email = emails.setdefault(row["message_id"], {
+                "id": digest(row["message_id"])[:32], "sender": row["sender"], "subject": row["subject"],
+                "receivedAt": row["received_at"], "reason": row["reason"], "parts": []})
+            email["parts"].append({"type": row["type"], "text": row["text"], "filename": row["filename"]})
+        return list(emails.values())
+
+    def assign_email(self, email_id: str, page: str) -> int:
+        """Move an unassigned email (id from unassigned_emails) to a visit. Returns the parts moved."""
+        with self.database(write=True) as db:
+            message = next((row["message_id"] for row in db.execute("SELECT message_id FROM emails")
+                            if digest(row["message_id"])[:32] == email_id), None)
+            if message is None:
+                return 0
+            visit = self.visit(db, EMAIL_OWNER, page)
+            unassigned = self.visit(db, EMAIL_OWNER, UNASSIGNED)
+            moved = db.execute("""UPDATE submissions SET visit_id=? WHERE visit_id=? AND id IN
+                                  (SELECT submission FROM email_parts WHERE message_id=?)""",
+                               (visit, unassigned, message)).rowcount
+            db.execute("UPDATE emails SET reason=? WHERE message_id=?", (f"Assigned by hand to {page}.", message))
+            return moved

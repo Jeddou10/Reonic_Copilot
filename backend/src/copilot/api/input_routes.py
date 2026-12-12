@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from copilot.api.submissions import ANALYSIS_FAILED, InvalidSubmission, Submissions
 from copilot.api.whatsapp import whatsapp_enabled
@@ -37,6 +37,16 @@ class ExtractedInformation(BaseModel):
     label: str
     value: str
     evidence: str
+
+
+class ProfileIn(BaseModel):
+    """What the website knows about a visit, so an email can be matched to it."""
+    name: str = Field(min_length=1, max_length=200)
+    address: str = Field(default="", max_length=300)
+
+
+class AssignIn(BaseModel):
+    page: str = Field(pattern=r"^[A-Za-z0-9-]{1,80}$")
 
 
 class SubmissionDraft(BaseModel):
@@ -192,5 +202,25 @@ def input_router(store: Submissions, config: Settings, process: Callable[[str], 
             raise HTTPException(404, "File not found.")
         return FileResponse(path, media_type=row["mime"],
                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
+
+    @router.post("/visits/{page_id}/profile", status_code=204)
+    def save_profile(page_id: str, profile: ProfileIn, token: OwnerCookie = None) -> None:
+        owner(page_id, token)
+        store.save_profile(page_id, profile.name.strip(), profile.address.strip())
+
+    @router.get("/email/unassigned")
+    def unassigned_emails(response: Response, token: OwnerCookie = None) -> dict:
+        if not token or not COOKIE_PATTERN.fullmatch(token):
+            raise HTTPException(401, "Start a website session first.")
+        response.headers["Cache-Control"] = "no-store"
+        enabled = bool(config.email_imap_user and config.email_imap_password)
+        return {"enabled": enabled, "emails": store.unassigned_emails() if enabled else []}
+
+    @router.post("/email/{email_id}/assign")
+    def assign_email(email_id: str, body: AssignIn, token: OwnerCookie = None) -> dict:
+        owner(body.page, token)
+        if not re.fullmatch(r"[0-9a-f]{32}", email_id) or not (moved := store.assign_email(email_id, body.page)):
+            raise HTTPException(404, "That email is no longer waiting for a visit.")
+        return {"moved": moved, "page": body.page}
 
     return router

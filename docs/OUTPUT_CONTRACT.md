@@ -138,3 +138,16 @@ the media URL. WhatsApp sender IDs, message IDs and link tokens are internal.
 accepts multipart with one `text` or `file` and returns `{id, status: "uploaded"}` once the original is saved.
 `POST /api/input/visits/{page_id}/link` issues `{url, expires_at}` for a single-use WhatsApp link.
 Intake analysis is displayed in the feed and does not create checklist answers.
+
+**Email (D9).** The server reads a mailbox over IMAP (read-only) and stores each new email once, by Message-ID,
+as submissions with `channel: "email"`: the subject and body as one `text` submission, then one per photo, audio
+or `.txt` attachment. Email submissions have no browser session: every session sees them on their visit's page.
+An email goes to a visit only when exactly one visit's family name or street appears in it, or when the text model
+names a visit with quotes that code finds in the email and that name that visit. Otherwise it waits:
+
+- `POST /api/input/visits/{page_id}/profile` with `{name, address}` tells the server a visit exists (the website
+  sends it for every visit it lists). Matching only knows visits sent this way.
+- `GET /api/input/email/unassigned` returns `{enabled, emails: [{id, sender, subject, receivedAt, reason, parts:
+  [{type, text, filename}]}]}`, newest first. `reason` says why the email was not matched.
+- `POST /api/input/email/{id}/assign` with `{page}` moves every part of that email to the visit and returns
+  `{moved, page}`; `404` when it is no longer waiting.

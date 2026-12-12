@@ -28,7 +28,7 @@ function row(item, prefix) {
   if (Number.isFinite(date.getTime())) time.dateTime = date.toISOString();
   const status = node('span', 'input-state', statusNames[item.status] ?? item.status);
   status.dataset.state = item.status;
-  meta.append(node('strong', '', title), node('span', '', item.channel === 'whatsapp' ? 'WhatsApp' : 'Website'), time, status);
+  meta.append(node('strong', '', title), node('span', '', ({ whatsapp: 'WhatsApp', email: 'Email' })[item.channel] ?? 'Website'), time, status);
   record.append(meta);
 
   if (item.media_url === `${prefix}/${encodeURIComponent(item.id)}/media`) {
@@ -67,7 +67,8 @@ function row(item, prefix) {
   return record;
 }
 
-export function createSiteInputs(visitId) {
+// profile: { name, address } of the visit, so the server can match incoming emails to it.
+export function createSiteInputs(visitId, profile) {
   const panel = document.querySelector('#site-inputs');
   const list = panel.querySelector('ol');
   const empty = panel.querySelector('.input-empty');
@@ -135,6 +136,10 @@ export function createSiteInputs(visitId) {
     connection ??= (async () => {
       try {
         await api('/api/input/session', { method: 'POST' });
+        if (visitId && profile?.name) {
+          await api(`${prefix}/profile`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profile) })
+            .catch(() => {});
+        }
         await refresh();
         connected = true;
         return true;
