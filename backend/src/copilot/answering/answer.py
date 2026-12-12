@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from copilot.answering.evidence import fact_evidence
-from copilot.answering.render import label, plain, sentence, value_text
+from copilot.answering.render import is_fragment, label, plain, sentence, value_text
 from copilot.fusion import Claim, FactStore
 from copilot.fusion.items import ItemDraft, ItemTopicMap, is_disputed, sides_for, value_key
 from copilot.fusion.models import ItemTopicLink
@@ -182,7 +182,11 @@ def _filled(answer: dict, item: dict, link: ItemTopicLink | None, draft: ItemDra
     answer["evidence"] = evidence + [e for e in fact_evidence(store, unsure_ids, limit=None) if e not in evidence]
     answer["confidence"] = _confidence(draft.claims)
     if item["type"] == "Freetext":
-        answer["value"] = {"text": freetext(store, draft.claims, draft.unsure)}
+        claims, aside = set_aside_fragments(store, draft.claims)
+        answer["value"] = {"text": freetext(store, claims, draft.unsure)}
+        if aside:
+            extra = "Left out of the text, it only reads with the turn it answers: " + "; ".join(aside) + "."
+            answer["note"] = f"{answer['note']} {extra}" if answer.get("note") else extra
         for u in draft.unsure:
             asks.append({"itemIds": [item["id"]], "audience": "consultant",
                          "question": f"Please confirm the {label(u['topic'])}: {_unsure_value(store, u)} (not confirmed)."})
@@ -197,6 +201,43 @@ def _filled(answer: dict, item: dict, link: ItemTopicLink | None, draft: ItemDra
         # the value was given for a named object ("side passage"): the planner checks it is the planned one
         where = f"Given for the {', '.join(named)}; confirm it is the planned spot."
         answer["note"] = f"{answer['note']} {where}" if answer.get("note") else where
+
+
+def set_aside_fragments(store: FactStore, claims: list[Claim]) -> tuple[list[Claim], list[str]]:
+    """(claims for the text, notes). A quoted text that ends in a bare number ("I'd hoped for forty", a reply to
+    "we're at around sixty-two thousand") says nothing on its own: it leaves the text and goes to the note with the
+    turn it answers, so nothing is dropped. Kept in the text when it is all the item has."""
+    kept: list[Claim] = []
+    aside: list[str] = []
+    for c in claims:
+        topic = store.catalog.get(c.topic)
+        values = c.value if isinstance(c.value, list) else [c.value]
+        if topic is None or topic.value_type != "text" or c.status != "resolved":
+            kept.append(c)
+            continue
+        frags = [v for v in values if isinstance(v, str) and is_fragment(v)]
+        rest = [v for v in values if v not in frags]
+        if not frags:
+            kept.append(c)
+            continue
+        for v in frags:
+            aside.append(_with_context(store, c, v))
+        if rest:
+            kept.append(c.model_copy(update={"value": rest if isinstance(c.value, list) else rest[0]}))
+    if aside and not any(c.value not in (None, "", []) for c in kept if c.status == "resolved"):
+        return claims, []  # nothing else to say: the fragment stays, cited
+    return kept, aside
+
+
+def _with_context(store: FactStore, claim: Claim, value: str) -> str:
+    for fid in claim.fact_ids:
+        f = store.fact(fid)
+        if f is not None and f.value == value and f.evidence:
+            ev = f.evidence[0]
+            quote = f'"{(ev.quote or value).strip()}"'
+            note = (ev.note or "").split(": ", 1)
+            return f"{quote} (reply to: \"{note[1].strip()}\")" if ev.note and len(note) == 2 else quote
+    return f'"{value}"'
 
 
 def _entity_name(store: FactStore, entity: str) -> str:

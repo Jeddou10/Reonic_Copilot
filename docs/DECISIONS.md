@@ -12,6 +12,12 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Why:** main gained #108 (flag recall), #110 (voice notes end to end, v-001) and #117 (demo path fixes) after the first package.
 - **Rejected:** keeping the add-photo step with a cached boiler photo, because the new conflict it creates would confuse the jury.
 - Owner: D5 demo and submission.
+## 2026-12-12 — Quoted wishes read cleanly on screen (C4)
+
+- **Decided:** several quoted texts of one text topic are joined with "; " after dropping their own end punctuation. A quoted text that ends in a bare number with no unit or noun ("I'd hoped for forty", English number words or digits; "one" excluded, "keep the old one" is a clause) leaves the Freetext and goes to the note with the turn it answers ("reply to: ... around sixty-two thousand."); it stays cited in the evidence, and stays in the text when it is all the item has.
+- **Why:** the demo visit c-002 showed "Other wish: The cooker we'd like to keep., I'd hoped for forty" (independent e2e demo test on main ceaf340). Cached eval on main 7882958 unchanged ($0, display only): fully right 253/333, 0 inventions, evidence 836/836.
+- **Rejected:** dropping the fragment (the planner would lose a budget remark); writing "forty thousand euros" (a guess at the unit); a model rewording (Freetext stays code-written).
+- Owner: C4 answer accuracy.
 
 ## 2026-12-12 — A settled conflict keeps its sides in history; "Changes" lists them (D3/stage 10)
 
