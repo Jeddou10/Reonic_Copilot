@@ -57,7 +57,7 @@ SMALLER_READING_UNITS = {"mwh"}
 # unit conversions into a topic's unit: (given, topic) -> factor. Lower-case canonical unit names.
 UNIT_FACTORS = {
     ("cm", "m"): 0.01, ("mm", "m"): 0.001, ("m", "cm"): 100, ("mm", "cm"): 0.1,
-    ("w", "kw"): 0.001, ("wp", "kwp"): 0.001, ("kw", "kwp"): 1, ("kwh", "kwh"): 1, ("mwh", "kwh"): 1000,
+    ("w", "kw"): 0.001, ("w", "kwp"): 0.001, ("wp", "kwp"): 0.001, ("kw", "kwp"): 1, ("kwh", "kwh"): 1, ("mwh", "kwh"): 1000,
     ("wh", "kwh"): 0.001,
     ("litre", "l"): 1, ("liter", "l"): 1, ("litres", "l"): 1, ("liters", "l"): 1, ("°", "deg"): 1,
     ("degree", "deg"): 1, ("degrees", "deg"): 1, ("metre", "m"): 1, ("meter", "m"): 1, ("metres", "m"): 1,
@@ -131,12 +131,17 @@ _UNIT_THEN_NUMBER = re.compile(
     r"\b(?:" + "|".join(p for p, _ in _LOOSE_UNITS) + r")\b[\s,.;:!?-]+" + _NUMBER_START)
 
 
+# a unit abbreviation right before digits is a label, not a unit waiting for a second number: "kWh 48213" on a meter
+# display or in speech, "kW 24" on a boiler plate
+_LABEL_BEFORE_DIGITS = re.compile(r"(?:kwh|mwh|wh|kwp|wp|kw|cm|mm|deg)\s*\d")
+
+
 def unit_then_number(text: str) -> bool:
     """True when a unit word is directly followed by another number: "a metre twenty" (1.20 m), "metre ninety",
     "Metre. Ninety.", "a kilowatt twenty". The number before the unit and the one after it form one value, so
-    neither may be read alone."""
+    neither may be read alone. A unit abbreviation right before digits is a label ("kWh 48213"), not such a unit."""
     t = norm_text(str(text)).replace("°", " deg ")
-    return bool(_UNIT_THEN_NUMBER.search(t))
+    return any(not _LABEL_BEFORE_DIGITS.match(t, hit.start()) for hit in _UNIT_THEN_NUMBER.finditer(t))
 
 
 # "a metre twenty", "one metre twenty", "1 m 20", "Metre. Ninety.", "a kilowatt twenty": a length or power unit followed
@@ -152,14 +157,21 @@ _SMALL_RUN = (r"(?:\d{1,2}(?![.,]?\d)|" + _WORDS_UNDER_100 + r")(?![\s-]+(?:"
               + "|".join(sorted(NUMBER_WORDS, key=len, reverse=True)) + r")\b)")
 _COMPOUND_UNIT_WORD = r"(?:met(?:re|er)s?|kilowatt[ -]?peak|kwp|kilowatts?|kw)"
 _NUMBER_END = r"(?:\d|\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True)) + r"))"
+_NUMBER_BEFORE = re.compile(_NUMBER_END + r"\s?-?\s?$")  # a number ends right here (searched up to a position)
+# between the unit and its second number: any punctuation, brackets or a slash ("a metre (twenty)", "metre/twenty"),
+# spoken fillers ("a metre, uh, twenty"), "and"/"plus"; the second number may start with "point" ("a metre point
+# two" is 1.2 m, not 2)
+_COMPOUND_SEP = r"[\s,.;:!?()\[\]/-]+"
+_FILLER = r"(?:uh|um|erm|er|ah|eh|hm)"
+_SECOND_NUMBER = r"(?:" + _SMALL_RUN + r"|point\b)"
 # a unit not tied to a number before it ("a metre twenty", "Metre. Ninety.", "a meter and twenty")
 # spelled-out words only: an abbreviation in front of a number is a label ("Boiler kW 24, 2005", "in kW, 11")
-_COMPOUND_UNIT = re.compile(r"\b(?:met(?:re|er)s?|kilowatt[ -]?peak|kilowatts?)\b[\s,.;:!?-]+(?:(?:and|plus)\s+)?"
-                            + _SMALL_RUN)
+_COMPOUND_UNIT = re.compile(r"\b(?:met(?:re|er)s?|kilowatt[ -]?peak|kilowatts?)\b" + _COMPOUND_SEP
+                            + r"(?:" + _FILLER + _COMPOUND_SEP + r")*(?:(?:and|plus)\s+)?" + _SECOND_NUMBER)
 # a unit tied to its number, then only a space and a small number ("one metre twenty", "1 m 20", "1 metre 20");
 # a comma or full stop ends the value ("thirty-five kilowatt, 1997", "Seven metres, 2 meters from the fence")
 _TIED_COMPOUND_UNIT = re.compile(_NUMBER_END + r"\s?-?\s?(?:" + _COMPOUND_UNIT_WORD + r"|(?<=\d)m|(?<=\d\s)m)\b\s+"
-                                 + _SMALL_RUN)
+                                 + r"(?:" + _FILLER + r"\s+)*" + _SECOND_NUMBER)
 
 
 def _without_tied_units(t: str) -> str:
@@ -235,7 +247,11 @@ def quote_conversion_factors(quote: str, topic_unit: str | None) -> set[float]:
     """Factors the round-trip check may apply for this quote: 1, plus the conversion of each unit the quote names into
     the topic's unit. A quote that names no unit falls back to every conversion into the topic's unit (the extractor
     may have declared the unit in the `unit` field, which the stored fact does not keep)."""
-    named = units_mentioned(quote)
+    # "meter(s)" with no number right before it is the device ("Seventy from the meter box"), not a unit the quote
+    # names, so it must not hide the unit the extractor declared in `unit`; "seven meters" still names metres
+    t = norm_text(str(quote))
+    named = units_mentioned(re.sub(
+        r"\bmeters?\b", lambda m: m.group(0) if _NUMBER_BEFORE.search(t, 0, m.start()) else " ", t))
     if not named:
         return conversion_factors(topic_unit)
     return {1.0} | {f for u in named if (f := unit_factor(u, topic_unit)) is not None}
