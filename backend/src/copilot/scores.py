@@ -17,10 +17,13 @@ Code only, no model call, $0. Each score is named after what it measures (Langfu
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 OPEN = {"missing", "needs_human", "conflict"}
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -30,6 +33,15 @@ class Score:
     data_type: Literal["NUMERIC", "BOOLEAN"] = "NUMERIC"
     comment: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def safe_scores(fn: Callable[..., list[Score]], *args: Any) -> list[Score]:
+    """Run a score function; a bug in it is logged and gives no scores, never a failed visit or refine."""
+    try:
+        return fn(*args)
+    except Exception as e:  # noqa: BLE001 - scoring is a side channel, the finished run must stand
+        log.warning("online scores skipped (%s: %s)", type(e).__name__, e)
+        return []
 
 
 def visit_scores(run: dict, filled: dict) -> list[Score]:

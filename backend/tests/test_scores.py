@@ -10,7 +10,7 @@ import pytest
 
 from copilot.config import REPO_ROOT, Settings
 from copilot.llm import LLM, Tracer
-from copilot.scores import answer_key, correction_scores, incomplete_sources, visit_scores
+from copilot.scores import answer_key, correction_scores, incomplete_sources, safe_scores, visit_scores
 
 CHECKLIST = REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json"
 
@@ -175,3 +175,12 @@ def test_untraced_visit_sends_no_scores(tmp_path):
     visit = pipeline.VisitInput.from_paths("plain", CHECKLIST, [], meeting)
     res = pipeline.run_visit(visit, mode="model", llm=llm, double_check=False, inspect=False, out_root=None)
     assert "trace" not in res.run
+
+
+def test_a_scoring_bug_never_fails_the_run(caplog):
+    def broken(*_):
+        raise KeyError("items")
+
+    assert safe_scores(broken, {}, {}) == []
+    assert "online scores skipped" in caplog.text
+    assert safe_scores(visit_scores, {"stages": []}, {"items": {}})  # the normal path still scores

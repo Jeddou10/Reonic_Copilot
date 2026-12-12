@@ -35,7 +35,7 @@ from copilot.fusion import crosscheck
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
-from copilot.scores import correction_scores
+from copilot.scores import correction_scores, safe_scores
 
 EDITABLE = {"Radio", "Checkbox", "Freetext", "Image"}
 EDIT_STATUSES = {"filled", "not_applicable"}
@@ -369,8 +369,8 @@ def score_corrections(prev: Any, user_answers: dict[str, dict], report: RefineRe
     item the planner edits for the first time. Code only; no-op without a traced visit."""
     from copilot.llm import Tracer
 
-    scores = correction_scores(prev.filled["items"], set(prev.user_answers), user_answers,
-                               [a["itemId"] for a in report.applied], by_id)
+    scores = safe_scores(correction_scores, prev.filled["items"], set(prev.user_answers), user_answers,
+                         [a["itemId"] for a in report.applied], by_id)
     report.corrections = [{"name": s.name, "value": s.value, "comment": s.comment, **s.metadata} for s in scores]
     trace_id = (prev.run.get("trace") or {}).get("id")
     if not scores or not trace_id:

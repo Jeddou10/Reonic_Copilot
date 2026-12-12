@@ -9,6 +9,32 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Rejected / deferred:** an LLM-as-a-judge evaluator in Langfuse (e.g. "fact supported by quote"): code already checks quotes verbatim, it would cost OpenAI credit on every visit and must be calibrated first. An outcome signal (offer accepted) has no data yet.
 - Owner: A1 (LLM wrapper and tracing).
 
+## 2026-12-12 — A revised wish reaches its question through the direct answer it revises (C2)
+
+- **Decided:** a customer's revised wish whose question is 4–8 turns back, and whose earlier answer was never proposed as a fact, is kept only when the dialogue shows the chain:
+  - a question from someone else;
+  - answered in the very next turn;
+  - revised by the same speaker within 3 turns, with a revision word, no hedge and no question.
+
+  c-003: "When would you want it done?" / "Before the heating season. As soon as possible." / ... / "Let's be realistic. Two, three months from now." The later wish stands without `supersedes` (there is no fact to supersede).
+- **Why:** c-003's timeline was the last corrected timeline that code alone can reach. Cache-only eval on main ($0): c-003 right; status right 229 → 230 of 287, fully right 205 → 206, choice right 62 → 63, 0 inventions.
+- **Still refused (tests):**
+  - an answer that does not directly follow the question;
+  - a revision without a revision word (plain correction words like "actually" or "No." are not enough here);
+  - a revision next to a hedge;
+  - a revision that is itself a question;
+  - a context turn that does not end in a question.
+  The review of PR #89 found that "Could you actually ...?" and "No. ... is too late" were kept, so this was tightened.
+- **Left to the model:** c-002 and p-001. The revision there responds to "End of August, actually.", seven turns after the question, and is linked to nothing. A narrow prompt change (separate PR) asks the model to cite the nearest turn the answer responds to.
+- Owner: C2 grounding.
+
+## 2026-12-12 — D3 upload preview uses a labelled browser stand-in
+
+- **Decided:** typed notes, .txt notes and photo filenames drive a simulated FilledChecklist through the run adapter. Voice notes show a receipt pending transcription. The PDF labels simulated answers. A conflicting note leaves any installer or photo-backed answer in place and shows the disagreement in the upload summary.
+- **Why:** the team can exercise the checklist and evidence UI before A5 accepts files and hands notes to C2.
+- **Rejected:** waiting for A5 to test the upload flow, and an evidence-only preview that leaves the answer display and conflict flow untested.
+- Owner: D3 (refine UX).
+
 ## 2026-12-12 — The customer's corrected timeline: change of mind, revision chain, earlier wish not recorded (C2)
 
 - **Decided:** three rules in `copilot/transcript/analyst.py`, all for customer topics only (wishes, timeline, budget: one customer, only the homeowner speaks). Object facts keep the stricter rules.
@@ -76,6 +102,14 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - The `id` cue rule also applies to `scb.main_fuse_rating`, outside this change.
   - The date of birth has no topic, because personal-data topics are excluded. That is a team decision.
 - Owner: C2 grounding fixes, reported by C4 (Cross-Check).
+
+## 2026-12-12 — A5 API PR 2: planner edits and added photos go through refine, are logged and replayed after every run
+
+- **Decided:** `PATCH /api/visits/{id}/items/{itemId}` takes copilot.refine's `Edit` shape as is (`{author, value, status, note}` with option ids, `{text}` or `{slots: {partId: [files]}}`, plus `maxUsd`); `POST /api/visits/{id}/photos` takes one or more photos and an optional `itemId` + `partId` (the new photos are appended to that slot's current files as one Image edit in the same refine call). A call where refine rejects anything (an edit or a photo) **changes nothing** (422 with refine's reasons, the uploaded files are deleted) and is not logged. Added photos get the same content check (`check_bytes`, 422) and safe unique evidence names against the visit's names (`evidence_names`: `IMG_1.jpg` -> `IMG_1_2.jpg`); a **byte-identical copy** of a visit photo is **409** ("already in this visit as <name>"), because refine checks names only. Edits are serialised by the per-visit lock, refused (409) while a run is queued or running, and a run is refused while an edit is in progress. Cost rule as for runs: `maxUsd` 0 by default, 403/422 through `COPILOT_API_MAX_USD`; a new photo the cache does not know is then degraded or not inspected and `costSafety` lists it. Accepted calls go to `out/visits/<id>/edits.jsonl` and are **replayed after every run** (a new run and the rebuild after a restart), not only after a restart, so a rerun never drops the planner's answers. `costSafety` of a refined result keeps the transcript state of the run underneath (refine marks transcript facts `reused`). Also `GET /checklist` and `GET /transcript` for the UI.
+- **Why:** refine already checks every edit against the checklist; one shape avoids a second validator. A rerun that silently dropped the planner's edits would lose work. Live c-001 ($0): "Is the building listed" = Yes gives 200 in 0.06 s with flag `rule-listed_building`; a photo added to the scaffolding slot gives 200, 13/13 cache hits, $0; after a restart the rebuilt result (run + replay) has the same items.
+- **Rejected:** part texts instead of ids in the PATCH body (the UI has the ids in `entry.item`); accepting byte-identical copies under a new name (they would be triaged again); replaying edits only after a restart.
+- **After review:** `maxUsd` must be a finite number ≥ 0 everywhere (NaN passed every comparison and dropped `make_llm`'s cap; a 422 that echoes NaN no longer crashes the encoder). A photo put into a slot is logged as an **append intent** `{itemId, partId, files}` and resolved on the current result inside the visit lock, also on replay, so a later run's placements are kept. refine can only set a whole slot list, so the photos already in that slot become planner-set too; the alternative (only the new files) would hide photos the planner saw there. Replays **share** the run's `maxUsd` (each line gets what is left) and their calls and spend are **added** to the run's `llm` block and `costSafety`. An unreadable `edits.jsonl` line is skipped with a run warning (a crash mid-write no longer breaks the server), and the next append starts on its own line. Edits use the mode of the visit's latest run. `author` ≤ 80 and `note` ≤ 2000 characters. The edit response is one snapshot taken with the new result.
+- Owner: A5 (API).
 
 ## 2026-12-12 — A5 API: one process, one run thread, cache-only by default, results in memory with a manifest on disk
 

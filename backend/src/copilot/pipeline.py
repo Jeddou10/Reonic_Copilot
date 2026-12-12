@@ -49,7 +49,7 @@ from copilot.photos import slots as slotmod
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis
 from copilot.photos.panels import panel_checker
-from copilot.scores import visit_scores
+from copilot.scores import safe_scores, visit_scores
 from copilot.transcript import analyst, voice_notes
 
 PIPELINE_VERSION = "0.2.0"
@@ -260,7 +260,7 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
             ref = tracer.trace_ref()
             result = _run_visit(visit, **args, tracer=tracer, trace_ref=ref)
             trace.update(output=trace_output(result))
-            for s in visit_scores(result.run, result.filled):  # online evaluation, code only (copilot.scores)
+            for s in safe_scores(visit_scores, result.run, result.filled):  # online evaluation (copilot.scores)
                 tracer.score(ref and ref["id"], s.name, s.value, data_type=s.data_type, comment=s.comment,
                              metadata=s.metadata)
     finally:
