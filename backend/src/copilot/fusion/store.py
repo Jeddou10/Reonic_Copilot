@@ -48,6 +48,17 @@ Key = tuple[str, str]  # (entity id, topic key)
 _QUESTION_PROGRESS = {"open": 0, "unanswerable": 1, "answered": 2}
 
 
+def type_repeat_main(entity_id: str) -> str:
+    """'<type>:main' when the name part only repeats the type (name == type, or type == name + '_site'); else the id.
+    A transcript model names the one solar thermal system 'solar_thermal:solar_thermal' while photo facts use
+    'solar_thermal:main': two entities for one thing hide a photo-vs-talk dispute (c-001: 2 collectors seen, 3 said)."""
+    etype, sep, name = entity_id.partition(":")
+    key = name.strip().lower()
+    if sep and key != "main" and (key == etype or etype == f"{key}_site"):
+        return f"{etype}:main"
+    return entity_id
+
+
 class FactStore:
     def __init__(
         self,
@@ -167,7 +178,12 @@ class FactStore:
                 self._merged_ids[now] = fid
 
     def canonical_entity(self, id: str) -> str:
-        return self._alias.get(id, id)
+        """The id facts are kept under: an alias names its merged entity, and a name that only repeats the type
+        ('solar_thermal:solar_thermal', 'hp_outdoor_site:hp_outdoor') means that type's `main` entity."""
+        if id in self._alias:
+            return self._alias[id]
+        main = type_repeat_main(id)
+        return self._alias.get(main, main)
 
     # ------------------------------------------------------------------------------------------- speakers
 
