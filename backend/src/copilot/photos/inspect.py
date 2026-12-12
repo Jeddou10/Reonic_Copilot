@@ -293,7 +293,10 @@ def adjust_for_panels(facts: list[InspectFact], v: PanelVerdict, asked: set[str]
 
     - The verdict's kind (or both kinds): its presence fact is kept or added, an 'absent' fact on it is dropped.
     - The other kind, or no panels: a 'present' fact on that topic (and its collector count) is dropped.
-    - Unclear: present facts and counts are kept but lowered to low certainty, so the claim goes to a human.
+    - Unclear: the photo shows panels of an unknown kind. Its 'absent' facts on both kinds are dropped, and both kinds
+      get a 'present' fact at low certainty (present facts and counts are lowered). A low 'present' still conflicts
+      with other photos' 'absent' (topics.json, presence), so an unclear photo can never be outvoted into a
+      confident "no PV"; alone it is below min_confidence and goes to a human.
     Returns the facts to record and the reasons for what was dropped."""
     shown = {"pv", "solar_thermal"} if v.kind == "both" else {v.kind}
     out, dropped = [], []
@@ -302,8 +305,11 @@ def adjust_for_panels(facts: list[InspectFact], v: PanelVerdict, asked: set[str]
         if kind is None:
             out.append(f)
         elif v.kind == "unclear":
-            out.append(f.model_copy(update={"certainty": "low", "what_shows_it": f"{f.what_shows_it} ({v.text()})"[:200]})
-                       if f.seen == "present" else f)
+            if f.seen == "absent":
+                dropped.append(f"{f.topic}=absent: panels of unclear kind are visible ({v.text()})")
+            else:
+                out.append(f.model_copy(update={"certainty": "low",
+                                                "what_shows_it": f"{f.what_shows_it} ({v.text()})"[:200]}))
         elif kind in shown:
             if f.topic in PANEL_TOPICS and f.seen == "absent":
                 dropped.append(f"{f.topic}=absent: {v.text()}")
@@ -313,10 +319,12 @@ def adjust_for_panels(facts: list[InspectFact], v: PanelVerdict, asked: set[str]
             dropped.append(f"{f.topic}={f.value}: {v.text()}")
         else:
             out.append(f)
+    unclear = v.kind == "unclear"
     for topic, kind in PANEL_TOPICS.items():
-        if kind in shown and topic in asked and not any(f.topic == topic and f.seen == "present" for f in out):
-            out.append(InspectFact(topic=topic, value="true", seen="present", certainty="high", region=None,
-                                   what_shows_it=v.text()[:200]))
+        if (unclear or kind in shown) and topic in asked and not any(f.topic == topic and f.seen == "present"
+                                                                     for f in out):
+            out.append(InspectFact(topic=topic, value="true", seen="present", certainty="low" if unclear else "high",
+                                   region=None, what_shows_it=v.text()[:200]))
     return out, dropped
 
 
