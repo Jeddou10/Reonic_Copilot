@@ -54,7 +54,8 @@ DECIMAL_PAIR_UNITS = {"m", "kwp", "kw", "t"}
 # unit conversions into a topic's unit: (given, topic) -> factor. Lower-case canonical unit names.
 UNIT_FACTORS = {
     ("cm", "m"): 0.01, ("mm", "m"): 0.001, ("m", "cm"): 100, ("mm", "cm"): 0.1,
-    ("w", "kw"): 0.001, ("wp", "kwp"): 0.001, ("kw", "kwp"): 1, ("kwh", "kwh"): 1,
+    ("w", "kw"): 0.001, ("wp", "kwp"): 0.001, ("kw", "kwp"): 1, ("kwh", "kwh"): 1, ("mwh", "kwh"): 1000,
+    ("wh", "kwh"): 0.001,
     ("litre", "l"): 1, ("liter", "l"): 1, ("litres", "l"): 1, ("liters", "l"): 1, ("°", "deg"): 1,
     ("degree", "deg"): 1, ("degrees", "deg"): 1, ("metre", "m"): 1, ("meter", "m"): 1, ("metres", "m"): 1,
     ("meters", "m"): 1, ("centimetres", "cm"): 1, ("centimeters", "cm"): 1,
@@ -69,7 +70,8 @@ _AFTER_NUMBER = r"(?:(?<=\d)|\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, k
 _AFTER_DIGIT = r"(?<=\d)\s?-?\s?"
 _UNIT_WORDS: list[tuple[re.Pattern, str]] = [
     (re.compile(after + r"(?:" + p + r")\b"), u) for p, u, after in [
-        (r"kilowatt[ -]?hours?|kwh", "kwh", _AFTER_NUMBER), (r"kilowatt[ -]?peak|kwp", "kwp", _AFTER_NUMBER),
+        (r"kilowatt[ -]?hours?|kwh", "kwh", _AFTER_NUMBER), (r"megawatt[ -]?hours?|mwh", "mwh", _AFTER_NUMBER),
+        (r"watt[ -]?hours?|wh", "wh", _AFTER_NUMBER), (r"kilowatt[ -]?peak|kwp", "kwp", _AFTER_NUMBER),
         (r"watt[ -]?peak|wp", "wp", _AFTER_NUMBER), (r"kilowatts?|kw", "kw", _AFTER_NUMBER),
         (r"watts?", "w", _AFTER_NUMBER), (r"w", "w", _AFTER_DIGIT),
         (r"centimet(?:re|er)s?|cm", "cm", _AFTER_NUMBER), (r"millimet(?:re|er)s?|mm", "mm", _AFTER_NUMBER),
@@ -90,6 +92,50 @@ def unit_in_text(text: str) -> str | None:
             found.add(unit)
             t = pattern.sub(" ", t)  # 'kilowatt hours' must not also count as 'kilowatt'
     return found.pop() if len(found) == 1 else None
+
+
+_UNIT_NOUNS = re.compile(
+    r"\b(?:kilowatt[ -]?hours?|megawatt[ -]?hours?|watt[ -]?hours?|kilowatt[ -]?peak|watt[ -]?peak|kilowatts?|watts?"
+    r"|kwh|mwh|kwp|centimet(?:re|er)s?|millimet(?:re|er)s?|metres?|lit(?:re|er)s?|degrees?|cm|mm)\b")
+_METER_AFTER_NUMBER_WORD = re.compile(
+    r"\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True)) + r")\s?-?\s?meters?\b")
+
+
+# Spelled-out unit words anywhere in a text, number or not -> canonical unit (bare letters m, w, l left out: "I'm").
+_LOOSE_UNIT_WORDS: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\b(?:" + p + r")\b"), u) for p, u in [
+        (r"kilowatt[ -]?hours?|kwh", "kwh"), (r"megawatt[ -]?hours?|mwh", "mwh"), (r"watt[ -]?hours?|wh", "wh"),
+        (r"kilowatt[ -]?peak|kwp", "kwp"), (r"watt[ -]?peak|wp", "wp"), (r"kilowatts?|kw", "kw"), (r"watts?", "w"),
+        (r"centimet(?:re|er)s?|cm", "cm"), (r"millimet(?:re|er)s?|mm", "mm"), (r"met(?:re|er)s?", "m"),
+        (r"lit(?:re|er)s?", "l"), (r"degrees?|deg", "deg"),
+    ]
+]
+
+
+def units_mentioned(text: str) -> set[str]:
+    """Canonical units of every unit word in the text, tied to a number or not."""
+    t = norm_text(str(text)).replace("°", " deg ")
+    found: set[str] = set()
+    for pattern, unit in _LOOSE_UNIT_WORDS:
+        if pattern.search(t):
+            found.add(unit)
+            t = pattern.sub(" ", t)  # 'kilowatt hours' must not also count as 'kilowatt'
+    return found
+
+
+def stray_unit_word(text: str) -> str | None:
+    """A unit word the value's number cannot be tied to, or None. Such a value is refused, never guessed:
+    'Two. Metres.' or 'a metre twenty' (no number right before the unit) would lose the unit and be read in the
+    topic's unit (2 cm, 20 cm); 'two meters' may be two electricity meters or a distance. The noun 'meter' alone
+    ('the meter cupboard door sixty') is not a unit word."""
+    t = norm_text(str(text)).replace("°", " deg ")
+    hit = _METER_AFTER_NUMBER_WORD.search(t)
+    if hit:
+        return hit.group(0)
+    for pattern, _ in _UNIT_WORDS:
+        t = pattern.sub(" ", t)  # units right after a number are fine
+    hit = _UNIT_NOUNS.search(t)
+    return hit.group(0) if hit else None
 
 
 def unit_factor(given: str | None, topic_unit: str | None) -> float | None:

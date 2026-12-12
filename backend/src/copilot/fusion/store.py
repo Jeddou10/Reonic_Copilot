@@ -85,6 +85,10 @@ class FactStore:
         `aliases` are other ids for the same thing (e.g. 'meter:attic' once its number shows it is 'meter:main'):
         facts already recorded under an alias move to this entity, so nothing drops out of resolution."""
         canonical = self.canonical_entity(id)
+        for a in aliases:
+            owner = self._alias.get(a)
+            if owner is not None and owner != canonical:
+                raise ValueError(f"'{a}' is already merged into '{owner}': merge '{owner}' itself if that is meant")
         aliases = [self.canonical_entity(a) for a in aliases]
         aliases = list(dict.fromkeys(a for a in aliases if a != canonical))
         for a in aliases:
@@ -127,6 +131,9 @@ class FactStore:
         for qid in [qid for qid, q in self.questions.items()
                     if q.entity == alias and q.asked_by == "resolver" and q.status == "open"]:
             del self.questions[qid]  # recomputed for the merged entity at the next resolve
+        for qid, q in list(self.questions.items()):
+            if q.entity == alias:  # answered, escalated or asked by another stage: keep it, under the merged entity
+                self.questions[qid] = q.model_copy(update={"entity": canonical})
         self._dirty = {k for k in self._dirty if k[0] != alias}
         self._index_merged_ids()
 
@@ -247,9 +254,20 @@ class FactStore:
         return changed
 
     def _sync_supersedes(self) -> None:
-        """A fact is `superseded` exactly while a fact that is not rejected corrects it (in a chain A <- B <- C,
-        B still corrects A after C took its place). Rejected facts stay rejected."""
-        correcting = {f.supersedes for f in self.facts.values() if f.supersedes and f.status != "rejected"}
+        """A fact is `superseded` while a fact that is not rejected corrects it, directly or through rejected steps.
+        In a chain A <- B <- C: rejecting C gives B back (B still corrects A); rejecting B keeps A superseded, because
+        C, the speaker's last word, replaced the step that replaced A. Rejected facts stay rejected."""
+        correcting: set[str] = set()
+        for f in self.facts.values():
+            if f.status == "rejected" or not f.supersedes:
+                continue
+            target, seen = f.supersedes, set()
+            while target in self.facts and target not in seen:
+                seen.add(target)
+                correcting.add(target)
+                if self.facts[target].status != "rejected":
+                    break
+                target = self.facts[target].supersedes  # a rejected step: what it replaced stays replaced
         for fid, f in list(self.facts.items()):
             if f.status == "rejected":
                 continue
