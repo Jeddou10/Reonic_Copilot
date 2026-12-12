@@ -2942,13 +2942,13 @@
             {
               "id": "llm.module",
               "title": "LLM wrapper implemented (not a stub)",
-              "status": "partial",
+              "status": "done",
               "task": "A1",
               "detect": {
                 "grep": "def vision_json",
                 "path": "backend/src/copilot/llm/client.py"
               },
-              "detail": "vision_json for two vision tiers, transcribe_audio for completed notes, and cached text_json for C1/C2. Text API acceptance not tested live.",
+              "detail": "vision_json for two vision tiers, transcribe_audio for completed notes, and cached text_json for C1/C2; text calls ran live for the stage 5 cache fill (model sol, $6.89, DECISIONS 2026-12-12).",
               "files": [
                 "backend/src/copilot/llm/client.py"
               ],
@@ -3159,18 +3159,19 @@
             {
               "id": "orc.order",
               "title": "Run all stages in order for one visit",
-              "status": "partial",
+              "status": "done",
               "task": "A3",
-              "detail": "Run order: ingest, transcript facts (5, before photo slots so a product declined in talk makes its photo slots not applicable), triage, slots, photo facts, flag rules, grounding, assembly; refine (10) reruns only what changed. Item answering (7, C4) is listed as not_implemented in run.json, never faked, so Radio, Checkbox and Freetext items stay unanswered.",
+              "detail": "Run order: ingest (1), transcript facts (5, before photo slots so a product declined in talk makes its photo slots not applicable), triage (2), slots (3), photo facts (4), cross-check (6), item answering (7), flag rules (9), grounding (8), assembly (9); refine (10) reruns only what changed. No stage is listed as not_implemented any more.",
               "detect": {
-                "grep": "NOT_IMPLEMENTED",
+                "grep": "timer.stage\\(\"item_answering\"",
                 "path": "backend/src/copilot/pipeline.py"
               },
               "files": [
                 "backend/src/copilot/pipeline.py"
               ],
               "tests": [
-                "backend/tests/test_pipeline.py"
+                "backend/tests/test_pipeline.py",
+                "backend/tests/test_stage_order.py"
               ],
               "updated": "2026-12-12"
             },
