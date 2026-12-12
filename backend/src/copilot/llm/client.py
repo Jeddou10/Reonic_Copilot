@@ -122,7 +122,7 @@ class LLM:
                              int(hit.get("inputTokens", 0)), int(hit.get("outputTokens", 0)),
                              int(hit.get("reasoningTokens", 0)), float(hit.get("usd", 0.0)), float(hit.get("latencyS", 0.0)))
 
-        if price_in <= 0 or price_out <= 0:
+        if not all(isfinite(p) and p > 0 for p in (price_in, price_out)):  # NaN would make the cost NaN
             raise LLMConfigError(f"Set {env}_PRICE_IN_PER_M and _OUT_PER_M in .env so the budget guard works")
         self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd))
 

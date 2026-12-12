@@ -165,7 +165,9 @@ def test_not_applicable_and_second_refine_keeps_first_edit_with_history(first):
     assert two.filled["items"][comp["id"]]["status"] == "not_applicable"
     a = two.filled["items"][listed["id"]]
     assert a["value"]["partIds"] == [part(listed, "no")]
-    assert [h["status"] for h in a["history"]] == ["filled"] and a["history"][0]["value"]["partIds"] == [part(listed, "yes")]
+    # the computed needs_human (offline: nothing analysed) came first, then the planner's first edit
+    assert [h["status"] for h in a["history"]] == ["needs_human", "filled"]
+    assert a["history"][-1]["value"]["partIds"] == [part(listed, "yes")]
     assert two.store.claim("property:main", "property.listed_building").value is False  # the latest edit wins
     assert not any(f["id"].startswith("rule-listed_building") for f in two.filled["flags"])
 
@@ -189,6 +191,19 @@ def test_refine_saves_its_run(first, tmp_path):
     names = {p.name for p in new.run_dir.iterdir()}
     assert {"refine.json", "run.json", "filled_checklist.json", "fact_store.json", "grounding.json"} <= names
     assert new.run["refine"]["edits"] == 1 and new.run_dir.name.endswith("-refine")
+
+
+def test_refine_folder_uses_the_slugged_visit_id_next_to_its_pipeline_run(tmp_path):
+    visit = VisitInput.from_visit_json(VISIT)
+    visit.visit_id = "../Höffmann/a:b"  # escapes out_root and is illegal on Windows as a raw folder name
+    out_root = tmp_path / "out" / "runs"
+    run = run_visit(visit, mode="offline", out_root=out_root)
+    listed = item_by(run, "Is the building listed", "Radio")
+    new, _ = refine(run, [Edit(listed["id"], "Planner", {"partIds": [part(listed, "yes")]})], mode="offline",
+                    out_root=out_root)
+    assert new.run_dir.parent == run.run_dir.parent == out_root / "hoffmann-a-b"
+    assert new.run_dir.resolve().is_relative_to(out_root.resolve()) and new.run_dir.name.endswith("-refine")
+    assert sorted(p.name for p in out_root.iterdir()) == ["hoffmann-a-b"] and not (tmp_path / "out" / "Höffmann").exists()
 
 
 def test_review_edit_on_a_hidden_item_is_kept_in_history():

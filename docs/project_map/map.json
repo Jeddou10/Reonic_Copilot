@@ -2866,7 +2866,7 @@
               "id": "rf.module",
               "title": "Refine module implemented (not a stub)",
               "status": "done",
-              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; UI and API endpoint still to do (D3, A5).",
+              "detail": "`copilot.refine.refine` (stage 10) with a CLI `python -m copilot.refine`; saves to out/runs/<slugged visit id>/<time>-refine, next to the pipeline runs of the visit (same slug as run_visit, never outside out_root); UI and API endpoint still to do (D3, A5).",
               "detect": {
                 "module": "backend/src/copilot/refine"
               }
@@ -3196,7 +3196,7 @@
               "id": "orc.outputs",
               "title": "Every stage output saved under out/runs/<visit>/<time>",
               "status": "done",
-              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors).",
+              "detail": "out/runs/<visit>/<time>/: triage.json, slots.json, inspect.json, fact_store.json, filled_checklist.json, run.json (stages, timings, cost, photoFacts, contract errors: the FilledChecklist and the fact_store.json snapshot, the latter prefixed `fact_store: `, in run_visit and refine).",
               "task": "A3",
               "files": [
                 "backend/src/copilot/pipeline.py"

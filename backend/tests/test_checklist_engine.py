@@ -154,7 +154,9 @@ def test_undecided_item_keeps_its_answer():
     cl = checklist([radio("r"), image("i", cond=when("r", "r-yes"))])
     out = assemble(cl, [photo_answer("i")], [], [])
     assert out.items["i"]["status"] == "filled"
-    assert "r" not in out.items  # never invents an answer for the controller
+    # never invents an answer for the controller: it is still listed, as needs_human with no value
+    assert out.items["r"]["status"] == "needs_human" and out.items["r"]["value"] is None
+    assert out.unanswered == ["r"] and "i" not in out.visibility.hidden
 
 
 def test_signatures_are_needs_human():
@@ -178,7 +180,8 @@ def test_required_missing_gets_one_followup():
 def test_items_in_document_order():
     cl = checklist([radio("a"), radio("b")], [radio("c")])
     out = assemble(cl, [filled("c", "c-yes"), filled("a", "a-yes")], [], [])
-    assert list(out.items) == ["a", "c"]
+    assert list(out.items) == ["a", "b", "c"]  # b was not answered: listed as needs_human, never dropped
+    assert out.items["b"]["status"] == "needs_human" and out.items["b"]["value"] is None
 
 
 def test_progress_counts_required_tasks():

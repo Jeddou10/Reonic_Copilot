@@ -1,6 +1,7 @@
 """copilot.llm minimal slice: cache, budget guard, cost log, downscaling, config errors. No network."""
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,7 +10,7 @@ from PIL import Image
 from pydantic import BaseModel
 
 from copilot.config import REPO_ROOT, Settings
-from copilot.llm import LLM, BudgetExceeded, LLMConfigError, Prompt, load_prompt
+from copilot.llm import LLM, BudgetExceeded, CostLog, LLMConfigError, Prompt, check_max_usd, load_prompt, max_usd_arg
 from copilot.llm.images import downscale_jpeg
 
 
@@ -104,6 +105,36 @@ def test_missing_model_or_price_fails_closed(tmp_path, photo):
     with pytest.raises(LLMConfigError):
         llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer)
     assert fake.calls == []
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+@pytest.mark.parametrize("strong", [False, True])
+def test_non_finite_vision_price_fails_closed_before_any_call(tmp_path, photo, bad, strong):
+    """NaN passed `price <= 0`, so the cost became NaN and never exceeded the budget."""
+    llm, fake = make(tmp_path, copilot_vision_price_out_per_m=bad, copilot_vision_strong_model="fake-strong",
+                     copilot_vision_strong_price_in_per_m=bad, copilot_vision_strong_price_out_per_m=1.0)
+    with pytest.raises(LLMConfigError, match="PRICE"):
+        llm.vision_json(stage="t", prompt=PROMPT, image_path=photo, schema=Answer, strong=strong)
+    assert fake.calls == [] and llm.costs.records() == []
+
+
+@pytest.mark.parametrize("limit", [float("nan"), float("inf")])
+def test_budget_guard_refuses_a_non_finite_limit(tmp_path, limit):
+    with pytest.raises(BudgetExceeded):
+        CostLog(tmp_path / "log.jsonl").check_budget(limit)
+    with pytest.raises(BudgetExceeded):
+        CostLog(tmp_path / "log.jsonl").check_budget(1.0, estimated_usd=float("nan"))
+    CostLog(tmp_path / "log.jsonl").check_budget(1.0, estimated_usd=0.5)  # a valid limit still passes
+
+
+@pytest.mark.parametrize("bad", ["nan", "NaN", "inf", "-inf", "-1", "abc"])
+def test_max_usd_must_be_finite_and_not_negative(bad):
+    with pytest.raises(argparse.ArgumentTypeError):
+        max_usd_arg(bad)
+    if bad != "abc":
+        with pytest.raises(ValueError):
+            check_max_usd(float(bad))
+    assert max_usd_arg("0") == 0.0 and max_usd_arg("0.30") == 0.30 and check_max_usd(1) == 1.0
 
 
 def test_missing_key_is_clear(tmp_path, photo):
