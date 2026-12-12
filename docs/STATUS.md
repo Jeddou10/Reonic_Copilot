@@ -31,12 +31,13 @@ Keep it short. Replace stale lines instead of appending forever. Times are Munic
 
 ## Blockers and open questions
 
-- Models: **vision decided** (luna for routine work, sol for critical decisions, see DECISIONS.md 2026-12-11). Text model open; C6 uses `gpt-transcribe` for completed voice notes, pending real audio quality check.
+- Models: **vision decided** (luna for routine work, sol for critical decisions, see DECISIONS.md 2026-12-11). Text model **sol** (DECISIONS 2026-12-12, transcript cache filled for $6.89); C6 uses `gpt-transcribe` for completed voice notes, pending real audio quality check.
 - Confirm the submission deadline and channel with Reonic.
 - Ask Reonic: is there a preferred output format for importing into Reonic? Any real-world flag list they care most about?
 
 ## Handoff log (newest first, keep at most 10 lines)
 
+- Sat 12 Dec — Eval with transcript facts (main 461c65a, $0 from cache): answered 287/307 (was 172), status right 216/287, conflicts 2/2, flags 26/40, 0 inventions. Freetext is the gap (13/58): stage 5 refusals reported to the C2 owner (meter numbers, customer wishes without object key, far context). Scope override tried and dropped (1 invention), see DECISIONS.
 - Sat 12 Dec — A3 ingest PR 1 (`feat/A3-ingest-module`): stage 1 is `copilot.ingest` (`VisitInput` moved from `pipeline.py`, still importable from `copilot.pipeline`; `create_store`). Loaders never raise: bad transcripts, checklists, visit.json and voice notes become `problems()`, and `run_visit` refuses them all at once before any work; BOM, bare segment lists and `start`/`hh:mm:ss` times are normalised (form only) into `out/visits/<id>/inputs/` with a warning in `run.json.warnings`; the visit id is slugged so the run folder stays inside `out/runs`. Eval unchanged against main. Next: PR 2 (any photos: content checks, HEIC refusal, collision renaming, `load_folder`, `from_uploads`). **A5:** return `visit.problems()` as 422.
 - Sat 12 Dec — D2 run adapter ([#63](https://github.com/Jeddou10/Reonic_Copilot/pull/63)): `frontend/run-adapter.js` maps FilledChecklist to `/api/updates`; `cd frontend && npm run load-run -- ../out/runs/<visitId>` shows a pipeline run on the visit page (`?live`). Becker data labelled "Recorded sample". `/photos/` serves any image in `data/raw/images/`. Next: try a real cached run, flags panel, generic layout for x-001.
 - Sat 12 Dec — D1 frontend (`feat/D1-frontend-visitlens`, [#63](https://github.com/Jeddou10/Reonic_Copilot/pull/63)): VisitLens copied into `frontend/` (plain JS, no build step; `cd frontend && npm test && npm start`, needs `data/raw/` from `scripts/setup_data.py`). Board and Becker visit page work on hand-recorded answers; next (D2): `contract-adapter.js` for FilledChecklist, flags panel, load pipeline output. Details: `frontend/AGENTS.md`.

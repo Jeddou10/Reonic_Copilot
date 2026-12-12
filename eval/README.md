@@ -21,6 +21,14 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
+**With transcript facts (2026-12-12, main 461c65a, cache only, $0; transcript cache filled once with sol for $6.89):**
+inventions 0 of 165 answered at-risk items; evidence 634/634; scored items answered 172 -> **287 of 307** (94%); status
+right 216/287 of answered (75%), 216/307 of all scored (70%); fully right 188/287; choice right 59/94; conflict recall
+**2/2**; flag recall 26/40. Image 62/62 and Signature 66/66 status right. Main gap: Freetext, status right 13/58 and
+text match 8/52. Most misses are facts the conversation states but stage 5 refuses (meter numbers spelled out without
+"meter number" in the same turn, customer wishes with no object key, values whose context is more than 3 segments away)
+or has no topic for (date of birth, personal data). Report: `eval/results/<time>-eval-talk-sol/report.md` (local).
+
 **After C4 item answering (2026-12-12, `feat/C4-item-answerer` after review, cache only, $0):** inventions 0 of 97 answered at-risk
 items; evidence 443/443; scored items answered 128 -> 172 of 307; status right 148/172 of answered (86%); conflict recall
 1/2 (p-001 tile). The 5 hot water Checkboxes are `needs_human` until transcript facts exist (photos see the tank, not the
