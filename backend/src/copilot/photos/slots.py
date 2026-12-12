@@ -432,23 +432,38 @@ def strong_checker(llm=None, rungs: list | None = None) -> Checker:
 
 # ------------------------------------------------------------------------------------------------ output
 
+UNSORTED_NOTE = "No photo category is known for '{part}', so no photo was sorted into it; please pick the photo."
+
+
 def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> list[dict]:
-    """One `ItemAnswer` per Image item (contracts/filled_checklist.schema.json)."""
+    """One `ItemAnswer` per Image item of the checklist (contracts/filled_checklist.schema.json), including items
+    and parts that have no category map entry (another checklist's own wording): photos were never sorted into such a
+    part, so it is `needs_human` with an empty slot, never filled and never left out."""
     by_item: dict[str, list[SlotResult]] = {}
     for r in results:
         by_item.setdefault(r.slot.item_id, []).append(r)
     out = []
-    for item in (i for i in checklist_items if i["type"] == "Image" and i["id"] in by_item):
-        rs = by_item[item["id"]]
+    for item in (i for i in checklist_items if i["type"] == "Image"):
+        rs = by_item.get(item["id"], [])
+        known = {r.slot.part_id for r in rs}
+        unsorted = [p for p in item.get("parts") or [] if p["id"] not in known]
+        if not rs:
+            out.append({"itemId": item["id"], "type": "Image", "status": "needs_human",
+                        "value": {"slots": {p["id"]: [] for p in unsorted}}, "confidence": None, "evidence": [],
+                        "note": " ".join(UNSORTED_NOTE.format(part=p.get("title") or "") for p in unsorted)
+                        or "No photo slot is known for this item; please pick the photo.", "history": []})
+            continue
         required_missing = [r for r in rs if r.slot.required and r.status == "missing"]
-        if all(r.status == "not_applicable" for r in rs):
-            status: str = "not_applicable"
+        if all(r.status == "not_applicable" for r in rs):  # e.g. a declined product: an optional unsorted part follows
+            status: str = "needs_human" if any(p.get("required") for p in unsorted) else "not_applicable"
         elif required_missing or all(r.status in ("missing", "not_applicable") for r in rs):
             status = "missing"
         elif any(r.status == "needs_human" for r in rs):
             status = "needs_human"
         else:
             status = "filled"
+        if status == "filled" and any(p.get("required") for p in unsorted):
+            status = "needs_human"  # a required part nobody sorted photos into: a person picks its photos
         evidence, notes = [], []
         for r in rs:
             evidence += [{"type": "photo", "file": p.file, "note": f"{r.slot.part_title}: {p.reason}"} for p in r.placements]
@@ -460,11 +475,14 @@ def image_answers(results: list[SlotResult], checklist_items: list[dict]) -> lis
             notes += [f"{r.slot.part_title}: {n}" for n in r.notes]
             if r.slot.note and r.placements:
                 notes.append(r.slot.note)
+        if status != "not_applicable":
+            notes += [UNSORTED_NOTE.format(part=p.get("title") or "") for p in unsorted]
         placed = [p for r in rs for p in r.placements]
         confidence = None if status in ("missing", "not_applicable") or not placed else round(
             0.85 if all(p.usable == "good" for p in placed) else 0.6, 2)
         out.append({"itemId": item["id"], "type": "Image", "status": status,
-                    "value": {"slots": {r.slot.part_id: [p.file for p in r.placements] for r in rs}},
+                    "value": {"slots": {**{r.slot.part_id: [p.file for p in r.placements] for r in rs},
+                                        **{p["id"]: [] for p in unsorted}}},
                     "confidence": confidence, "evidence": evidence,
                     "note": " ".join(dict.fromkeys(notes)) or None, "history": []})
     return out

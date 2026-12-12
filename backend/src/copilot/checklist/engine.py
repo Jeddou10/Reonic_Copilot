@@ -20,6 +20,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+FILLABLE = ("Radio", "Checkbox", "Freetext", "Image")
+"""Item types that carry an answer (Signature is signed on the device; Title and Description are text)."""
 FINAL_EMPTY = {"missing", "not_applicable"}
 """Answer statuses that mean "nothing checked here" for a condition."""
 
@@ -173,12 +175,14 @@ class Assembly:
     followups: list[dict]
     visibility: Visibility
     progress: list[dict]
+    unanswered: list[str] = field(default_factory=list)
+    """Visible fillable items no stage answered; assembly gave them `needs_human` (a safety net, normally empty)."""
 
     def summary(self) -> dict[str, Any]:
         return {"hidden": len(self.visibility.hidden), "undecided": len(self.visibility.undecided),
                 "segments": len(self.progress), "segmentsComplete": sum(p["complete"] for p in self.progress),
                 "requiredTasks": sum(p["requiredTasks"] for p in self.progress),
-                "requiredDone": sum(p["done"] for p in self.progress)}
+                "requiredDone": sum(p["done"] for p in self.progress), "unanswered": len(self.unanswered)}
 
 
 def _signature_note(item: dict) -> str:
@@ -191,6 +195,7 @@ def assemble(checklist: dict, answers: list[dict], flags: list[dict], followups:
     by_id = {a["itemId"]: a for a in answers}
     vis = visibility(blocks, by_id)
     items: dict[str, dict] = {}
+    unanswered: list[str] = []
     for b in blocks:
         for s in b.children:
             for n in s.children:
@@ -207,6 +212,13 @@ def assemble(checklist: dict, answers: list[dict], flags: list[dict], followups:
                                   "confidence": None, "evidence": [], "note": _signature_note(item), "history": []}
                 elif iid in by_id:
                     items[iid] = by_id[iid]
+                elif item.get("type") in FILLABLE:
+                    # no stage answered this visible item: never drop it silently, a person answers it
+                    why = f" It is shown only if {vis.undecided[iid]}." if iid in vis.undecided else ""
+                    items[iid] = {"itemId": iid, "type": item["type"], "status": "needs_human", "value": None,
+                                  "confidence": None, "evidence": [], "history": [],
+                                  "note": "No stage of this run answered this item; please answer it." + why}
+                    unanswered.append(iid)
     for a in answers:  # answers for items the checklist does not know are kept as they were (grounding removes them)
         items.setdefault(a["itemId"], a)
 
@@ -223,9 +235,18 @@ def assemble(checklist: dict, answers: list[dict], flags: list[dict], followups:
             for n in s.children:
                 item, iid = n.item, n.item["id"]
                 a = items.get(iid)
-                if a is None or a["status"] != "missing" or iid in asked or not tasks(item):
+                if a is None or iid in asked or not tasks(item) or not (a["status"] == "missing" or _unread(a)):
                     continue
                 followups.append({"itemIds": [iid], "audience": "consultant",
-                                  "question": f"Could you provide: {_plain(item.get('title', ''))}?"})
+                                  "question": f"Could you provide: {_plain(item.get('title', '')).rstrip(' ?')}?"})
                 asked.add(iid)
-    return Assembly(items, flags, followups, vis, progress(blocks, items, vis))
+    return Assembly(items, flags, followups, vis, progress(blocks, items, vis), unanswered)
+
+
+def _unread(answer: dict) -> bool:
+    """A required item only a person can answer because no source said anything about it: `needs_human` with no
+    evidence and no value (not a Signature, which is signed on the device). It gets a follow-up like `missing`."""
+    value = answer.get("value") or {}
+    empty = not (value.get("partIds") or (value.get("text") or "").strip() or any((value.get("slots") or {}).values()))
+    return (answer["status"] == "needs_human" and answer.get("type") != "Signature" and not answer.get("evidence")
+            and empty)
