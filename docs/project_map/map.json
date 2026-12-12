@@ -2411,10 +2411,16 @@
             {
               "id": "gr.module",
               "title": "Grounding module implemented (not a stub)",
-              "status": "todo",
+              "status": "done",
               "detect": {
                 "module": "backend/src/copilot/grounding"
-              }
+              },
+              "detail": "`copilot.grounding.verify` runs as stage 8 in `run_visit`; report in run.json `grounding` and grounding.json.",
+              "files": [
+                "backend/src/copilot/grounding/verifier.py",
+                "backend/tests/test_grounding.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "gr.facts",
@@ -2433,32 +2439,62 @@
             {
               "id": "gr.answers",
               "title": "Answer quotes verified against cited segments",
-              "status": "todo",
-              "task": "A4"
+              "status": "done",
+              "task": "A4",
+              "detail": "Quotes found in contiguous cited segments (whitespace, case, curly quotes ignored), then replaced by the exact segment text and time.",
+              "files": [
+                "backend/src/copilot/grounding/verifier.py",
+                "backend/tests/test_grounding.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "gr.files",
               "title": "Photo files and option ids exist",
-              "status": "todo",
-              "task": "A4"
+              "status": "done",
+              "task": "A4",
+              "detail": "Photo evidence and Image slot files must be photos of the visit; option ids must be parts of the item (Radio one, Checkbox at least one), labels rebuilt from the checklist.",
+              "files": [
+                "backend/src/copilot/grounding/verifier.py",
+                "backend/tests/test_grounding.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "gr.status",
               "title": "Status rules: missing, conflict, needs_human",
-              "status": "todo",
-              "task": "A4"
+              "status": "done",
+              "task": "A4",
+              "detail": "filled/conflict without verified evidence -> missing; broken value or a one-sided conflict -> needs_human; filled below 0.5 confidence -> needs_human.",
+              "files": [
+                "backend/src/copilot/grounding/verifier.py",
+                "backend/tests/test_grounding.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "gr.signature",
               "title": "Signatures always left empty",
-              "status": "todo",
-              "task": "A4"
+              "status": "done",
+              "task": "A4",
+              "detail": "Signature -> needs_human, value null, no evidence.",
+              "files": [
+                "backend/src/copilot/grounding/verifier.py",
+                "backend/tests/test_grounding.py"
+              ],
+              "updated": "2026-12-12"
             },
             {
               "id": "gr.personal",
               "title": "Personal data never guessed",
-              "status": "todo",
-              "task": "A4"
+              "status": "done",
+              "task": "A4",
+              "detail": "Personal-data titles (birth date, bank, power of attorney, ID) filled without a quote, user edit or document photo -> needs_human.",
+              "files": [
+                "backend/src/copilot/grounding/verifier.py",
+                "backend/tests/test_grounding.py"
+              ],
+              "updated": "2026-12-12"
             }
           ]
         },
@@ -2909,7 +2945,7 @@
               "title": "Run all stages in order for one visit",
               "status": "partial",
               "task": "A3",
-              "detail": "Stages 1-4 run for real (4 = photo facts, skipped in offline mode); 5-8 (transcript facts, item answering, grounding, flag rules) are listed as not_implemented in run.json, never faked. Only Image items are answered.",
+              "detail": "Stages 1-4 and 8 run for real (4 = photo facts, skipped in offline mode; 8 = grounding verifier); 5-7 and the flag rules (transcript facts, item answering, flag rules) are listed as not_implemented in run.json, never faked. Only Image items are answered.",
               "detect": {
                 "grep": "NOT_IMPLEMENTED",
                 "path": "backend/src/copilot/pipeline.py"
@@ -3183,39 +3219,39 @@
               "updated": "2026-12-12"
             },
             {
-                "id": "tc.adversarial",
-                "title": "1 adversarial visit",
-                "status": "done",
-                "task": "D4",
-                "detail": "a-001-hedges-bad-photos (held out): our own fictional 91-segment transcript (hedges, numbers about the brother's barn, the neighbour's heat pump and roof, an aunt's birthday on the phone, customer number instead of meter number, DOB and power of attorney asked but never given, detached corrected to semi-detached) + 6 deliberately bad catalog photos. 35 scored items, 40 mustNotFill. Pipeline from the cache ($0): nothing invented; 8 of 35 statuses right (all photo items but the power of attorney); transcript items wait for C2/C4; meter-glare retake and main-fuse flags not raised.",
-                "files": [
-                  "data/testcases/a-001-hedges-bad-photos/"
-                ],
-                "detect": {
-                  "file": [
+              "id": "tc.adversarial",
+              "title": "1 adversarial visit",
+              "status": "done",
+              "task": "D4",
+              "detail": "a-001-hedges-bad-photos (held out): our own fictional 91-segment transcript (hedges, numbers about the brother's barn, the neighbour's heat pump and roof, an aunt's birthday on the phone, customer number instead of meter number, DOB and power of attorney asked but never given, detached corrected to semi-detached) + 6 deliberately bad catalog photos. 35 scored items, 40 mustNotFill. Pipeline from the cache ($0): nothing invented; 8 of 35 statuses right (all photo items but the power of attorney); transcript items wait for C2/C4; meter-glare retake and main-fuse flags not raised.",
+              "files": [
+                "data/testcases/a-001-hedges-bad-photos/"
+              ],
+              "detect": {
+                "file": [
                   "data/testcases/a-001-hedges-bad-photos/transcript.json",
                   "data/testcases/a-001-hedges-bad-photos/expected.json"
-                  ]
-                },
-                "updated": "2026-12-12"
+                ]
               },
+              "updated": "2026-12-12"
+            },
             {
-                "id": "tc.otherchecklist",
-                "title": "1 visit on another checklist built from the same blocks",
-                "status": "done",
-                "task": "D4",
-                "detail": "x-001-hoffmann-other-checklist: our own checklist.json (2 blocks, 4 segments, 25 items, new UUIDs, reworded titles, new order, 3 conditionalActions: show solar thermal photos on Yes, hide merged meter numbers on No, show 2.8.0 photo on existing PV Yes) + transcript 3 + c-001's 12 photos. Key = answers as they should be (24 items). Pipeline today: 0 items answered: no Image part has a slot (slot_category_map.json keyed by the example's part ids), 0 of 14 other items get topics (title hints only, no proposer), no conditionalAction engine. Regression test for the any-checklist fix.",
-                "files": [
-                  "data/testcases/x-001-hoffmann-other-checklist/"
-                ],
-                "detect": {
-                  "file": [
+              "id": "tc.otherchecklist",
+              "title": "1 visit on another checklist built from the same blocks",
+              "status": "done",
+              "task": "D4",
+              "detail": "x-001-hoffmann-other-checklist: our own checklist.json (2 blocks, 4 segments, 25 items, new UUIDs, reworded titles, new order, 3 conditionalActions: show solar thermal photos on Yes, hide merged meter numbers on No, show 2.8.0 photo on existing PV Yes) + transcript 3 + c-001's 12 photos. Key = answers as they should be (24 items). Pipeline today: 0 items answered: no Image part has a slot (slot_category_map.json keyed by the example's part ids), 0 of 14 other items get topics (title hints only, no proposer), no conditionalAction engine. Regression test for the any-checklist fix.",
+              "files": [
+                "data/testcases/x-001-hoffmann-other-checklist/"
+              ],
+              "detect": {
+                "file": [
                   "data/testcases/x-001-hoffmann-other-checklist/checklist.json",
                   "data/testcases/x-001-hoffmann-other-checklist/expected.json"
-                  ]
-                },
-                "updated": "2026-12-12"
-              }
+                ]
+              },
+              "updated": "2026-12-12"
+            }
           ]
         },
         {

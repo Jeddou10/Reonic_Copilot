@@ -21,27 +21,32 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
-**Not measurable now (LLM cache lost on 2026-12-12):** the shared `.cache/llm` was deleted by accident, so a
-cache-only run gets no model answers (every call refused, every photo item `missing`). The numbers below were
-**measured on e36e4ad before the cache loss**, 6 visits (dev: c-001, c-002, p-001; held out: c-003, p-002, p-003),
-cache only, $0. The runner now also reports "answered items fully right", "slot items not answered" and "output
-items not in the key"; those rows were not measured before the loss.
+Measured on 2026-12-12 after the LLM cache was rebuilt (one-off paid run, $3.12 for all 10 visits), then scored
+cache only, $0: 10 visits (dev: c-001, c-002, p-001, s-001, x-001; held out: c-003, p-002, p-003, a-001, s-002).
+Report: `eval/results/<time>-eval-rebuilt-cache/report.md` (local, not committed).
 
 | Metric | Development | Held-out | All |
 |---|---|---|---|
-| Invention (target 0) | 0 of 3 answered at-risk items (31 not answered) | 0 of 4 (44 not answered) | 0 of 7 answered at-risk items (75 at risk not answered) |
-| Evidence validity | 80/80 | 97/97 | 177/177 |
-| Coverage: scored items answered | 22/103 (21%) | 18/84 (21%) | 40/187 (21%) |
-| Status right, of answered | 22/22 | 18/18 | 40/40 |
-| Choice / freetext answered | 0 (60 not answered) | 0 (44 not answered) | 0 (104 not answered) |
-| Slot precision / recall | 75% / 100% | 87% / 100% | 80% / 100% |
-| Conflict recall | 0/1 (not answered) | n/a | 0/1 |
-| Flag recall | 4/13 | 5/12 | 9/25 |
-| Calls (cache) / refused | 143 (143) / 0 | 147 (147) / 2 | 290 (290) / 2 |
+| Invention (target 0) | 0 of 7 answered at-risk items (49 not answered) | 0 of 20 (94 not answered) | 0 of 27 answered at-risk items (143 not answered) |
+| Evidence validity | 93/93 | 112/112 | 205/205 |
+| Coverage: scored items answered | 29/161 (18%) | 33/146 (23%) | 62/307 (20%) |
+| Status right, of answered | 29/29 | 33/33 | 62/62 |
+| Answered items fully right (status + exact slots) | 21/29 | 25/33 | 46/62 (74%) |
+| Choice / freetext answered | 0 (93 not answered) | 0 (65 not answered) | 0 (158 not answered) |
+| Slot precision / recall | 77% / 75% (6 slot items not answered, x-001) | 73% / 100% | 75% / 86% |
+| Conflict recall | 0/1 (not answered) | 0/1 (not answered) | 0/2 |
+| Flag recall | 6/21 | 7/19 | 13/40 |
+| Output items not in the key (not scored) | 33 (6 filled) | 43 (13 filled) | 76 (19 filled) |
+| Calls (cache) / refused | 214 (214) / 0 | 211 (211) / 0 | 425 (425) / 0 |
+
+Rescored after the meter 2.8.0 fix (cache only, $0): inventions went from 6 to 0. Three were the 2.8.0 slot at s-001,
+s-002 and a-001 (now emptied when the inspector saw no 2.8.0 register). The other three were a contradiction in the
+a-001 key: the meter 1.8.0 and service-box items were listed `needs_human` with their photos and also must-not-fill.
+The 6 unanswered slot items are x-001's reworded part titles (accepted limit below).
 
 Only Image items are answered today; all evidence is photo evidence, so the transcript quote check has nothing to
-check yet. Choice, freetext, conflict and most flags wait for C2, C4 and C5. The invention count tests only the 7
-at-risk items the pipeline answered; the other 75 (mostly signatures and transcript items) test nothing until C4.
+check yet. Choice, freetext, conflict and most flags wait for C2, C4 and C5. The invention count tests only the 27
+at-risk items the pipeline answered; the other 143 (mostly signatures and transcript items) test nothing until C4.
 
 **Held-out photo items are not independent today:** p-002 uses c-001's 12 photos, and c-003 and p-003 share 5
 photos with c-001, so held-out numbers for Image items partly repeat development numbers.
@@ -66,6 +71,6 @@ Fill from real failures only.
 - **Slot double-check refused from the cache** (`c-003`, `p-003`, eval 2026-12-12): the strong-model check of `o3qo1s` for "Wall penetration, outside" is not cached, so the zero budget refuses it (`BudgetExceeded` in the slot note). The slot stays `needs_human` (not scored in these keys). Fill the cache once with a small `--max-usd` to remove it.
 - **Missed flags that need C5** (eval 2026-12-12): collector count 2 on photo vs 3 said (c-001, p-002), neighbour distance < 5 m (c-001), meter cabinet replacement (c-002, p-001), light well and ceiling (c-002, p-001), tile conflict (p-001), balcony kit, solar thermal and passage (c-003, p-003). Flags raised today come from slot assignment and triage only.
 - **Outbuilding roof facts are recorded on the main roof** (`s-002`, 2026-12-12): the stable's corrugated fibre cement roof `j2dsl7` gives `roof.tile_type = corrugated_fibre_cement` and `roof.asbestos_suspect = true` on `roof:main`, next to the house's beaver tails (`n3dyrx`, `qonin4`) and `asbestos_suspect = false`. Both claims become photo-vs-photo `conflict`s, so the tile conflict the key expects (hedged talk vs photo) is reached for the wrong reason, and the asbestos claim is a conflict instead of a clear flag on the outbuilding. Cause: `backend/src/copilot/photos/inspect.py:238` (`to_fact_in` sets no entity) and `backend/src/copilot/fusion/gate.py:46` (defaults to `<type>:main`). Needs an entity per photo (e.g. `roof:outbuilding`) from triage or the inspector.
-- **The meter 2.8.0 slot is offered every meter photo** (`s-001`, `s-002`): `backend/src/copilot/photos/slots.py:113` assigns by category, so the Ferraris meter `a7y88l` (s-001) and the consumption display `r6syot` (s-002) sit in "Photo of meter 2.8.0" with `needs_human` ("To confirm", :144), even though s-001 has a disc meter with no feed-in register and neither house has PV. Not counted as filled, but the planner is asked to confirm a photo that cannot be right; the inspector's "no 2.8.0 register visible" does not clear the slot.
+- **Fixed: the meter 2.8.0 slot was offered every meter photo** (`s-001`, `s-002`, `a-001`): a meter photo now leaves the 2.8.0 slot when the inspector reports the 2.8.0 register as not determinable (`slots.drop_unseen_registers`, after stage 4). The slot is then `missing` with no value; the 2.8.0 photo is optional, so no flag. Not yet: `not_applicable` when the house has no PV (needs resolved facts, C4). Still open: the tester reads `z587n9` (a-001, s-001 service box) as a water meter in a dark basement; the key says a closed box, so it stays `needs_human` for a human.
 - **Secondary matches again** (`s-001`, `s-002`): `a7y88l` in the open-cabinet slot, `o3qo1s` and `djus69` each in the other's slot (outdoor location / wall penetration outside), `j2dsl7` (stable roof sheets) in the roof-tile slot, `r6syot` in the open-cabinet slot. All `primary: false`; the statuses stay right.
 - **Synthetic visits, transcript side** (`s-001`: 21 of 27 scored items need the transcript, `s-002`: 18 of 20): not answered until C2/C4/C5; no item and no must-not-fill item filled. The comparison above is from a cache-only run made before the LLM cache was lost on 2026-12-12; a rerun now needs paid calls.

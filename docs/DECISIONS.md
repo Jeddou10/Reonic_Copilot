@@ -24,6 +24,25 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Handoff:** save one segment at the start of the note (no fabricated quote timings), use the existing `voiceNotes` input alongside the meeting transcript, and leave C2 extraction and numeric normalization separate. A verbatim match against the transcript is not proof the recognizer heard the audio correctly.
 - **Rejected:** machine translation or model cleanup before evidence checking; fake timestamps; diarization or a local model dependency for the first single-speaker demo. Verify actual quality with fictional phone memos including code-switching before demoing; mocked tests prove the interface, not recognition accuracy.
 - Owner: workstream C (C6).
+## 2026-12-12 — Grounding verifier: exact span match, quotes rewritten from the source, status rules in code (A4)
+
+- **Decided:** stage 8 (`copilot.grounding.verify`) checks every answer and flag after they are built. A transcript or voice-note quote is accepted only if it is found as whole words in the cited, contiguous segments (whitespace, case, curly quotes and dashes ignored); the kept quote is then the exact source text and `time` the first segment's time. Photos must be files of the visit, option ids parts of the item (labels rebuilt from the checklist), Image slots parts of the item. Status rules in order: signature -> `needs_human`; filled/conflict without evidence -> `missing`; personal data (title patterns: birth date, bank, power of attorney, ID) without a quote, user edit or document photo -> `needs_human`; broken value or one-sided conflict -> `needs_human`; filled below 0.5 -> `needs_human`. Email evidence is dropped until an email source exists. Every change is reported in `grounding.json`.
+- **Why:** AGENTS.md trust rules and the jury's first check (`docs/CHALLENGE.md`). The eval's own quote check is case-sensitive; rewriting the kept quote from the source makes evidence validity 100% by construction instead of by luck. Research: `docs/research/grounding-verifier.md`.
+- **Rejected:** fuzzy matching (rapidfuzz) and LLM judges (accept paraphrases, the rule says verbatim); searching other segments for a quote (guessing the source); using `quote_in` alone (case-insensitive yes/no, the output would fail the eval's check).
+- Owner: A4 (supervisor session).
+
+## 2026-12-12 — Meter 2.8.0 photo slot keeps a photo only if the inspector saw the 2.8.0 register (B3)
+
+- **Decided:** after stage 4, `slots.drop_unseen_registers` removes a photo from a slot that asks for the 2.8.0 (feed-in) register when the inspector listed `meter.reading_2_8_0` as not determinable for that photo. The slot gets a note; an emptied slot is `missing` with no value. Photos not inspected, or whose inspection failed, stay for a human. The 1.8.0 slot is not touched. The a-001 key no longer lists 2541a74d, 8725cdfd and 2dd18f63 as must-not-fill (it expects them `needs_human` with photos), and a key test now refuses that contradiction.
+- **Why:** the tester's eval showed 6 "inventions": `needs_human` slots with photos that cannot be right (a disc meter or a 1.8.0-only display in the 2.8.0 slot at houses without PV) and 3 key contradictions. Only meters that feed power in have a 2.8.0 register, so a meter photo alone is no evidence for it; every meter has 1.8.0, so an unreadable 1.8.0 photo stays for a retake. The inspector already says this; no new model calls ($0).
+- **Rejected:** a strong-model check of every verify slot (new paid calls, and a disc meter still "shows a meter"); `not_applicable` from "no PV" (needs resolved facts in C4, TASKS #50); parsing the inspector's reason text to tell glare from no register (both mean no 2.8.0 evidence).
+- Owner: B3 (supervisor session, from the tester's report).
+
+## 2026-12-12 — LLM cache rebuilt with one paid run ($3.12) (A6)
+
+- **Decision:** after the local `.cache/llm` was deleted by accident (a worktree with junctions removed with `--force`), the user approved rebuilding it: every test visit run once with `--max-usd 3` per visit and a hard total cap of $8. Spent $3.12 for all 10 visits; the eval is cache-only ($0) again.
+- **Rejected:** restoring from the OneDrive recycle bin (manual, uncertain), leaving the cache empty (no eval numbers, every demo run paid).
+- **Rule kept:** remove worktree junctions with `cmd /c rmdir` before removing a worktree.
 
 ## 2026-12-12 — Eval runner: how answers are counted (A6)
 
