@@ -2,6 +2,20 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Transcript grounding: a number repeated in its own turn, and grid facts without a key (C2)
+
+- **Decided:** two changes to the checks after the model call in `copilot/transcript/analyst.py`; prompts unchanged, so the cache stays valid ($0).
+  1. `_locally_supported`: a number may appear more than once in its turn ("Seventy-one. Seventy-one wide, and one ninety-eight high."). It is supported when the quote carries the value exactly once and every occurrence in the turn is a standing reading: the count with retracted readings (`roundtrip_readings(include_retracted=True)`) must equal the count without. Any negated or withdrawn reading of the value in the turn still refuses it ("Not seventy-one wide, seventy-two.", "Seventy-one wide? No, seventy-two. Well, seventy-one wide at the frame.").
+  2. `_ground`: a `grid` fact without an object key is about `grid:main` (new `KEYLESS_MAIN_ENTITIES = customer + grid`). A property has one grid connection; the §14a module, the control box and a new meter to apply for belong to it. Only the key default changes: the wish-revision paths (`_chained`, `_correction_targets`, the earlier-wish skip in `_commit`) keep `SINGLE_ENTITIES = {customer}`, so a grid fact is corrected only with a correction word and its old fact, like any object.
+- **Why:** c-001 #68 lost the measured width 71 (also p-002, x-001) because 71 is said twice; s-001 lost §14a = module 2, apply for a meter = yes and control box = relay (#139-141) because the model left the key empty. s-001's earlier "Module one sounds simpler." (#136) was never proposed as a fact, so no conflict arises; module 2 stands.
+- **Result:** cache-only eval on main 51388cb ($0): fully right 209 → 212 of 287, status right 234 → 237, choice right 65 → 68 of 94, Freetext match 23/52 unchanged, 0 inventions, evidence 677/677. Exactly six new facts across all visits (the three s-001 grid facts, the 71 cm width in c-001, p-002, x-001), no other fact changed. The c-001/p-002 passage item does not move yet: the width is on `hp_indoor_site:boiler_room_door` and the item reads `hp_indoor_site:main` (entity selection, fixed separately).
+- **Rejected:**
+  - Adding `property`, `visit` or `meter` to the keyless default: property and visit facts without a key and a second meter were real risks in an earlier review ("without a key" below).
+  - Adding `roof`, `heating_system`, `hot_water`, `meter_cabinet` or `service_connection_box`: a main and a garage roof, an old boiler next to a wood stove, a farmhouse with two connections are plausible; no eval case needs it.
+  - Adding `grid` to `SINGLE_ENTITIES`: that would also let a revision word ("Let's be realistic.") supersede an earlier grid fact, which is meant only for the customer's own wishes.
+  - Dropping the turn count altogether: a withdrawn reading elsewhere in the turn could then license the quote.
+- Owner: C2 grounding.
+
 ## 2026-12-12 — VisitLens recovers API visits after a reload or an API restart (D3)
 
 - **Decided:** (1) after a reload the page rebuilds "Changes" and the AI drafts from the API result: an item with `user` evidence and a `history` shows "AI draft: <history[0]> → <now>", timed by the user evidence `at` (`run-adapter.js` `installerEdits`, tested). (2) An uploaded visit whose `GET /result` answers 409 `created` or `failed` starts its run once more when its page opens (cache only, $0); uploads have no "Run the copilot" button, so before this the page stayed empty for good. (3) The board loads the result of every uploaded visit the API lists as `done` **or `stored`** (`waitForResult` polls through the $0 rebuild), so cards leave "Processing" after an API restart. (4) A 404 from `/result` says the API no longer has the visit and that the answers shown are the tab's copy.

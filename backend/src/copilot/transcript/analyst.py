@@ -79,9 +79,14 @@ REVISION_CUE = re.compile(r"\b(?:realistic(?:ally)?|let'?s be realistic|on secon
 """A change of mind about the customer's own plan ("Let's be realistic. Two, three months from now."): it links a
 later wish to the earlier one like a correction word does. Only for customer topics; objects need a correction word."""
 SINGLE_ENTITIES = {"customer"}
-"""A customer fact without an object key is about `main` (the model leaves the key empty for wishes). Elsewhere an
-empty key means the model was not sure which object; a visit may have two meters, and one turn may announce two
-photos."""
+"""Entities whose facts are the customer's own wishes: a later wish may revise an earlier one with a revision word
+("Let's be realistic.", see `_chained`, `_correction_targets`, `_commit`). Objects need a correction word."""
+KEYLESS_MAIN_ENTITIES = SINGLE_ENTITIES | {"grid"}
+"""Entities a property has exactly once, so a fact without an object key is about `main`: the customer (the model
+leaves the key empty for wishes) and the grid connection (the §14a module, the control box, a new meter to apply
+for). Elsewhere an empty key means the model was not sure which object: a visit may have two meters, a main roof and a
+garage roof, and one turn may announce two photos; property and visit facts without a key stay refused (DECISIONS.md,
+"without a key"). Only the key default: the wish-revision paths keep `SINGLE_ENTITIES`."""
 DIGIT_WORDS = {"zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7",
                "eight": "8", "nine": "9", "null": "0", "eins": "1", "zwei": "2", "drei": "3", "vier": "4",
                "fünf": "5", "sechs": "6", "sieben": "7", "acht": "8", "neun": "9"}
@@ -179,8 +184,8 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
     context = locate(c.context, allowed) if c.context else None
     old = locate(c.replaces, allowed) if c.replaces else None
     topic = topics.get(c.topic)
-    if topic is not None and not c.object_key and c.scope == "visited_property" and topic["entity"] in SINGLE_ENTITIES:
-        c = c.model_copy(update={"object_key": "main"})  # the customer, the house: there is only one
+    if topic is not None and not c.object_key and c.scope == "visited_property" and topic["entity"] in KEYLESS_MAIN_ENTITIES:
+        c = c.model_copy(update={"object_key": "main"})  # the customer, the grid connection: there is only one
     if topic is None:
         report.refused["unsupported_topic"] += 1
     elif c.scope != "visited_property" or not c.object_key or not OBJECT_KEY.fullmatch(c.object_key):
@@ -402,10 +407,12 @@ def _locally_supported(g: Grounded, store: FactStore) -> bool:
         return sum(any(abs(value * factor - normalized) <= 1e-6 for value in values for factor in factors)
                    for values, factors in readings)
 
-    # Disambiguate the occurrence before honoring retractions. The same value elsewhere in this
-    # turn must never license an anchor that cites a negated or withdrawn reading.
-    return (matches(g.turn.text, include_retracted=True) == 1
-            and matches(g.turn.text) == 1 and matches(c.evidence.quote) == 1)
+    # The quote carries the value exactly once. The turn may repeat it ("Seventy-one. Seventy-one wide."), but only
+    # when every occurrence is a standing reading: a negated or withdrawn reading of the value anywhere in the turn
+    # ("not seventy-one, seventy-two") must never license an anchor, so the count with retractions must equal the
+    # count without.
+    said = matches(g.turn.text)
+    return said >= 1 and matches(g.turn.text, include_retracted=True) == said and matches(c.evidence.quote) == 1
 
 
 def _correction_targets(correction: Grounded, old: Grounded, store: FactStore) -> bool:

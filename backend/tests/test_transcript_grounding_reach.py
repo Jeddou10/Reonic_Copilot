@@ -391,3 +391,67 @@ def test_a_refined_measurement_next_to_another_figure_on_the_topic_stays_held():
     store, report = _passage(segments, 2, extra=[earlier])
     assert report.refused["unverified_correction"] == 1 and 76 not in [f.value for f in store.facts.values()], \
         report.refused
+
+
+# ------------------------------------------------------------------------------------------------ c-001: a number said twice
+
+def _width(text, quote, value=71):
+    return _run([INSTALLER, OWNER, ("I", text)], [
+        candidate(2, quote, topic="hp_indoor.passage_width_cm", value=value, unit="cm", kind="measured",
+                  object_key="boiler_room_door")])
+
+
+def test_a_number_repeated_in_its_own_turn_with_one_reading_is_kept():
+    """c-001 #68: "Seventy-one. Seventy-one wide, ..." says 71 twice, both times 71."""
+    store, report = _width("Seventy-one. Seventy-one wide, and one ninety-eight high.", "Seventy-one wide")
+    assert [(f.entity, f.value) for f in store.facts.values()] == [("hp_indoor_site:boiler_room_door", 71)], \
+        report.refused
+
+
+@pytest.mark.parametrize(("text", "quote"), [
+    # the value is negated in the turn: the quote cites the negated reading
+    ("Not seventy-one wide, seventy-two.", "seventy-one wide"),
+    # the value is negated elsewhere in the turn: the standing repeat cannot license it
+    ("Not seventy-one. Seventy-two. Sorry, seventy-one wide after all.", "seventy-one wide after all"),
+    # the value is withdrawn by a correction cue earlier in the turn, then said again
+    ("Seventy-one wide? No, seventy-two. Well, seventy-one wide at the frame.", "seventy-one wide at the frame"),
+])
+def test_a_repeated_number_with_a_negated_or_withdrawn_reading_is_refused(text, quote):
+    store, report = _width(text, quote)
+    assert not store.facts and report.refused["unsupported_value"] == 1, report.refused
+
+
+def test_a_quote_carrying_the_number_twice_is_still_refused():
+    """The quote itself must carry the value once: which of its two mentions is the assertion is not guessed."""
+    store, report = _width("Seventy-one, seventy-one wide.", "Seventy-one, seventy-one wide")
+    assert not store.facts and report.refused["unsupported_value"] == 1, report.refused
+
+
+# ------------------------------------------------------------------------------------------------ s-001: the one grid connection
+
+GRID = [INSTALLER, OWNER, ("H", "Then let's do module two."), ("H", "I apply for the second meter."),
+        ("I", "And the control box from the grid operator gets connected to the heat pump with a relay contact.")]
+
+
+def test_grid_facts_without_object_key_are_about_the_one_grid_connection():
+    """s-001 #139-141: the model leaves the key empty; a property has one grid connection."""
+    store, report = _run(GRID, [
+        candidate(2, "Then let's do module two.", topic="grid.para14a_module", value="module_2", object_key=None),
+        candidate(3, "I apply for the second meter.", topic="grid.apply_for_meter", value=True, object_key=None),
+        candidate(4, "gets connected to the heat pump with a relay contact", topic="grid.control_box_connection",
+                  value="relay", object_key=None)])
+    assert sorted((f.entity, f.topic, f.value) for f in store.facts.values()) == [
+        ("grid:main", "grid.apply_for_meter", True), ("grid:main", "grid.control_box_connection", "relay"),
+        ("grid:main", "grid.para14a_module", "module_2")], report.refused
+
+
+def test_a_grid_object_correction_still_needs_a_correction_word():
+    """Only the key default is widened: a grid fact is no wish, a revision word does not supersede an earlier one."""
+    segments = [INSTALLER, OWNER, ("H", "Module one sounds simpler."), ("I", "Okay."),
+                ("H", "Let's be realistic. Module two.")]
+    store, report = _run(segments, [
+        candidate(2, "Module one sounds simpler.", topic="grid.para14a_module", value="module_1", object_key=None),
+        candidate(4, "Let's be realistic. Module two.", topic="grid.para14a_module", value="module_2",
+                  object_key=None, replaces=anchor(2, "Module one sounds simpler."))])
+    assert "module_2" not in [f.value for f in store.facts.values()] and report.refused["unverified_correction"], \
+        report.refused
