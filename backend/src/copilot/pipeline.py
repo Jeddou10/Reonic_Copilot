@@ -50,7 +50,7 @@ from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis
 from copilot.photos.panels import panel_checker
 from copilot.scores import safe_scores, visit_scores
-from copilot.transcript import analyst, voice_notes
+from copilot.transcript import analyst, personal, voice_notes
 
 PIPELINE_VERSION = "0.2.0"
 OUT_RUNS = REPO_ROOT / "out" / "runs"
@@ -338,6 +338,8 @@ def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bo
     else:
         talk = timer.stage("transcript_facts", lambda: analyst.run(store, llm, cache_only=max_usd == 0))
         timer.stages[-1].update(talk.summary())
+        # 5b the date of birth, read by code (the model never sees personal-data topics); needs the speaker roles
+        timer.stages[-1]["personalData"] = personal.run(store).summary()
         if talk.errors:
             timer.stages[-1]["status"] = "partial" if talk.completed_windows else "skipped"
 

@@ -134,7 +134,10 @@ def test_second_tank_on_its_own_entity_keeps_the_main_tank_volume():
     assert (main.status, main.value, main.superseded) == ("resolved", 300, [])
     assert store.claim("hot_water:boiler", "hot_water.tank_volume_l").value == 200
     draft = draft_for_item(store, item_link(MORE_HOT_WATER))
-    assert draft.status == "filled" and [c.value for c in draft.claims if c.topic == "hot_water.tank_volume_l"] == [300]
+    # the item reads every hot-water object (entitySelector "all hot_water"): the main tank first, then the second one
+    assert draft.status == "filled" and [(c.entity, c.value) for c in draft.claims
+                                         if c.topic == "hot_water.tank_volume_l"] == [("hot_water:main", 300),
+                                                                                      ("hot_water:boiler", 200)]
 
 
 # ------------------------------------------------------------------------------------- review of #45

@@ -20,7 +20,7 @@ PhotoIssue = Literal[
 ]
 FactStatus = Literal["active", "superseded", "rejected"]
 ClaimStatus = Literal["resolved", "conflict", "unknown", "needs_human"]
-QuestionReason = Literal["missing", "conflict", "low_quality", "announced_photo_missing", "ambiguous_id"]
+QuestionReason = Literal["missing", "conflict", "low_quality", "announced_photo_missing", "ambiguous_id", "not_given"]
 QuestionTarget = Literal["inspector", "transcript", "consultant", "homeowner", "planner"]
 QuestionStatus = Literal["open", "answered", "unanswerable"]
 Scope = Literal["visited_property", "other_property"]

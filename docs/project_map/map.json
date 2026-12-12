@@ -1649,6 +1649,17 @@
               "tests": ["backend/tests/test_localized_measurements.py", "backend/tests/test_transcript_analyst.py"],
               "detect": {"grep": "def measurement_text", "path": "backend/src/copilot/fusion/localized.py"},
               "updated": "2026-12-12"
+            },
+            {
+              "id": "tr.dob",
+              "title": "Date of birth read by code; asked but not given -> needs_human",
+              "status": "done",
+              "task": "C2",
+              "detail": "copilot.transcript.personal: a consultant's date-of-birth question, the customer-side answer within 6 segments, a full date only (a two-digit year only with the consultant's four-digit read-back; several dates only with a read-back of the last). Recorded as a stated fact with the verbatim turn. Asked but not given: open question `not_given` -> item needs_human. Cached eval: all 10 date-of-birth items right, nothing else changed.",
+              "files": ["backend/src/copilot/transcript/personal.py", "backend/src/copilot/fusion/items.py"],
+              "tests": ["backend/tests/test_personal_data_reader.py"],
+              "detect": {"grep": "def read_date", "path": "backend/src/copilot/transcript/personal.py"},
+              "updated": "2026-12-12"
             }
           ]
         },
@@ -2520,6 +2531,26 @@
               },
               "updated": "2026-12-12",
               "detail": "Category presenceTopic (solar thermal, existing PV; not wallbox) -> slot not_applicable only when the planner or a clear statement says False and every claim of the topic is an undisputed False with nothing opposing and no speaker waiting. Photos that saw nothing keep the slot missing with a confirm note. On a copy, before the planner's photos (planner wins)."
+            },
+            {
+              "id": "ans.allobjects",
+              "title": "Items that read every object of a kind (hot water, narrowest passage, distance to the neighbours)",
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "backend/src/copilot/answering/answer.py",
+                "data/catalog/item_topic_hints.json"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer_objects.py"
+              ],
+              "detect": {
+                "grep": "def is_all_selector",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "Hint entitySelector 'all <type>': visited-property entities only, main first. Checkbox ticks every object (solar tank + attic heater); Freetext names the object; aggregate-min topics answer with the lowest point ('185 cm (beam)'); a Radio fills only when every value seen on any object picks the same option. Cached eval with the C2 gate fixes: fully right 209 -> 223/287, choice 65 -> 75/94, 0 inventions."
             },
             {
               "id": "ans.segment",

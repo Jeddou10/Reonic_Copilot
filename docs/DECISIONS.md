@@ -25,6 +25,55 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - **Not changed (pre-existing):** a number corrected later in the same turn by number words ("35 degrees. Wait, thirty.") still needs a digit after the cue (`CORRECTED_AFTER`).
 - **Evidence:** 44 regression tests in `backend/tests/test_transcript_grounding_tricky.py`, including the four real passages above. Cached eval on main 7e3039d before and after: 0 inventions, status right 235/307, fully right 209/307. The recorded transcript facts and the refusal counts are identical on all 10 visits.
 - Owner: C2 transcript grounding.
+
+## 2026-12-12 — The date of birth is read by code after the transcript analyst; asked but not given is `needs_human` (C2)
+
+- **Decided:** a deterministic reader, `copilot.transcript.personal`, runs right after the transcript analyst (it needs the speaker roles) and fills `person.date_of_birth`. This supersedes the gap "The date of birth has no topic, because personal-data topics are excluded" (entry "Transcript grounding keeps true facts ...", below): the model still never sees personal-data topics. The reader:
+  - finds a consultant turn that asks for a date of birth (generic cues: "date of birth", "birth date", "your birthday", "Geburtsdatum", "when were you born");
+  - reads the customer-side turns (homeowner, other present) in the next 6 segments, up to the consultant's next turn after the first answer (the read-back);
+  - takes only a full date (day, month, year). A two-digit year ("sixty-six") counts only when the read-back confirms day and month with a four-digit year. With more than one date in the exchange (the husband starts, the wife holds the contract), the last one is used only if the read-back confirms it, and the earlier one is named in the evidence note. Dates in a turn about someone else ("my husband's"), in a question, or hedged are set aside;
+  - records the answer only through `record_fact`: kind `stated`, the customer's verbatim turn as quote, the question and read-back in the evidence note, `extractedBy.stage = personal_data_reader`. Value in ISO form (1961-09-23), so the verifier's round trip (`parse_date(quote)`) and the resolver's personal-data rule pass.
+  - **Asked but not given** (or not usable): an open question with the new reason `not_given`, target homeowner, with the note "Asked at segment 80; not given in the conversation." `items.not_given` turns a `missing` draft into `needs_human` with that note and no value; the follow-up asks the planner to get it from the customer. A planner edit resolves the topic and answers the question.
+- **Why:** 10 scored date-of-birth items were wrong in every cached eval. Cached eval ($0), acc-baseline -> this branch: fully right 209 -> 219 of 287, status right 234 -> 244, Freetext match 23 -> 31 of 52, choice right 65/94 unchanged, inventions 0, evidence 672/672 -> 680/680. Only the date-of-birth items changed: c-001, p-002 (1946), c-002, p-001 (1966), s-001 (1961) filled; a-001 needs_human; c-003, p-003, s-002 (mustNotFill) needs_human instead of missing.
+- **Rejected:**
+  - showing personal-data topics to the model: the team decided against it, and a deterministic reader is checkable.
+  - the last date given without a read-back: a customer who gives their own date and then their spouse's would be filled with the wrong person.
+  - a two-digit year read as 19xx without a read-back: a guess at the century.
+  - a fact with no value or a new fact kind for "refused": a question with a reason is what the store already has for gaps.
+- **Open:** only English and a few German cues; a German spoken date ("siebzehnter März sechsundsechzig") is not read. The read-back must come as the consultant's next turn.
+- Owner: C2 (transcript facts).
+
+## 2026-12-12 — Answer accuracy: items that read every object of a kind (C4)
+
+- **Decided:** the error list of the cached eval (main 1515c22/dcd8b49) was grouped by root cause before any change: date of birth never extracted (10 items, personal-data topics are withheld from the model), items reading only `<type>:main` while the analyst puts facts on named objects (about 13), two analyst gate refusals (5), product scope overriding a settled answer (2), a photo distance guess outranking a spoken one (2), and facts the model never proposed (about 15: meter merging, both meter numbers, PV size wish, apply for a meter in c-002). Only the code-only groups are fixed here; prompts are unchanged, so the cache stays valid ($0).
+  - Four title hints get `entitySelector: "all <type>"`: "How is hot water supplied?" and "More information about the hot water" (`all hot_water`), the narrowest passage (`all hp_indoor_site`), the distance to the neighbours (`all hp_outdoor_site`).
+  - `select_claims` with `all`: visited-property entities only, `<type>:main` first, claims with no eligible fact left out unless nothing of that type is known.
+  - A Radio over several objects is filled only when every value seen on any object (resolved, or a weak one such as a photo's guess of the distance) picks the same option; otherwise it stays `needs_human`.
+  - On `aggregate: min` topics the Freetext shows the lowest point and names it ("passage height: 185 cm (beam)").
+  - Refine still records a planner's option edit on such an item, on the main entity; text over all objects (both meter numbers) stays out of the store as before.
+- **Why:** c-001's 300 l solar tank and attic instantaneous heater, c-003's boiler and solar tanks, the measured boiler-room door and the measured distances in c-001 and s-001 were in the store but on `hot_water:solar_tank`, `hp_indoor_site:boiler_room_door`, `hp_outdoor_site:side_passage`, and never reached the checklist.
+- **Result:** cache-only eval on main 7ac3337 with the C2 gate fixes below ($0): fully right 209 → 223 of 287, status right 234 → 242, choice right 65 → 75 of 94, Freetext match 23 → 27 of 52, 0 inventions, evidence 705/705, no item got worse.
+- **Rejected:**
+  - Keeping a settled answer when the customer declined the item's product ("Meter change needed?" sits in the PV block of a heat-pump-only visit, c-001/p-002). It filled s-002's heat-pump-block §14a item from the wallbox's "Module one", which the key marks must-not-fill: one invention. The two meter-change items stay `not_applicable`.
+  - Merging every `hp_outdoor_site` / `hp_indoor_site` entity into `main` in the store: a real second candidate site would be silently merged; the item-level rule keeps the objects apart and refuses when they disagree.
+  - Letting the consultant's "about fourteen metres" beat the photo's estimate of 8 m (c-002/p-001): they land in different options, so a person decides; resolver precedence is unchanged.
+  - Prompt changes for the facts the model never proposed: they need a paid refill and were not asked for.
+- Owner: C4 answer accuracy.
+
+## 2026-12-12 — Transcript grounding: a number repeated in its own turn, and grid facts without a key (C2)
+
+- **Decided:** two changes to the checks after the model call in `copilot/transcript/analyst.py`; prompts unchanged, so the cache stays valid ($0).
+  1. `_locally_supported`: a number may appear more than once in its turn ("Seventy-one. Seventy-one wide, and one ninety-eight high."). It is supported when the quote carries the value exactly once and every occurrence in the turn is a standing reading: the count with retracted readings (`roundtrip_readings(include_retracted=True)`) must equal the count without. Any negated or withdrawn reading of the value in the turn still refuses it ("Not seventy-one wide, seventy-two.", "Seventy-one wide? No, seventy-two. Well, seventy-one wide at the frame.").
+  2. `_ground`: a `grid` fact without an object key is about `grid:main` (new `KEYLESS_MAIN_ENTITIES = customer + grid`). A property has one grid connection; the §14a module, the control box and a new meter to apply for belong to it. Only the key default changes: the wish-revision paths (`_chained`, `_correction_targets`, the earlier-wish skip in `_commit`) keep `SINGLE_ENTITIES = {customer}`, so a grid fact is corrected only with a correction word and its old fact, like any object.
+- **Why:** c-001 #68 lost the measured width 71 (also p-002, x-001) because 71 is said twice; s-001 lost §14a = module 2, apply for a meter = yes and control box = relay (#139-141) because the model left the key empty. s-001's earlier "Module one sounds simpler." (#136) was never proposed as a fact, so no conflict arises; module 2 stands.
+- **Result:** cache-only eval on main 51388cb ($0): fully right 209 → 212 of 287, status right 234 → 237, choice right 65 → 68 of 94, Freetext match 23/52 unchanged, 0 inventions, evidence 677/677. Exactly six new facts across all visits (the three s-001 grid facts, the 71 cm width in c-001, p-002, x-001), no other fact changed. The c-001/p-002 passage item does not move yet: the width is on `hp_indoor_site:boiler_room_door` and the item reads `hp_indoor_site:main` (entity selection, fixed separately).
+- **Rejected:**
+  - Adding `property`, `visit` or `meter` to the keyless default: property and visit facts without a key and a second meter were real risks in an earlier review ("without a key" below).
+  - Adding `roof`, `heating_system`, `hot_water`, `meter_cabinet` or `service_connection_box`: a main and a garage roof, an old boiler next to a wood stove, a farmhouse with two connections are plausible; no eval case needs it.
+  - Adding `grid` to `SINGLE_ENTITIES`: that would also let a revision word ("Let's be realistic.") supersede an earlier grid fact, which is meant only for the customer's own wishes.
+  - Dropping the turn count altogether: a withdrawn reading elsewhere in the turn could then license the quote.
+- Owner: C2 grounding.
+
 ## 2026-12-12 — VisitLens recovers API visits after a reload or an API restart (D3)
 
 - **Decided:** (1) after a reload the page rebuilds "Changes" and the AI drafts from the API result: an item with `user` evidence and a `history` shows "AI draft: <history[0]> → <now>", timed by the user evidence `at` (`run-adapter.js` `installerEdits`, tested). (2) An uploaded visit whose `GET /result` answers 409 `created` or `failed` starts its run once more when its page opens (cache only, $0); uploads have no "Run the copilot" button, so before this the page stayed empty for good. (3) The board loads the result of every uploaded visit the API lists as `done` **or `stored`** (`waitForResult` polls through the $0 rebuild), so cards leave "Processing" after an API restart. (4) A 404 from `/result` says the API no longer has the visit and that the answers shown are the tab's copy.

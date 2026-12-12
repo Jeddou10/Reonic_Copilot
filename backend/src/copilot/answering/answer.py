@@ -192,6 +192,11 @@ def _filled(answer: dict, item: dict, link: ItemTopicLink | None, draft: ItemDra
                       note=f"Several values ({', '.join(_labels(item, draft.part_ids))}) for a single-choice item: please decide.")
         return
     answer["value"] = {"partIds": list(draft.part_ids), "labels": _labels(item, draft.part_ids)}
+    named = sorted({_entity_name(store, c.entity) for c in draft.claims if not c.entity.endswith(":main")})
+    if item["type"] == "Radio" and named:
+        # the value was given for a named object ("side passage"): the planner checks it is the planned one
+        where = f"Given for the {', '.join(named)}; confirm it is the planned spot."
+        answer["note"] = f"{answer['note']} {where}" if answer.get("note") else where
 
 
 def _entity_name(store: FactStore, entity: str) -> str:
@@ -202,7 +207,7 @@ def _entity_name(store: FactStore, entity: str) -> str:
 def freetext(store: FactStore, claims: list[Claim], unsure: list[dict] | None = None) -> str:
     """Freetext from resolved claims: the value alone for one topic, 'label: value' pieces for several topics, the
     entity name for several objects ('main: 1ESY…; attic: 1EMH…'). Unsure parts end the text as 'not confirmed'."""
-    known = [c for c in claims if c.status == "resolved" and c.value not in (None, "", [])]
+    known = _lowest_points(store, [c for c in claims if c.status == "resolved" and c.value not in (None, "", [])])
     many_topics = len({c.topic for c in known}) > 1 or bool(unsure)
     entities: dict[str, set[str]] = {}
     for c in known:
@@ -210,15 +215,36 @@ def freetext(store: FactStore, claims: list[Claim], unsure: list[dict] | None = 
     pieces = []
     for c in known:
         text = value_text(store.catalog.get(c.topic), c.value).rstrip(".")
-        # the object's name only where one topic has several objects ('main: 1ESY…; attic: 1EMH…')
-        prefix = " ".join(p for p in ((_entity_name(store, c.entity) if len(entities[c.topic]) > 1 else ""),
+        # the object's name where one topic has several objects ('main: 1ESY…; attic: 1EMH…') or where the value
+        # comes from a named point ('passage width: 71 cm at the boiler room door')
+        named = len(entities[c.topic]) > 1
+        prefix = " ".join(p for p in ((_entity_name(store, c.entity) if named else ""),
                                       (label(c.topic) if many_topics else "")) if p)
+        if not named and not c.entity.endswith(":main") and _is_min(store, c.topic):
+            text = f"{text} ({_entity_name(store, c.entity)})"
         pieces.append(f"{prefix}: {text}" if prefix else text)
     text = "; ".join(pieces)
     if unsure:
         extra = "; ".join(f"{label(u['topic'])} {_unsure_value(store, u)}" for u in unsure)
         text = f"{text}. Not confirmed: {extra}." if text else f"Not confirmed: {extra}."
     return sentence(text)
+
+
+def _is_min(store: FactStore, topic_key: str) -> bool:
+    topic = store.catalog.get(topic_key)
+    return topic is not None and topic.aggregate == "min"
+
+
+def _lowest_points(store: FactStore, claims: list[Claim]) -> list[Claim]:
+    """On `aggregate: min` topics (the narrowest passage) several measured points (the beam, the boiler-room door)
+    answer with the lowest one only, as the resolver does within one entity."""
+    lowest: dict[str, Claim] = {}
+    for c in claims:
+        if _is_min(store, c.topic) and isinstance(c.value, (int, float)):
+            best = lowest.get(c.topic)
+            if best is None or c.value < best.value:
+                lowest[c.topic] = c
+    return [c for c in claims if c.topic not in lowest or lowest[c.topic] is c]
 
 
 def _unsure_value(store: FactStore, u: dict) -> str:

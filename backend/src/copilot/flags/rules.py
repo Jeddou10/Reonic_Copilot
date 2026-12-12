@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from copilot.fusion import FactStore
-from copilot.fusion.items import ItemTopicMap
+from copilot.fusion.items import ItemTopicMap, is_all_selector, on_visited_property
 from copilot.fusion.models import Claim, Fact
 
 MIN_PASSAGE_WIDTH_CM = 70
@@ -66,10 +66,35 @@ class Ctx:
     store: FactStore
     in_scope_topics: set[str]
     products: set[str] = field(default_factory=set)
+    all_objects: set[str] = field(default_factory=set)
+    """Topics an item reads over every object of a kind (`entitySelector: "all <type>"`): the rules see what the
+    item shows, not only `<type>:main`."""
 
     def claim(self, topic: str) -> Claim | None:
         t = self.store.catalog.get(topic)
-        return self.store.claim(t.default_entity(), topic) if t is not None else None
+        if t is None:
+            return None
+        main = self.store.claim(t.default_entity(), topic)
+        if topic not in self.all_objects:
+            return main
+        etype = t.default_entity().split(":", 1)[0]
+        settled = [c for c in self.store.claims(topic=topic, entity_type_=etype)
+                   if c.status in SETTLED and c.value not in (None, "", []) and on_visited_property(self.store, c.entity)]
+        if not settled:
+            return main
+        if all(isinstance(c.value, (int, float)) and not isinstance(c.value, bool) for c in settled):
+            # the narrowest passage point, the closest spot to the neighbours: the side a warning must see
+            return min(settled, key=lambda c: c.value)
+        if t.multi:
+            union = [v for c in settled for v in (c.value if isinstance(c.value, list) else [c.value])]
+            first = main if main in settled else settled[0]
+            return first.model_copy(update={
+                "value": list(dict.fromkeys(union)),
+                "fact_ids": list(dict.fromkeys(f for c in settled for f in c.fact_ids)),
+                "opposing": list(dict.fromkeys(f for c in settled for f in c.opposing)),
+                "candidates": list(dict.fromkeys(v for c in settled for v in (c.candidates or []))) or None,
+                "cross_source_disagreement": any(c.cross_source_disagreement for c in settled)})
+        return main
 
     def asked(self, *topics: str) -> bool:
         return any(t in self.in_scope_topics for t in topics)
@@ -310,6 +335,7 @@ QUESTION_WORDING = {
     "low_quality": "Please confirm the {label}: the evidence is weak (a poor photo or a hedged statement).",
     "ambiguous_id": "Please confirm the {label}: it could be read in more than one way.",
     "announced_photo_missing": "A photo of the {label} was announced but is not in the upload: could you add it?",
+    "not_given": "The {label} was asked for in the conversation but not given: please get it from the customer.",
 }
 """Planner wording for Fact Store questions (their own `question` text is a resolver note, not for people)."""
 
@@ -365,7 +391,8 @@ def run(store: FactStore, item_map: ItemTopicMap,
     planner_answers = {i: a for i, a in (planner_answers or {}).items() if a.get("status") == "filled"}
     topic_items = _topic_items(item_map, store)
     products = {t for i, t in item_map.scopes.items() if item_map.out_of_scope(store, i) is None}
-    ctx = Ctx(store, set(topic_items), products)
+    all_objects = {t for link in item_map.links.values() if is_all_selector(link) for t in link.topics}
+    ctx = Ctx(store, set(topic_items), products, all_objects)
     flags: list[dict] = []
     followups: list[dict] = []
     covered: set[str] = set()
