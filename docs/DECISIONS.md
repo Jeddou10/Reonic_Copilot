@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Online evaluation: code-only scores on every visit trace and planner corrections from Refine (A1)
+
+- **Decided (user chose P0 + P1):** `copilot.scores` sends Langfuse scores, named after what they measure, to each `site-visit` trace. P0, from run.json and the checklist: `evidence_dropped` and `answers_removed` (grounding verifier), `contract_errors`, `items_open_share` (missing/needs_human/conflict among the items that apply; signatures and `not_applicable` left out) and `sources_incomplete` (a transcript window, photo or voice note not analysed; the comment says which). P1: Refine adds `answer_corrected` (BOOLEAN) for every item the planner edits for the first time: 1 if the edit changed our answer, 0 if it kept it; metadata holds the status before, so "we left it open" and "we were wrong" can be told apart. Re-edits are the planner changing their own answer and are not scored. `run_visit` stores the trace id and URL in run.json (`trace`), so Refine can score the right trace later.
+- **Why:** the Langfuse skill's eval guide says to start from signals the app already has, and not to default to a model judge. These cost $0, are deterministic and testable, and `answer_corrected` is the real-world signal of answer quality once planners use the app. Checked on c-001 with two edits: 7 scores in Langfuse with the right names, types and values.
+- **Rejected / deferred:** an LLM-as-a-judge evaluator in Langfuse (e.g. "fact supported by quote"): code already checks quotes verbatim, it would cost OpenAI credit on every visit and must be calibrated first. An outcome signal (offer accepted) has no data yet.
+- Owner: A1 (LLM wrapper and tracing).
+
 ## 2026-12-12 — Extract prompt v3: a homeowner wish cites the turn it responds to (C2)
 
 - **Decided:** one sentence added to `transcript/prompts/extract.md` (version 2 → 3). A homeowner wish that answers or revises something cites as context the nearest turn it responds to, at most three turns back, not an earlier question the talk has moved on from. It gives no context if none is needed. Nothing else in the prompt changed.

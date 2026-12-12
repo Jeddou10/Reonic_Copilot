@@ -114,6 +114,32 @@ class Tracer:
                            metadata=metadata, model_parameters=params or None) as obs:
             yield obs
 
+    def trace_ref(self) -> dict[str, str] | None:
+        """{"id", "url"} of the trace open in the current context (inside `run`), or None when tracing is off. Saved
+        in run.json, so later steps (Refine) can score the visit's trace."""
+        if not self.enabled:
+            return None
+        try:
+            trace_id = self._lf.get_current_trace_id()
+            if not trace_id:
+                return None
+            url = self._lf.get_trace_url(trace_id=trace_id)
+            return {"id": trace_id, **({"url": url} if url else {})}
+        except Exception as e:  # noqa: BLE001
+            self._warn(e)
+            return None
+
+    def score(self, trace_id: str | None, name: str, value: float, *, data_type: str = "NUMERIC",
+              comment: str | None = None, metadata: dict[str, Any] | None = None) -> None:
+        """Attach a score (copilot.scores) to a trace. No-op when tracing is off or there is no trace id."""
+        if not self.enabled or not trace_id:
+            return
+        try:
+            self._lf.create_score(name=name, value=value, trace_id=trace_id, data_type=data_type, comment=comment,
+                                  metadata=metadata or None)
+        except Exception as e:  # noqa: BLE001
+            self._warn(e)
+
     def flush(self) -> None:
         """Send buffered events now. The SDK also flushes at interpreter exit; call this in short scripts."""
         if self.enabled:
