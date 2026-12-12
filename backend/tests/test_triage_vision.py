@@ -103,3 +103,10 @@ def test_undecodable_photo_is_unusable_without_a_model_call(tmp_path: Path):
     assert ok.category == "roof_overview" and ok.quality.usable == "good"
     flag = triage.photo_flags([broken])[0]  # the planner is told it was not used
     assert flag["category"] == "quality" and "cannot decode image" in flag["evidence"][0]["note"]
+
+
+def test_two_unreadable_files_never_share_an_id(tmp_path: Path):
+    """A file that cannot be read has no bytes to hash: the id comes from its name, so retake flags stay apart."""
+    a, b = (triage.analyse(tmp_path / name) for name in ("gone-1.jpg", "gone-2.jpg"))  # neither file exists
+    assert a.quality.usable == b.quality.usable == "unusable"
+    assert a.quality.notes[0].startswith("cannot read file") and a.sha256 != b.sha256

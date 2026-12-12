@@ -46,8 +46,8 @@ def unreadable(path: Path, note: str) -> PhotoAnalysis:
     broken file to the model is wasted spend). No quality issue is claimed: the note says what is wrong."""
     try:
         sha = hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError:
-        sha = hashlib.sha256(b"").hexdigest()
+    except OSError:  # no bytes to hash: use the name, so two unreadable files never share an id
+        sha = hashlib.sha256(f"unreadable:{path.name}".encode()).hexdigest()
     zero = QualityMetrics(0.0, 0.0, 0.0, 0.0, 0.0, 0, 0)
     return PhotoAnalysis(
         file=path.name, sha256=sha, category=FALLBACK, categories=[FALLBACK],
