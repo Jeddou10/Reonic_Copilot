@@ -30,6 +30,7 @@ for updates).
 | `visit-data.js` | Hand-recorded answers for Becker, labelled "Recorded sample" on the board and the page (not copilot output) |
 | `visit-store.js` | Visit state shared by board and visit page (sessionStorage for now), including files added on a visit page |
 | `index.html`, `styles.css`, `app.js` | Visit page: progress bar, wishes card, component cards, detail panel, inline edits; on API visits the "Add to this visit" group (camera, photos, voice note, transcript dialog with the photo check) and the empty state of a visit with nothing yet |
+| `theme.js`, `theme.css` | Light, dark and Christmas themes: a small icon button at the top of both pages cycles them (kept in localStorage; `?theme=dark` in the URL). theme.css overrides the colour variables; Christmas adds lights and CSS snow (off with reduced motion) |
 | `checklist-model.js` | Reads the checklist JSON into items, options and conditions |
 | `checklist-layout.js` | Groups the example checklist's items into components for display |
 | `component-summaries.js` | One-line summary per component |
