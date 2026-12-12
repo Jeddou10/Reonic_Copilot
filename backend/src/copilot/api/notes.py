@@ -8,7 +8,7 @@ import re
 from math import isfinite
 from pathlib import Path
 
-from copilot.config import settings
+from copilot.config import lowered, settings, spend_limit
 from copilot.llm import LLM, BudgetExceeded, LLMConfigError, TranscriptionError
 from copilot.llm.audio import AUDIO_SUFFIXES, audio_duration_s
 from copilot.transcript import analyst
@@ -21,7 +21,6 @@ from copilot.transcript.voice_notes import (
 )
 
 NOTE_MAX_BYTES = 10_000_000
-NOTE_MAX_USD = 0.10
 NOTE_ID = re.compile(r"[0-9a-f]{64}")
 TEXT_CHANNELS = ("whatsapp", "email")
 """Written site notes: a WhatsApp or email message's text goes through the voice-note path without speech-to-text."""
@@ -88,24 +87,27 @@ def read_memo(folder: Path, note_id: str) -> MemoEvidence:
     return memo
 
 
-def headroom_usd() -> float:
+def headroom_usd() -> float | None:
     """What the laptop's budget guards still allow (COPILOT_BUDGET_USD / COPILOT_MACHINE_BUDGET_USD minus the spend
-    logged so far), rounded down to cents: the voice-note allowance when API spending is open."""
-    limit = min(settings.copilot_budget_usd, settings.copilot_machine_budget_usd)
+    logged so far), rounded down to cents; None = no limit set (the default since 12 Dec)."""
+    limit = spend_limit(settings)
+    if limit is None:
+        return None
     left = limit - LLM(settings).costs.total_usd()
     return max(0.0, int(left * 100) / 100) if isfinite(left) else 0.0
 
 
-def note_llm(max_usd: float) -> LLM:
-    # The API serializes this ledger across work on different visits. Cap only this new operation, not the v3 run.
-    baseline = LLM(settings).costs.total_usd()
-    updates = {"copilot_machine_budget_usd": min(settings.copilot_machine_budget_usd, baseline + max_usd),
-               "copilot_trace_text": False}
-    if max_usd and settings.copilot_voice_note_stt_model:
+def note_llm(max_usd: float | None) -> LLM:
+    """The LLM for one note. `max_usd` None = no cap (the default: user decision 12 Dec, a note must never fail on a
+    spend limit); a number caps only this new operation (the API serializes this ledger across visits); 0 = cached
+    answers only."""
+    updates: dict = {"copilot_trace_text": False}
+    if max_usd is not None:
+        baseline = LLM(settings).costs.total_usd()
+        updates["copilot_machine_budget_usd"] = lowered(settings.copilot_machine_budget_usd, baseline + max_usd)
+    if max_usd != 0 and settings.copilot_voice_note_stt_model:
         updates.update(copilot_stt_model=settings.copilot_voice_note_stt_model,
                        copilot_stt_price_per_min=settings.copilot_voice_note_stt_price_per_min)
-    if max_usd:
-        updates["copilot_text_max_output_tokens"] = min(settings.copilot_text_max_output_tokens, 3000)
     return LLM(settings.model_copy(update=updates), reserve_text=True)
 
 

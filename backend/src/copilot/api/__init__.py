@@ -20,7 +20,7 @@ Start it from backend/ as ONE process (no `--workers`: each worker would have it
 | GET  /api/visits/{id}/checklist, /transcript | the checklist JSON the visit uses; its (normalised) transcript JSON | 404 |
 | PATCH /api/visits/{id}/items/{itemId} | JSON copilot.refine Edit `{author, value, status, note, maxUsd}` -> 200 `{visitId, status, filled, run, costSafety, item, refine}` | 404 visit or item, 409 no result or run in progress, 422 `{rejected: [{itemId, reason}]}`, 403/422 spend |
 | POST /api/visits/{id}/photos | multipart: `photos` (files), optional `itemId` + `partId` (append to that photo slot), `author` (default Installer), `maxUsd` -> 200 same as PATCH plus `files` (evidence names) | 404, 409 no result, run in progress or a byte-identical copy of a visit photo, 413, 422 not a photo or rejected, 403/422 spend |
-| POST /api/visits/{id}/text-notes | JSON `{channel: whatsapp|email, text, submissionId?, maxUsd?}` -> 202 NoteStatus (`channel` set): the message's text runs through the voice-note path without speech-to-text (extraction, grounding, Refine); evidence `voice_note` with file `<channel>-<id>.txt`; the same text twice is one note; no maxUsd = 0, like /voice-notes (kept, `not_analysed` unless cached; spending needs an explicit maxUsd within the server's note cap). List and status with the /voice-notes routes | 404, 409 busy or not run yet, 422 |
+| POST /api/visits/{id}/text-notes | JSON `{channel: whatsapp|email, text, submissionId?, maxUsd?}` -> 202 NoteStatus (`channel` set): the message's text runs through the voice-note path without speech-to-text (extraction, grounding, Refine); evidence `voice_note` with file `<channel>-<id>.txt`; the same text twice is one note; no maxUsd = the server's note allowance, exactly like /voice-notes (0 when COPILOT_API_MAX_USD=0: kept, `not_analysed` unless cached). GET /text-notes and /text-notes/{noteId}: list and status of written notes. List and status with the /voice-notes routes | 404, 409 busy or not run yet, 422 |
 
 Errors are FastAPI's `{"detail": ...}`: a message, or `{"problems": [...], "warnings": [...]}` for a refused upload.
 
@@ -250,17 +250,20 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
         spend_check(max_usd, spend)
         return max_usd
 
-    def note_allowance() -> float:
-        """Most one voice note may spend: 0 offline; with a server cap, min(cap, NOTE_MAX_USD); open (user decision
-        12 Dec) = what the laptop's budget guards still allow, so the note is not cut by a fixed per-note cap."""
+    def note_allowance() -> float | None:
+        """Most one voice note may spend: 0 offline; the server cap if one is set; otherwise what the laptop's budget
+        guards still allow, None when none is set (user decision 12 Dec: no upper limit, a note must not fail on
+        spend)."""
         if mode == "offline":
             return 0.0
-        return notes.headroom_usd() if note_spend is None else min(note_spend, notes.NOTE_MAX_USD)
+        return notes.headroom_usd() if note_spend is None else note_spend
 
-    def check_note_spend(max_usd: float) -> None:
+    def note_spend_for(max_usd: float | None) -> float | None:
+        """A note request's cap: the maxUsd sent (checked) or, when omitted, the server's note allowance."""
+        if max_usd is None:
+            return note_allowance()
         spend_check(max_usd, 0.0 if mode == "offline" else note_spend)
-        if note_spend is not None and max_usd > notes.NOTE_MAX_USD:
-            raise HTTPException(422, f"A voice note can spend at most ${notes.NOTE_MAX_USD:.2f}.")
+        return max_usd
 
     # ---------------------------------------------------------------------------------------------- health
 
@@ -268,7 +271,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
     def health() -> dict[str, Any]:
         from copilot.pipeline import PIPELINE_VERSION
 
-        note_cap = note_allowance()
+        note_cap = note_allowance()  # None = no limit
         # Do not offer to buy transcription when the second (extraction) step cannot run.
         note_stt = settings.copilot_voice_note_stt_model or settings.copilot_stt_model
         note_stt_price = (settings.copilot_voice_note_stt_price_per_min if settings.copilot_voice_note_stt_model
@@ -694,8 +697,8 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     @app.post("/api/visits/{visit_id}/voice-notes", status_code=202, response_model=NoteStatus)
     async def add_voice_note(visit_id: str, audio: Annotated[UploadFile, File()],
-                             max_usd: Annotated[float, Form(alias="maxUsd", allow_inf_nan=False)] = 0.0) -> dict:
-        check_note_spend(max_usd)
+                             max_usd: Annotated[float | None, Form(alias="maxUsd", allow_inf_nan=False)] = None) -> dict:
+        max_usd = note_spend_for(max_usd)
         state = with_result(visit_id)
         cap = min(file_cap, notes.NOTE_MAX_BYTES)
         data = await audio.read(cap + 1)
@@ -709,13 +712,23 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     @app.post("/api/visits/{visit_id}/text-notes", status_code=202, response_model=NoteStatus)
     def add_text_note(visit_id: str, body: TextNoteIn) -> dict:
-        max_usd = body.maxUsd or 0.0  # like /voice-notes: no maxUsd = cached answers only, never an unasked spend
-        check_note_spend(max_usd)
+        max_usd = note_spend_for(body.maxUsd)  # exactly like /voice-notes: no maxUsd = the server's note allowance
         text = body.text.strip()
         if not text:
             raise HTTPException(422, "The message is empty.")
         return queue_voice_note(with_result(visit_id), visits.add_text_note, body.channel, text, max_usd,
                                 body.submissionId)
+
+    @app.get("/api/visits/{visit_id}/text-notes", response_model=list[NoteStatus])
+    def list_text_notes(visit_id: str) -> list[dict]:
+        return [n for n in visits.list_notes(known(visit_id)) if n.get("channel")]
+
+    @app.get("/api/visits/{visit_id}/text-notes/{note_id}", response_model=NoteStatus)
+    def text_note_status(visit_id: str, note_id: str) -> dict:
+        note = visits.note_status(known(visit_id), note_id)
+        if note is None or not note.get("channel"):
+            raise HTTPException(404, "No such message in this visit.")
+        return note
 
     @app.get("/api/visits/{visit_id}/voice-notes", response_model=list[NoteStatus])
     def list_voice_notes(visit_id: str) -> list[dict]:
@@ -730,8 +743,7 @@ def create_app(*, out_root: Path | None = None, mode: str = "cascade", run_fn: R
 
     @app.post("/api/visits/{visit_id}/voice-notes/{note_id}/retry", status_code=202, response_model=NoteStatus)
     def retry_voice_note(visit_id: str, note_id: str, body: Annotated[NoteSpendIn | None, Body()] = None) -> dict:
-        max_usd = body.maxUsd if body else 0.0
-        check_note_spend(max_usd)
+        max_usd = note_spend_for(body.maxUsd if body else None)
         return queue_voice_note(with_result(visit_id), visits.retry_note, note_id, max_usd)
 
     @app.get("/api/visits/{visit_id}/voice-notes/{note_id}/audio")

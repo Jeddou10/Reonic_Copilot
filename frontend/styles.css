@@ -858,6 +858,7 @@ dialog::backdrop { background: #0f172aa6; }
 .assistant-hint { color: var(--ink-2); font-size: 12.5px; line-height: 1.4; }
 .assistant-timer { color: var(--red); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .assistant-timer::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--red); vertical-align: 1px; }
+.assistant-photo { margin-left: auto; }
 .assistant-context { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-wash); color: var(--accent-ink); font-size: 13px; line-height: 1.4; }
 .assistant-context .icon { margin-top: 1px; }
 .assistant-draft { display: grid; gap: 8px; }

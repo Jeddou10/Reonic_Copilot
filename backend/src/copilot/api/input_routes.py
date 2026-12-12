@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from copilot.api.submissions import ANALYSIS_FAILED, UNASSIGNED, InvalidSubmission, Submissions
 from copilot.api.whatsapp import whatsapp_enabled
-from copilot.config import Settings
+from copilot.config import Settings, lowered
 from copilot.llm import LLM, CostLog, load_prompt
 from copilot.transcript.voice_notes import transcribe_voice_note
 
@@ -73,7 +73,8 @@ class SubmissionProcessor:
         spent = CostLog(cfg.copilot_cache_dir / "cost_log.jsonl").total_usd()
         overrides = {
             "copilot_stt_model": cfg.openai_transcription_model or cfg.copilot_stt_model,
-            "copilot_machine_budget_usd": min(cfg.copilot_machine_budget_usd, spent + cfg.copilot_input_max_usd),
+            "copilot_machine_budget_usd": cfg.copilot_machine_budget_usd if cfg.copilot_input_max_usd is None
+            else lowered(cfg.copilot_machine_budget_usd, spent + cfg.copilot_input_max_usd),
             "copilot_tracing": False,
         }
         if cfg.openai_model:

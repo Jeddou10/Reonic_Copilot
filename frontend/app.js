@@ -1721,7 +1721,8 @@ const assistant = mountAssistant(document.querySelector('#site-assistant'), {
     if (entry) openDetail(entry.component, { field: entry.key });
     else navigate('#flags');
   },
-  addPhoto: () => (api.id ? openInputs('photos') : uploadOpen.click()),
+  // 'camera' from the recorder (a running recording continues), 'photos' from a review row.
+  addPhoto: (mode = 'photos') => (api.id ? openInputs(mode) : (uploadOpen.click(), true)),
   evidence: (flag) => {
     const entries = flag.evidence ?? [];
     const photo = entries.find((e) => e.type === 'photo' && e.file);
@@ -2705,7 +2706,7 @@ function showInputsError(problems = [], warnings = []) {
 }
 
 function openInputs(mode) {
-  if (api.busy || inputsSending || !ADD_MODES[mode]) return;
+  if (api.busy || inputsSending || !ADD_MODES[mode]) return false;
   inputsDialog.dataset.mode = mode;
   inputsDialog.querySelector('.inputs-title-icon').replaceChildren(icon(ADD_MODES[mode].icon));
   inputsDialog.querySelector('.inputs-title-text').textContent = ADD_MODES[mode].title;
@@ -2723,6 +2724,7 @@ function openInputs(mode) {
     : 'The copilot reads the visit again with the new files, and the page fills when it is done.';
   inputsDialog.showModal();
   if (mode === 'camera') startCamera();
+  return true;
 }
 
 function closeInputs() {
@@ -3193,7 +3195,11 @@ inputsFormNode.addEventListener('submit', async (event) => {
   const added = response.added ?? { photos: files.photos.map((file) => file.name), transcript: files.transcript?.name ?? null, voiceNotes: files.voiceNotes.map((file) => file.name) };
   api.inputs = mergeInputs(api.inputs, added);
   showEmptyState(false);
-  await followInputsRun(added, response.warnings ?? []);
+  // A Site Assistant note sent meanwhile (e.g. one recorded while taking this photo) waits for this run instead of
+  // getting "This visit is already being updated".
+  const run = followInputsRun(added, response.warnings ?? []);
+  apiQueue = apiQueue.then(() => run).catch(() => {});
+  await run;
 });
 
 // After a 202 from /inputs: the visit runs again; the page fills from the new result as after a run,

@@ -9,12 +9,21 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
   - **Duplicates:** the same text twice is one note.
   - **Replay:** after a restart, the note is replayed from its saved evidence without a model call.
 - **Why:** before this, WhatsApp and email submissions only got a short side-panel summary (`/api/input`). They never reached the fact store or the checklist. The user asked for them to enter the system like the transcript (12 Dec, 22:30, after the feature freeze, by the user's decision).
-- **Spend:** a new message needs one text-model call. With no `maxUsd` it spends $0, like `/voice-notes`: the message is kept and marked `not_analysed` unless its analysis is cached. Spending needs an explicit `maxUsd` (or a retry with one), within the server's note cap. The review of PR #140 caught that the first version defaulted to the server's allowance, which is open on a default `.env`.
+- **Spend:** a new message needs one text-model call. With no `maxUsd`, it follows the server's note allowance exactly like `/voice-notes` (the user's 12 Dec decision in PR #139). With `COPILOT_API_MAX_USD=0`, the message is kept and marked `not_analysed` unless its analysis is cached; it can be retried with a `maxUsd`.
 - **Limits:**
   - Like voice notes, a message's facts count as the consultant's. A customer's wish written in an email is therefore not recorded as the customer's wish.
   - A dedicated `whatsapp`/`email` evidence type is left for later. It would touch the gate, verify and quote checks.
 - **Rejected:** a separate extraction for messages, which would bypass grounding.
 - Owner: A5 API (with the D3 frontend, which forwards each ready text message of the open visit).
+
+## 2026-12-12 — No upper spend limit; photos while recording; a clear "no" needs no photo (A5, C6)
+
+- **Decided (user, 12 Dec evening):** nothing caps LLM spend by default. `COPILOT_BUDGET_USD`, `COPILOT_MACHINE_BUDGET_USD` and `COPILOT_INPUT_MAX_USD` are unset by default = no limit (the cost log still records every call); the fixed $0.10 per voice note (`NOTE_MAX_USD`) and its 3000-output-token squeeze are gone; a voice note sent without `maxUsd` (what the page sends) uses the server allowance instead of cached answers only. Any number set in `.env` still works as a limit, and an explicit 0 still means cached answers only (the eval relies on it).
+- **Why:** a 15 s Site Assistant note failed with "Saved, not analysed. Transcript analysis would exceed the available budget": the per-note $0.10 cap was smaller than the reserved worst-case cost of the analysis call. The user asked that this never happens again and to remove every upper limit.
+- **Also decided:** the Site Assistant has a **Take photo** button next to the recorder; it opens the camera over the assistant while the recording keeps running, and a note sent during the photo run waits for it instead of getting "already being updated". A clear spoken "no" (meeting or voice note) already settles a "Is there a …?" item and turns its required photo slot into not applicable through the existing re-check (2026-12-12 C4 rule); a regression test now covers the voice-note case. Photos that merely did not see a system still keep the slot open.
+- **Rejected:** raising the per-note cap to a bigger number (the next long note fails again); removing only the per-note cap (the machine guard of $22 on this laptop was nearly used up and would fail next).
+- **Teammates:** delete the `COPILOT_BUDGET_USD=`, `COPILOT_MACHINE_BUDGET_USD=` and `COPILOT_INPUT_MAX_USD=0` lines from your local `.env`, or they keep their old limits.
+- Owner: A5 API / C6 voice notes / frontend wiring (`fix/A5-open-spend-photo-while-recording`).
 
 ## 2026-12-12 — Christmas theme: festive decoration, status colours keep their meaning (D1)
 

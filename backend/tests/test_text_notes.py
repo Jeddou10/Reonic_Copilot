@@ -51,17 +51,20 @@ def test_a_message_with_no_spend_and_no_cache_is_kept_but_not_analysed(tmp_path,
         assert client.get(f"{base}/voice-notes/{note['noteId']}/transcript").json()["segments"][0]["text"] == MESSAGE
 
 
-def test_no_max_usd_spends_nothing_even_when_the_server_allows_spending(tmp_path, monkeypatch):
-    """Review of PR #140: a forwarded message must not buy an analysis nobody asked for; a retry with maxUsd does."""
-    make, _llm, calls = fixtures(tmp_path, monkeypatch)  # the server allows $0.10 per note
+def test_no_max_usd_follows_the_server_note_allowance_and_a_retry_works(tmp_path, monkeypatch):
+    """Like /voice-notes: no maxUsd = the server's note allowance; a cached-only miss can be retried with spend."""
+    make, _llm, calls = fixtures(tmp_path, monkeypatch)  # the server allows $0.10
     api = make()
     with TestClient(api) as client:
         base = new_visit(client)
-        note = finish(client, api, base, send(client, base))
-        assert note["status"] == "not_analysed" and calls == ["roles", "meeting"], note
-        retry = client.post(f"{base}/voice-notes/{note['noteId']}/retry", json={"maxUsd": 0.1})
+        held = finish(client, api, base, send(client, base, text="The roof pitch is 40 degrees, measured.", maxUsd=0))
+        assert held["status"] == "not_analysed" and calls == ["roles", "meeting"], held
+        retry = client.post(f"{base}/voice-notes/{held['noteId']}/retry", json={"maxUsd": 0.1})
         assert finish(client, api, base, retry)["status"] == "applied"
-        assert calls == ["roles", "meeting", "voice_note"]
+        note = finish(client, api, base, send(client, base))
+        assert note["status"] == "applied", note
+        assert client.get(f"{base}/text-notes/{note['noteId']}").json()["channel"] == "whatsapp"
+        assert {n["noteId"] for n in client.get(f"{base}/text-notes").json()} == {held["noteId"], note["noteId"]}
 
 
 def test_bad_messages_are_refused(tmp_path, monkeypatch):
@@ -71,5 +74,6 @@ def test_bad_messages_are_refused(tmp_path, monkeypatch):
         assert send(client, base, channel="sms").status_code == 422
         assert send(client, base, text="").status_code == 422
         assert send(client, base, text="   ").status_code == 422
-        assert send(client, base, maxUsd=5).status_code in (403, 422)
+        assert send(client, base, maxUsd=5).status_code == 422  # above the server cap (0.1)
+        assert client.get(base + "/text-notes/" + "0" * 64).status_code == 404
         assert client.post("/api/visits/nope/text-notes", json={"channel": "email", "text": "x"}).status_code == 404
