@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from copilot.fusion.context import VisitContext
+from copilot.llm.tracing import context_map
 from copilot.photos.models import PhotoAnalysis, PhotoQuality, TriagedBy, TriageVLM
 from copilot.photos.quality import categories_from, compute_metrics, merge
 from copilot.photos.taxonomy import FALLBACK
@@ -67,7 +68,7 @@ def run(photos: Iterable[Path], classify: Classifier | None = None, workers: int
     """Triage every photo (in parallel), in input order. Writes `triage.json` into `run_dir` when given."""
     paths = [Path(p) for p in photos]
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        out = list(pool.map(lambda p: analyse(p, classify), paths))
+        out = list(context_map(pool, lambda p: analyse(p, classify), paths))  # keeps the trace in threads
     if run_dir is not None:
         save(out, Path(run_dir))
     return out

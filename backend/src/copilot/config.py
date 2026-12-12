@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     langfuse_base_url: str = "https://cloud.langfuse.com"
     langfuse_user_id: str = ""
     """Who ran the pipeline (first name is enough), shown as the user on each trace."""
+    langfuse_environment: str = "development"
+    """Langfuse environment of every trace (lowercase, e.g. development, demo), so test runs stay out of demo views."""
     copilot_tracing: bool = True
     """Kill switch: COPILOT_TRACING=0 turns tracing off even when keys are set."""
     copilot_trace_images: bool = True

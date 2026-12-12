@@ -43,7 +43,7 @@ from copilot.fusion import FactStore, VisitContext, crosscheck
 from copilot.grounding import GroundingReport
 from copilot.grounding import verify as ground
 from copilot.ingest import PHOTO_SUFFIXES, VisitInput, create_store, slug_visit_id  # noqa: F401  re-exported
-from copilot.llm import BudgetExceeded, LLMConfigError, TranscriptionError
+from copilot.llm import BudgetExceeded, LLMConfigError, Tracer, TranscriptionError
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
@@ -78,12 +78,20 @@ class PipelineResult:
 
 
 class _Timer:
-    def __init__(self) -> None:
+    """Times each stage for run.json; with a tracer, each stage is also a Langfuse span, so the model calls a stage
+    makes are nested under it in the visit's trace."""
+
+    def __init__(self, tracer: Tracer | None = None) -> None:
         self.stages: list[dict[str, Any]] = []
+        self.tracer = tracer
 
     def stage(self, name: str, fn: Callable[[], Any], **info: Any) -> Any:
         t0 = time.perf_counter()
-        out = fn()
+        if self.tracer is None:
+            out = fn()
+        else:
+            with self.tracer.span(name, metadata=info or None):
+                out = fn()
         self.stages.append({"stage": name, "status": "done", "durationS": round(time.perf_counter() - t0, 2), **info})
         return out
 
@@ -230,15 +238,56 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
               llm: Any = None, max_usd: float | None = None, out_root: Path | None = OUT_RUNS,
               workers: int = 4) -> PipelineResult:
     """Run every implemented stage on one visit. `llm` is injected in tests; otherwise one is made from .env, with
-    the machine budget lowered to what is already spent + `max_usd` when given."""
+    the machine budget lowered to what is already spent + `max_usd` when given.
+
+    With Langfuse keys in .env the visit is one trace (session = visit id): a span per stage, every model call a
+    generation inside its stage, and a short summary of the result as the trace output (copilot.llm.tracing)."""
     problems = visit.problems()
     if problems:
         raise ValueError("visit input is not usable: " + "; ".join(problems))
-    started = datetime.now(UTC)
-    timer = _Timer()
-
     if mode != "offline" and llm is None:
         llm = make_llm(mode, max_usd)
+    tracer = getattr(llm, "tracer", None)
+    args = {"mode": mode, "double_check": double_check, "inspect": inspect, "llm": llm, "max_usd": max_usd,
+            "out_root": out_root, "workers": workers}
+    if not isinstance(tracer, Tracer) or not tracer.enabled:
+        return _run_visit(visit, **args)
+    try:
+        with tracer.run("site-visit", session_id=visit.visit_id, tags=[f"mode:{mode}"], input=trace_input(visit),
+                        metadata={"pipelineVersion": PIPELINE_VERSION,
+                                  "checklistType": visit.checklist.get("type", "")}) as trace:
+            result = _run_visit(visit, **args, tracer=tracer)
+            trace.update(output=trace_output(result))
+    finally:
+        tracer.flush()  # also after a crash, so the ERROR trace arrives; short CLI runs exit right after
+    return result
+
+
+def trace_input(visit: VisitInput) -> dict[str, Any]:
+    """What the visit trace shows as input: counts and file names only, not the transcript text."""
+    return {"visitId": visit.visit_id, "photos": len(visit.photos),
+            "transcript": visit.transcript.name if visit.transcript else None,
+            "voiceNotes": len(visit.raw_voice_notes), "checklistType": visit.checklist.get("type", "")}
+
+
+def trace_output(result: PipelineResult) -> dict[str, Any]:
+    """What the visit trace shows as output: how the checklist came out, not the answers themselves."""
+    r, filled = result.run, result.filled
+    statuses: dict[str, int] = {}
+    for answer in filled["items"].values():
+        statuses[answer.get("status", "?")] = statuses.get(answer.get("status", "?"), 0) + 1
+    return {"answeredItems": r["answeredItems"], "checklistItems": r["checklistItems"], "statuses": statuses,
+            "flags": len(filled["flags"]), "followUps": len(filled["followUps"]), "grounding": r["grounding"],
+            "contractErrors": len(r["contractErrors"]), "warnings": len(r["warnings"]), "llm": r["llm"],
+            "runDir": result.run_dir.name if result.run_dir else None}
+
+
+def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bool, llm: Any,
+               max_usd: float | None, out_root: Path | None, workers: int,
+               tracer: Tracer | None = None) -> PipelineResult:
+    started = datetime.now(UTC)
+    timer = _Timer(tracer)
+
     log_before = len(llm.costs.records()) if llm is not None and hasattr(llm, "costs") else 0
     # the folder name is the slugged id, so the run folder always stays inside out_root
     run_dir = (out_root / slug_visit_id(visit.visit_id) / datetime.now().strftime("%Y%m%d-%H%M%S-%f")

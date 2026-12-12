@@ -7,21 +7,29 @@ one trace, grouped by session (the visit id).
 
     llm = LLM()
     with llm.tracer.run("visit", session_id=visit_id):
-        ...stages call llm.vision_json(...)
+        with llm.tracer.span("triage"):
+            ...stages call llm.vision_json(...)
+
+`copilot.pipeline.run_visit` does this for every visit: one trace per visit, one span per stage. Worker threads
+do not inherit the caller's context, so stages that call the model from a thread pool use `context_map`.
 
 Tracing must never break or slow the pipeline: when the SDK is missing, keys are absent or Langfuse fails, every
 method turns into a no-op and the first error is logged once.
 """
 from __future__ import annotations
 
+import contextvars
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import Executor
 from contextlib import ExitStack, contextmanager
-from typing import Any
+from typing import Any, TypeVar
 
 from copilot.config import Settings
 
 log = logging.getLogger(__name__)
+T = TypeVar("T")
+R = TypeVar("R")
 
 
 class Observation:
@@ -68,7 +76,7 @@ class Tracer:
             return None
         try:
             return Langfuse(public_key=self.cfg.langfuse_public_key, secret_key=self.cfg.langfuse_secret_key,
-                            base_url=self.cfg.langfuse_base_url)
+                            base_url=self.cfg.langfuse_base_url, environment=self.cfg.langfuse_environment or None)
         except Exception as e:  # noqa: BLE001
             self._warn(e)
             return None
@@ -88,6 +96,12 @@ class Tracer:
         trace = {"trace_name": name, "session_id": session_id, "tags": tags,
                  "metadata": {k: str(v) for k, v in metadata.items()} if metadata else None}
         with self._observe(trace, name=name, as_type="chain", input=input) as obs:
+            yield obs
+
+    @contextmanager
+    def span(self, name: str, *, input: Any = None, metadata: dict[str, Any] | None = None) -> Iterator[Observation]:
+        """One pipeline step (a stage) inside a run; model calls made inside become its children."""
+        with self._observe({}, name=name, as_type="span", input=input, metadata=metadata) as obs:
             yield obs
 
     @contextmanager
@@ -135,6 +149,15 @@ class Tracer:
             _close_quietly(stack, self)
             raise
         _close_quietly(stack, self)
+
+
+def context_map(pool: Executor, fn: Callable[[T], R], items: Iterable[T]) -> Iterator[R]:
+    """`pool.map(fn, items)` that runs each task in a copy of the caller's context, so model calls made in worker
+    threads stay children of the current trace and stage span. One copy per task: a context cannot be entered by
+    two threads at once."""
+    items = list(items)
+    contexts = [contextvars.copy_context() for _ in items]
+    return pool.map(lambda pair: pair[0].run(fn, pair[1]), zip(contexts, items, strict=True))
 
 
 def _close_quietly(stack: ExitStack, tracer: Tracer) -> None:
