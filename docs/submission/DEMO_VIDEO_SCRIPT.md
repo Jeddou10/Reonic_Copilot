@@ -5,7 +5,7 @@ The shooting script for the submission video. It is also the fallback if the liv
 - Follows the four steps Reonic asked for (`docs/CHALLENGE.md` section 5), with a hook, business impact and a close.
 - Two test visits, both fictional: **Brandl** (step 1: a new visit is uploaded, the true asbestos flag) and **Becker** (steps 2 to 4: a bigger checklist, evidence, flags, a planner fix, one false alarm).
 - Narration: the lines under **Say**. Word count and timing: see "Timing" at the end.
-- Every number comes from `docs/submission/eval_report.md` (main a9b24da, cache only, $0) or from the cache-fill cost lines in `docs/STATUS.md`.
+- Every number comes from `docs/submission/eval_report.md` (main 79741e9, cache only, $0) or from the cache-fill cost lines in `docs/STATUS.md`.
 - Screenshots of every screen are in `docs/submission/img/` (named in brackets below), in case a shot has to be replaced by a still.
 
 ## Before recording
@@ -76,10 +76,10 @@ The shooting script for the submission video. It is also the fallback if the liv
 
 **On screen:**
 - Still on Becker's **Flags**: point at the High Safety flag "Possible asbestos roof (corrugated fibre cement) (not confirmed …)" [05-flags, still there in 07b-flags-after-edit]. It stays after the tile fix. This is a **false alarm**: a concrete Frankfurt pan close-up was read as fibre cement.
-- Switch to deck slide 6. Point at: 0 inventions, 672/672, 234/287 (82%), 2/2, 25/40, then the red "Still fails" line.
+- Switch to deck slide 6. Point at: 0 inventions, 715/715, 253/307 (82%), 2/2, 25/40, then the red "Still fails" line.
 
 **Say:**
-> One failure we keep on screen: this asbestos flag on the Becker roof is a false alarm. The model read concrete tiles as fibre cement. The flag says "not confirmed", so a human checks it. How do we know the rest works? We built our own answer keys: ten test visits of five kinds, including an adversarial visit with bad photos. Five are held out: we never tuned prompts on them, but a few code fixes came from failures we saw there. Zero invented answers in a hundred and sixty-five items where inventing was possible. All six hundred seventy-two evidence pieces check out. Eighty-two percent of answered items have the right status. Both planted conflicts found, twenty-five of forty flags. Still weak: free text, and a reworded checklist, where only four of twenty-four items get answered.
+> One failure we keep on screen: this asbestos flag on the Becker roof is a false alarm. The model read concrete tiles as fibre cement. The flag says "not confirmed", so a human checks it. How do we know the rest works? We built our own answer keys: ten test visits of five kinds, including an adversarial visit with bad photos. Five are held out: we never tuned prompts on them, but a few code fixes came from failures we saw there. Zero invented answers in a hundred and seventy items where inventing was possible. All seven hundred fifteen evidence pieces check out. Eighty-two percent of items have the right status. Both planted conflicts found, twenty-five of forty flags. Still weak: free text, and a reworded checklist, where only five of twenty-four items come out right.
 
 ### 4:20 - 4:45 · Business impact
 
@@ -116,5 +116,5 @@ The shooting script for the submission video. It is also the fallback if the liv
 - **"Is the held-out set really independent?"** The transcripts are. Some held-out visits reuse development photos, so photo numbers on held-out visits partly repeat development numbers. We never tuned prompts on held-out visits, but a few code fixes came from failures we saw there. The report says so.
 - **"How were the answer keys made?"** Written by hand. Two entries that contradicted themselves were fixed later.
 - **"Voice notes?"** The pipeline accepts a voice note and transcribes it with speech-to-text, but no voice-note visit is in the eval yet.
-- **"Other checklists?"** The pipeline reads item ids and options from the checklist JSON at runtime. With reworded titles it still drops most items (4 of 24 answered). That is a known limit.
-- **"Where do the numbers come from?"** `docs/submission/eval_report.md`: main a9b24da, cache only, $0.
+- **"Other checklists?"** The pipeline reads item ids and options from the checklist JSON at runtime. With reworded titles every item gets a status, but only 5 of 24 are right. That is a known limit.
+- **"Where do the numbers come from?"** `docs/submission/eval_report.md`: main 79741e9, cache only, $0.

@@ -11,7 +11,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
     - `DEMO_VIDEO_SCRIPT.md`;
     - `img/`, real VisitLens screenshots captured with Playwright driving the installed Edge;
     - `eval_report.md`.
-  - Every number quoted comes from one cache-only eval on main a9b24da ($0, 514/514 calls from cache), whose report is committed as `docs/submission/eval_report.md` because `eval/results/` is gitignored. Results: 0 inventions in 165 answered at-risk items, evidence 672/672, status right 234/287, fully right 209/287, conflicts 2/2, flags 25/40, other checklist 4/24 answered.
+  - Every number quoted comes from one cache-only eval on main 79741e9 ($0, 514/514 calls from cache), whose report is committed as `docs/submission/eval_report.md` because `eval/results/` is gitignored. Results: 0 inventions in 170 answered at-risk items, evidence 715/715, all 307 scored items answered, status right 253/307, fully right 233/307, conflicts 2/2, flags 25/40 (71 raised), other checklist 24/24 answered but 5/24 right. The first package used a9b24da; main gained #102/#106/#109 meanwhile, so we re-ran the eval and replaced every number.
   - Business-impact figures that we did not measure are labelled as assumptions on the deck. The model cost per visit (about $1 uncached) comes from the cache fills ($3.12 photos + $6.69 transcripts for the 10 test visits).
   - Public images used: none. Every photo is an organizer image.
 - **Why:**
@@ -21,7 +21,7 @@ One entry per decision. Newest at the top. Format: date, decision, why, alternat
 - **Rejected:**
   - PPTX: binary and not reviewable in a PR.
   - Committing the whole eval run folder: large, and it duplicates pipeline output.
-  - Quoting the 669/669 evidence count from the 1515c22 run: main has moved on, so we re-ran the eval.
+  - Quoting older counts (669/669 on 1515c22, 672/672 on a9b24da): main moved on, so the eval was re-run on the final main.
 - Owner: D5 demo and submission.
 
 ## 2026-12-12 — Tricky dialogue resolves no wrong value (C2 transcript grounding, M3/M4/M5)

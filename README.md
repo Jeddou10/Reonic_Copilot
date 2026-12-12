@@ -52,34 +52,34 @@ run writes its own report under `eval/results/<time>-eval/` (gitignored).
 
 | Metric | Result | What it means |
 |---|---|---|
-| **Invention** | **0 of 165** | 0 of 165 answered at-risk items (0 of 99 without the 66 signatures, which stay empty by rule). At-risk items are those whose right answer is to leave them open (missing, needs a human, must not fill). Target 0. |
-| **Evidence validity** | **672 / 672** | Evidence pieces checked: every transcript quote is found verbatim in its segments, and every photo file exists in the visit. |
-| Coverage | 287 / 307 (94%) | Scored items that got an answer at all. 20 of the 307 got none, all of them in x-001 (other checklist). |
-| Status right | 234 / 287 (82%) | Answered items with the right status (`filled`, `missing`, `conflict`, `needs_human`, `not_applicable`). |
-| Fully right | 209 / 287 (73%) | Status, choice, text and exact photo slots all right. |
-| Choice right | 65 / 94 (69%) | Radio and Checkbox items: chosen options equal the key. |
-| Freetext match | 23 / 52 (44%) | Freetext items: every required string (a number, a meter id, a place) appears in the answer. |
+| **Invention** | **0 of 170** | 0 of 170 answered at-risk items (0 of 104 without the 66 signatures, which stay empty by rule). At-risk items are those whose right answer is to leave them open (missing, needs a human, must not fill). Target 0. |
+| **Evidence validity** | **715 / 715** | Evidence pieces checked: every transcript quote is found verbatim in its segments, and every photo file exists in the visit. |
+| Coverage | 307 / 307 (100%) | Scored items that got an answer at all (every visible item gets a status, also on the other checklist). |
+| Status right | 253 / 307 (82%) | Answered items with the right status (`filled`, `missing`, `conflict`, `needs_human`, `not_applicable`). |
+| Fully right | 233 / 307 (76%) | Status, choice, text and exact photo slots all right. |
+| Choice right | 75 / 101 (74%) | Radio and Checkbox items: chosen options equal the key. |
+| Freetext match | 35 / 57 (61%) | Freetext items: every required string (a number, a meter id, a place) appears in the answer. |
 | Slot precision / recall | 75% / 86% | Photos placed in the expected image slots (54 right, 18 extra, 9 missed). |
 | Conflict recall | 2 / 2 | Planted photo-vs-conversation conflicts that were shown as `conflict`. |
 | Flag recall | 25 / 40 (62%) | Expected planner flags that were raised (keyword match). |
 
-Development vs. held out: fully right 92/141 vs. 117/146, flag recall 13/21 vs. 12/19, inventions 0 in both.
-Held out scores higher because the development set holds the hardest cases: x-001 (other checklist, 4 of 24
-answered) and the two Becker visits with the tile misread (see limitations). Held-out photos also overlap with
+Development vs. held out: fully right 109/161 vs. 124/146, flag recall 13/21 vs. 12/19, inventions 0 in both.
+Held out scores higher because the development set holds the hardest cases: x-001 (other checklist, 5 of 24
+with the right status) and the two Becker visits with the tile misread (see limitations). Held-out photos also overlap with
 development photos.
 
-Cached pipeline time for all 10 visits: 8.4 s. A first, uncached (paid) run took 100-230 s per visit in our API work
+Cached pipeline time for all 10 visits: 13.6 s. A first, uncached (paid) run took 100-230 s per visit in our API work
 ([docs/DECISIONS.md](docs/DECISIONS.md), A5 API entry); we have not measured it systematically.
 
 Weak spots the same report shows:
 
-- **Freetext** is the weakest item type (status right 29 of 58 answered). The most frequent misses are the date of
-  birth, the meter location and the narrowest passage, which come out `missing` although the conversation states them.
-- **Other checklist (x-001):** 4 of 24 scored items answered.
+- **Freetext** is the weakest item type: status right 41 of 64, text match 35 of 57. Most misses are items left
+  `missing` although the conversation states them; the grounding rules prefer an open item to a wrong one.
+- **Other checklist (x-001):** every item gets a status, but only 5 of 24 have the right one (3 fully right).
 - **Held-out photo items are not independent:** p-002 reuses c-001's 12 photos; c-003 and p-003 share 5 photos with
   c-001. Held-out transcript items are independent.
 - 15 expected flags were missed, e.g. the collector count (2 on the photos, 3 said) and a light well. False flags
-  are not scored: the runs raised 73 flags against 40 expected, including a false asbestos alarm (see limitations).
+  are not scored: the runs raised 71 flags against 40 expected, including a false asbestos alarm (see limitations).
 
 Reproduce (needs the organizer data and the LLM cache, see [Setup](#setup)):
 
@@ -183,8 +183,8 @@ visits. So we built 10 test visits with hand-written expected answers (`data/tes
   visits, so held-out numbers are somewhat optimistic.
 - **Counting:** an item the pipeline does not output counts as "not answered", never as right. The scored item
   types are Radio, Checkbox, Freetext, Image and Signature.
-- **Unit tests:** 970 backend tests without network or model calls (`uv run pytest -m "not llm"`: 963 passed,
-  7 skipped on the submission commit; one more test is marked `llm`, makes real calls and is off by default), plus
+- **Unit tests:** 1085 backend tests without network or model calls (`uv run pytest -m "not llm"`: 1078 passed,
+  7 skipped on main 79741e9; one more test is marked `llm`, makes real calls and is off by default), plus
   Node tests for the frontend (`npm test`, run from `frontend/`). Test-case
   integrity is tested too (`backend/tests/test_testcases.py`).
 - **Per-stage evals** for triage, slots and the photo inspector: `eval/triage_eval.py`, `eval/slots_eval.py`,
@@ -245,13 +245,14 @@ voice notes and more: [docs/DEVELOPER.md](docs/DEVELOPER.md).
 
 ## Known limitations
 
-- **Other checklists lose items.** On x-001, 4 of 24 scored items are answered. Reworded titles are not matched to
-  topics or photo slots, and we chose no fuzzy matching, because it attached wrong slots in review.
-- **Freetext is the weakest metric** (23 of 52 match). Date of birth, meter location and passage size are often left
+- **Other checklists are answered, but mostly wrong.** On x-001 every item now gets a status (24 of 24), but only 5
+  have the right one. Reworded titles are not matched to topics or photo slots, and we chose no fuzzy matching,
+  because it attached wrong slots in review.
+- **Freetext is the weakest metric** (35 of 57 match). Date of birth, meter location and passage size are often left
   `missing` although they were said. Our grounding rules are strict on purpose: we prefer an open item to a wrong one.
 - **Flag recall is 25 of 40.** Missed flags (by keyword): collector count (3 visits), light well and ceiling (2 each),
   balcony and solar thermal (2 each), passage, meter, nameplate, neighbour. And we do not score false flags.
-- **False alarms exist; flag precision is not scored.** The 10 visits raised 73 flags against 40 expected. In c-002
+- **False alarms exist; flag precision is not scored.** The 10 visits raised 71 flags against 40 expected. In c-002
   and p-001 (Becker) a close-up of Frankfurt pan tiles is misread as corrugated fibre cement. That raises a high
   "Possible asbestos roof (corrugated fibre cement) (not confirmed: the sources disagree or are unclear)" flag on a
   tile roof, and a wrong tile-type conflict.

@@ -199,16 +199,16 @@
   <h1>10 own test visits, 5 kinds, 5 held out</h1>
   <p class="small" style="margin-top:6px;">Composed &middot; perturbed &middot; synthetic &middot; adversarial &middot; other checklist. Answer keys hand-written; 2 self-contradicting entries fixed later.</p>
   <div class="stats" style="grid-template-columns: repeat(5, 1fr); gap:16px; margin-top:20px;">
-    <div class="stat good"><div class="n">0</div><div class="l">inventions in 165 answered at-risk items<small>0 of 99 without signatures</small></div></div>
-    <div class="stat good"><div class="n">672<small>/672</small></div><div class="l">evidence pieces valid</div></div>
-    <div class="stat"><div class="n">234<small>/287</small></div><div class="l">answered items with the right status (82%)</div></div>
+    <div class="stat good"><div class="n">0</div><div class="l">inventions in 170 answered at-risk items<small>0 of 104 without signatures</small></div></div>
+    <div class="stat good"><div class="n">715<small>/715</small></div><div class="l">evidence pieces valid</div></div>
+    <div class="stat"><div class="n">253<small>/307</small></div><div class="l">items with the right status (82%), all 307 answered</div></div>
     <div class="stat good"><div class="n">2<small>/2</small></div><div class="l">planted conflicts found</div></div>
     <div class="stat flag"><div class="n">25<small>/40</small></div><div class="l">expected flags raised</div></div>
   </div>
-  <p style="margin-top:20px; font-size:21px;"><b>Also:</b> fully right 209/287 (73%). Choices right 65/94. Photo slots: precision 75%, recall 86%.</p>
+  <p style="margin-top:20px; font-size:21px;"><b>Also:</b> fully right 233/307 (76%). Choices right 75/101. Photo slots: precision 75%, recall 86%.</p>
   <p style="margin-top:8px; font-size:21px;"><b>Flags:</b> true asbestos roof (s-002) and old meter cabinet (Becker c-002, s-001) flagged; one false asbestos alarm (Becker tile close-up).</p>
-  <p style="margin-top:8px; font-size:21px;" class="red"><b>Still fails:</b> free text 23/52. A reworded checklist: only 4 of 24 items answered.</p>
-  <div class="foot"><span>Source: docs/submission/eval_report.md (main a9b24da, cache only, $0). Held out: no prompt tuning on them, but a few code fixes came from failures seen there; they reuse dev photos.</span><span>6&nbsp;/&nbsp;8</span></div>
+  <p style="margin-top:8px; font-size:21px;" class="red"><b>Still fails:</b> free text 35/57. A reworded checklist: every item gets a status, only 5 of 24 right.</p>
+  <div class="foot"><span>Source: docs/submission/eval_report.md (main 79741e9, cache only, $0). Held out: no prompt tuning on them, but a few code fixes came from failures seen there; they reuse dev photos.</span><span>6&nbsp;/&nbsp;8</span></div>
 </section>
 
 <!-- 7 Business impact -->
@@ -245,8 +245,8 @@
     <div class="lim left">
       <h2 class="red">Limits today</h2>
       <ul>
-        <li>Other checklists: reworded items are dropped (4 of 24 answered)</li>
-        <li>Free text right only 23 of 52 times</li>
+        <li>Other checklists: reworded items mostly wrong (5 of 24 right)</li>
+        <li>Free text right only 35 of 57 times</li>
         <li>Flags: 15 of 40 missed, some false alarms; flag precision not scored yet</li>
         <li>Held-out visits reuse dev photos</li>
         <li>No voice-note test case in the eval; no email source</li>
