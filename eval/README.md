@@ -21,13 +21,14 @@ Per-stage evals: `triage_eval.py` (B1/B2), `slots_eval.py` (B3), `inspect_eval.p
 
 ## Latest results
 
-**Voice notes end to end (#110, 2026-12-12, cache only, $0):** 11 visits with the new `v-001-hoffmann-voice-memo`
-(c-001 + a 38 s memo through speech-to-text; first paid run $0.058). inventions 0 of 175; evidence 735/735 (voice-note
-quotes checked too); answered 313/333; status right 256/313; fully right **228/313**; conflicts 3/3; flags 30/46; voice
-notes not transcribed 0. v-001: 26/26 answered, 19 fully right, 0/10 invented, flags 5/6; vs c-001 the memo fills § 14a
-(Module 1, memo at 8.5 s), the passage (68 cm stair, memo at 22.6 s, "Access too narrow") and turns the control box into
-a conflict (memo relay vs meeting EEBUS). The 10 earlier visits score the same; free-text notes no longer dispute each
-other, so 3 unscored note items in p-001/p-003 go from conflict to filled. Report: `eval/results/<time>-eval-voice-v001/report.md` (local).
+**Voice notes end to end (#110, 2026-12-12, on main ceaf340, cache only, $0):** 11 visits with the new
+`v-001-hoffmann-voice-memo` (c-001 + a 38 s memo through speech-to-text; first paid run $0.058). inventions 0 of 180;
+evidence 790/790 (voice-note quotes checked too); status right 277/333; fully right **256/333**; conflicts 3/3; flags
+30/46; voice notes not transcribed 0. v-001: 26/26 answered, 23 fully right, 0/10 invented, flags 5/6; vs c-001 the
+memo fills § 14a (Module 1, memo at 8.5 s), the passage (68 cm stair, memo at 22.6 s, "Access too narrow") and turns the
+control box into a conflict (memo relay vs meeting EEBUS). The 10 earlier visits score exactly as on main ceaf340; free-
+text notes no longer dispute each other, so 3 unscored note items in p-001/p-003 go from conflict to filled. Report:
+`eval/results/<time>-eval-voice-v001-rebased/report.md` (local).
 
 **After the passage-width fix (#94, 2026-12-12, main bc36659, cache only, $0):** inventions 0 of 165; evidence 672/672;
 answered 287/307; status right 234/287; fully right **209/287**; choice 65/94; Freetext text match **23/52**; conflicts
