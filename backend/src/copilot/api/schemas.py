@@ -1,0 +1,86 @@
+"""Request models and the JSON the API returns around a run: `run_summary` (what the UI polls) and `cost_safety`
+(what a run spent, and what it did NOT analyse because spending was off). Built from `run.json` only, so a rebuilt
+visit reports the same way as a fresh one."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from copilot.config import REPO_ROOT, settings
+
+
+class RunIn(BaseModel):
+    """Body of `POST /api/visits/{id}/run`. Both fields are optional; an empty body means a cache-only run."""
+    model_config = ConfigDict(extra="forbid")
+
+    maxUsd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    """New spend this run may make; 0 = cached model answers only."""
+    mode: Literal["offline", "model", "cascade"] | None = None
+    """Default: the server's mode (cascade). An offline server ignores it."""
+
+
+def budget() -> dict[str, float]:
+    """This machine's spend so far (the LLM cost log) and the global cap every uncached call checks."""
+    from copilot.llm import CostLog
+
+    spent = CostLog(settings.copilot_cache_dir / "cost_log.jsonl").total_usd()
+    return {"spentUsd": round(spent, 4),
+            "limitUsd": min(settings.copilot_budget_usd, settings.copilot_machine_budget_usd)}
+
+
+def _stage(run: dict, name: str) -> dict:
+    return next((s for s in run.get("stages", []) if s.get("stage") == name), {})
+
+
+def cost_safety(run: dict) -> dict[str, Any]:
+    """New spend, calls, cache hits and what was refused (photos whose model call failed, photo facts not read, the
+    transcript analysis incomplete, voice notes not transcribed), with `complete` and one human sentence."""
+    llm = run.get("llm") or {}
+    photos = list((run.get("photos") or {}).get("modelFailed", []))
+    facts = list((run.get("photoFacts") or {}).get("failed", []))
+    talk = _stage(run, "transcript_facts")
+    transcript = (f"{talk.get('status')}: {talk.get('errors')} error(s)"
+                  if talk.get("status") in ("partial", "skipped") and talk.get("errors") else None)
+    notes = [r.get("file") for r in run.get("voiceNotes", []) if r.get("status") != "ready"]
+    offline = run.get("mode") == "offline"
+    max_usd = run.get("maxUsd") or 0.0
+    complete = not (offline or photos or facts or transcript or notes)
+    if offline:
+        message = "Offline run: no model was used, so photos were checked by code only and the talk was not analysed."
+    elif complete:
+        message = f"Complete: {llm.get('calls', 0)} model calls, {llm.get('cacheHits', 0)} from the cache, " \
+                  f"new spend ${llm.get('newSpendUsd', 0.0):.2f}."
+    else:
+        parts = [f"{len(photos)} photo(s)" if photos else "", f"facts of {len(facts)} photo(s)" if facts else "",
+                 "the transcript" if transcript else "", f"{len(notes)} voice note(s)" if notes else ""]
+        why = "spending is off (maxUsd 0)" if max_usd == 0 else f"a model call failed or the budget ran out (maxUsd {max_usd})"
+        message = f"Partial: {', '.join(p for p in parts if p)} not analysed because {why}."
+    return {"maxUsd": max_usd, "newSpendUsd": llm.get("newSpendUsd", 0.0), "calls": llm.get("calls", 0),
+            "cacheHits": llm.get("cacheHits", 0), "complete": complete,
+            "refused": {"photos": photos, "photoFacts": facts, "transcript": transcript, "voiceNotes": notes},
+            "budget": budget(), "message": message}
+
+
+def rel(path: Path | str | None) -> str | None:
+    """A path relative to the repo when it is inside it (the UI shows it), else as is. A relative path is already
+    repo-relative (a manifest's runDir) and is returned unchanged."""
+    if path is None:
+        return None
+    p = Path(path)
+    if not p.is_absolute():
+        return p.as_posix()
+    try:
+        return p.resolve().relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def run_summary(filled: dict, run: dict, run_dir: Path | str | None, *, rebuilt: bool = False) -> dict[str, Any]:
+    """What the UI shows about a finished run (the full FilledChecklist comes from GET /result)."""
+    return {"runDir": rel(run_dir), "rebuilt": rebuilt, "mode": run.get("mode"), "maxUsd": run.get("maxUsd"),
+            "startedAt": run.get("startedAt"), "durationS": (filled.get("stats") or {}).get("durationS"),
+            "answeredItems": run.get("answeredItems"), "checklistItems": run.get("checklistItems"),
+            "photos": run.get("photos"), "llm": run.get("llm"), "warnings": run.get("warnings", []),
+            "contractErrors": run.get("contractErrors", []), "costSafety": cost_safety(run)}

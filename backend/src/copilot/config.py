@@ -53,6 +53,21 @@ class Settings(BaseSettings):
     copilot_trace_images: bool = True
     """Upload the downscaled photo with each vision trace. All test data is fictional; set 0 to send names only."""
 
+    # API (copilot.api, task A5). Spending is off unless the person running the server opts in here.
+    copilot_api_max_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    """The most one API request may allow a run to spend (`maxUsd`). 0 = cache only: a request asking to spend gets
+    403. Ask the team before raising it (rule: ask before paid LLM calls)."""
+    copilot_api_cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    """Comma-separated browser origins allowed to call the API (the Node UI); no credentials are sent."""
+    copilot_api_max_file_mb: float = Field(default=25.0, gt=0, allow_inf_nan=False)
+    """Largest single uploaded file (413 above it)."""
+    copilot_api_max_upload_mb: float = Field(default=300.0, gt=0, allow_inf_nan=False)
+    """Largest request body, all files together (413 above it)."""
+
+    @property
+    def api_cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.copilot_api_cors_origins.split(",") if o.strip()]
+
     @model_validator(mode="before")
     @classmethod
     def _blank_means_default(cls, data):
