@@ -59,6 +59,9 @@ transcript under `voice_notes/`, the analyst's diagnostics, and the Fact Store s
 original audio and reports any transcription failure. A failed note contributes no facts. Fresh model requests
 require a positive `--max-usd` allowance; the default is cache-only.
 
+For recording tests, use the [German scripts and answer keys](docs/TESTAUFNAHMEN_DE.md). The first is a single-person
+voice note; the second is a two-person conversation for comparing the recording with a speaker-labelled transcript.
+
 ## Where to read
 
 | You want | Read |

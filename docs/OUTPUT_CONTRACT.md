@@ -93,6 +93,9 @@ The C6 voice-note tool writes a sidecar in the existing meeting transcript forma
 the audio and sidecar with `voiceNotes: [{audio, transcript}]` alongside the meeting transcript. Do not renumber
 either source or translate the evidence quote.
 
+Generated sidecars may include `detectedLanguages` (language codes reported by the recognizer). This optional
+metadata is not a speaker assignment, a per-segment language label, or a fact; missing or older sidecars work unchanged.
+
 ## Intermediate shapes
 
 - `run.json.voiceNotes[]` records raw-audio ingest results: `file` (the evidence basename), `audioPath` (local

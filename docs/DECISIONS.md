@@ -2,6 +2,11 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Preserve original scripts and verify common written quantities across languages (C6/C2)
+
+- Prompt the recognizer to keep each language's script and retain corrections, and preserve any provider-reported language codes as optional diagnostics. Do not infer language from hints or rewrite recognized evidence. No automatic speaker diarization.
+- The Fact Store reads a separate numeric view for supported digit and unit formats and explicit local correction cues. Examples: `68 Zentimeter` → 68 cm, `0,072` is decimal, and `Kilowattstunden` remains energy rather than power. Withhold unverified unit phrases, ambiguous separators, and localized retractions without a replacement. Written number words are not generally supported outside the existing English parser. Add German recording scripts with a positive memo and a two-speaker transcript case; live testing remains separate.
+
 ## 2026-12-12 — Run audio through to the Fact Store (C6/C2)
 
 - Add `--voice-note` to the existing pipeline rather than a second extractor or a separate test command. Ingest writes generated sidecars and registers them under the original audio basename; failures leave the source unregistered. Transcript-only test runs need no checklist and are cache-only by default.

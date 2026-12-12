@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from copilot.fusion.context import VisitContext
+from copilot.fusion.localized import measurement_text
 from copilot.fusion.models import FactIn
 from copilot.fusion.normalize import (
     clean_number,
@@ -152,6 +153,8 @@ def normalize_value(topic: Topic, fi: FactIn) -> tuple[Any, list[Any], str | Non
             return None, [], topic.unit, []
         if isinstance(raw_value, str) and topic.special and norm_enum(raw_value) in topic.special:
             return norm_enum(raw_value), [], topic.unit, []
+        if isinstance(raw_value, str):
+            raw_value = measurement_text(raw_value)
         # "a metre twenty" / "a meter twenty" is one value (1.20 m): refuse it whatever `unit` says, never store 20
         compound = compound_unit_value(raw_value, topic.unit) if isinstance(raw_value, str) else None
         if compound:

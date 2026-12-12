@@ -127,7 +127,68 @@ def test_preserves_full_negation_and_withholds_known_unsafe_localized_values():
         candidate(0, "forty", value=40), candidate(1, "40", value=40),
     ]))
     assert not result.recorded
-    assert result.refused == {"unsupported_value": 1, "quantity_needs_locale_review": 1}
+    assert result.refused == {"unsupported_value": 2}
+
+
+def test_switching_languages_mid_correction_rejects_old_value_but_keeps_original_evidence():
+    ctx = VisitContext()
+    text = ("Die Kellertür ist siebzig Zentimeter breit. Nein, ich korrigiere: elle fait 68 centimètres de large. "
+            "العرض الصافي ٦٨ سنتيمترًا.")
+    ctx.add_voice_note("mixed.m4a", transcript(("I", text)))
+    german_and_french, arabic = turns(ctx.voice_notes["mixed.m4a"], split_sentences=True)
+    topic = "hp_indoor.passage_width_cm"
+    fake = FakeText(memo=[
+        candidate(0, "siebzig Zentimeter", topic, 70, kind="measured"),
+        candidate(0, "68 centimètres", topic, "68 centimètres", kind="measured"),
+        candidate(0, "٦٨ سنتيمترًا", topic, "٦٨ سنتيمترًا", kind="measured",
+                  evidence=anchor(0, arabic.text, arabic.start)),
+    ])
+    store = FactStore(ctx)
+    report = analyst.run(store, fake)
+    assert len(report.recorded) == 2, report.dump()
+    claim = store.claim("hp_indoor_site:main", topic)
+    assert claim.status == "resolved" and claim.value == 68
+    assert {f.evidence[0].quote for f in store.facts.values()} == {german_and_french.text, arabic.text}
+    assert all(f.value == 68 and f.evidence[0].file == "mixed.m4a" for f in store.facts.values())
+
+
+def test_localized_door_is_same_point_across_separate_turns():
+    ctx = VisitContext.from_transcript_json(transcript(
+        ("I", "Ich bin der Installateur. Die Kellertür ist 70 Zentimeter breit."),
+        ("I", "Je corrige : la porte fait 68 centimètres de large."),
+    ))
+    topic = "hp_indoor.passage_width_cm"
+    fake = FakeText([role("I", "consultant", 0, "Ich bin der Installateur.")], [
+        candidate(0, "70 Zentimeter", topic, 70, kind="measured"),
+        candidate(1, "68 centimètres", topic, 68, kind="measured", replaces=anchor(0, "70 Zentimeter")),
+    ])
+    store = FactStore(ctx)
+    assert len(analyst.run(store, fake).recorded) == 2
+    assert store.claim("hp_indoor_site:main", topic).value == 68
+    assert {f.value for f in store.facts.values() if f.status == "active"} == {68}
+
+
+def test_different_qualified_doors_are_not_the_same_measurement_point():
+    ctx = VisitContext.from_transcript_json(transcript(
+        ("I", "Ich bin der Installateur. Die vordere Tür ist 68 Zentimeter breit."),
+        ("I", "Ich korrigiere: die hintere Tür ist nicht 78 Zentimeter, sondern 80 Zentimeter breit."),
+    ))
+    topic = "hp_indoor.passage_width_cm"
+    fake = FakeText([role("I", "consultant", 0, "Ich bin der Installateur.")], [
+        candidate(0, "68 Zentimeter", topic, 68, kind="measured"),
+        candidate(1, "80 Zentimeter", topic, 80, kind="measured", replaces=anchor(0, "68 Zentimeter")),
+    ])
+    store = FactStore(ctx)
+    report = analyst.run(store, fake)
+    assert report.refused == {"unverified_correction": 1} and not store.facts
+
+
+def test_lighting_power_does_not_become_heating_power():
+    ctx = VisitContext()
+    ctx.add_voice_note("lighting.m4a", transcript(("I", "Bei der Beleuchtung sind es 72 W.")))
+    store = FactStore(ctx)
+    result = analyst.run(store, FakeText(memo=[candidate(0, "72 W", "heating.power_kw", 72, unit="W")]))
+    assert not store.facts and result.refused == {"scope_needs_review": 1}
 
 
 def test_wrong_number_in_same_turn_cannot_ground_local_assertion():

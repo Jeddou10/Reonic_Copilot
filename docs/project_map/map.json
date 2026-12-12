@@ -1528,7 +1528,7 @@
               "title": "Corrections linked with supersedes (same speaker)",
               "status": "partial",
               "task": "C2",
-              "detail": "Links anchored corrections within a recording; unresolved links are held. No separate long-range search.",
+              "detail": "Links anchored corrections within a recording and recognizes selected localized cues; unresolved links and distinct passage points are held. No separate long-range search.",
               "detect": {"grep": "def _correction_targets", "path": "backend/src/copilot/transcript/analyst.py"},
               "tests": ["backend/tests/test_transcript_analyst.py"],
               "updated": "2026-12-12"
@@ -1566,10 +1566,21 @@
               "title": "Voice note: speech-to-text into the transcript format",
               "status": "partial",
               "task": "C6",
-              "detail": "A completed consultant memo becomes a Reonic JSON sidecar without rewriting text or inventing quote times. C2 ingests it alongside meetings; live recognition quality is pending.",
+              "detail": "A completed consultant memo becomes a sidecar with original wording and optional detectedLanguages, no invented quote times. C2 ingests it alongside meetings; live recognition quality is pending.",
               "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
               "tests": ["backend/tests/test_voice_notes.py", "backend/tests/test_recording_pipeline.py"],
               "detect": {"grep": "def transcribe_voice_note", "path": "backend/src/copilot/transcript/voice_notes.py"},
+              "updated": "2026-12-12"
+            },
+            {
+              "id": "tr.local-quantities",
+              "title": "Verify supported localized digits, units, and retractions without rewriting evidence",
+              "status": "partial",
+              "task": "C2",
+              "detail": "Deterministic common written units and explicit cues tested. No general number-word coverage outside English or live accuracy claim.",
+              "files": ["backend/src/copilot/fusion/localized.py", "backend/src/copilot/fusion/normalize.py"],
+              "tests": ["backend/tests/test_localized_measurements.py", "backend/tests/test_transcript_analyst.py"],
+              "detect": {"grep": "def measurement_text", "path": "backend/src/copilot/fusion/localized.py"},
               "updated": "2026-12-12"
             }
           ]

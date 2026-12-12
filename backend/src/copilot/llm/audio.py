@@ -4,7 +4,7 @@ from __future__ import annotations
 from io import BytesIO
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 MAX_AUDIO_BYTES = 25_000_000
 AUDIO_SUFFIXES = frozenset({".flac", ".m4a", ".mp3", ".mp4", ".mpeg", ".mpga", ".ogg", ".wav", ".webm"})
@@ -16,6 +16,7 @@ class TranscriptionError(RuntimeError):
 
 class AudioText(BaseModel):
     text: str
+    languages: list[str] = Field(default_factory=list)
 
 
 def read_audio(path: Path) -> tuple[str, bytes]:

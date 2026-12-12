@@ -9,6 +9,7 @@ from pathlib import Path
 from copilot.fusion import FactStore
 from copilot.fusion.context import VOICE_PREFIX
 from copilot.fusion.gate import normalize_value
+from copilot.fusion.localized import LOCAL_CORRECTION, needs_quantity_review
 from copilot.fusion.models import Evidence, ExtractedBy, FactIn, SpeakerRoleName
 from copilot.fusion.normalize import norm_text, roundtrip_readings
 from copilot.llm import LLM, BudgetExceeded, LLMConfigError, load_prompt
@@ -19,18 +20,23 @@ from copilot.transcript.sources import WINDOW_CHARS, Turn, locate, turns, window
 PROMPTS = Path(__file__).with_name("prompts")
 MODEL_ERRORS = (BudgetExceeded, LLMConfigError, LLMTextError)
 OBJECT_KEY = re.compile(r"[a-z][a-z0-9_-]{0,39}")
-# The current round-trip parser does not reliably interpret these localized cues or units.
-LOCALIZED_QUANTITY = re.compile(
-    r"\b(?:nicht|nein|kein\w*|komma|zentimeter|millimeter|kilowattstunde\w*|grad|"
-    r"pas|non|virgule|centimètres?|degrés?|centímetros?|metros?|grados?|coma)\b", re.IGNORECASE,
-)
-AMBIGUOUS_SEPARATOR = re.compile(r"(?<![\d.,])\d+[.,]\d{3}(?![\d.,])")
-CORRECTION = re.compile(r"\b(?:correction|sorry|i mean|not|instead|actually|nein|nicht|korrig\w*)\b|\bno[,!.]",
+CORRECTION = re.compile(r"\b(?:correction|sorry|i mean|not|instead|actually|nein|nicht|korrig\w*)\b|\bno[,!.]|"
+                        + LOCAL_CORRECTION,
                         re.IGNORECASE)
-POINT = re.compile(r"\b(?:beam|door(?:way)?|frame|stairs?|step|lintel|hatch)\b", re.IGNORECASE)
+LINK_CUE = re.compile(r"\b(?:correction|sorry|i mean|instead|actually)\b|\bno[,!.]|" + LOCAL_CORRECTION,
+                      re.IGNORECASE)
+_POINT_TERMS = {
+    "beam": r"beam|balken|poutre|عارضة", "door": r"door(?:way)?|(?:keller)?tür(?:öffnung)?|porte|(?:ال)?باب",
+    "frame": r"frame|türrahmen|cadre", "stairs": r"stairs?|treppe|escalier", "step": r"step|stufe|marche",
+    "lintel": r"lintel|türsturz|linteau", "hatch": r"hatch|luke|trappe",
+}
+POINT = re.compile(r"\b(?:" + "|".join(f"(?P<{k}>{v})" for k, v in _POINT_TERMS.items()) + r")\b", re.IGNORECASE)
+POINT_QUALIFIER = re.compile(r"\b(?:front|back|left|right|first|second|vorder\w*|hinter\w*|link\w*|recht\w*|"
+                             r"erst\w*|zweit\w*|gauche|droite)\b", re.IGNORECASE)
 OTHER_PROPERTY = re.compile(r"\b(?:neighbou?r|brother|sister|friend|customer)(?:'s|’s)\b", re.IGNORECASE)
 METER_ID_CUE = re.compile(r"\b(?:meter\s+(?:cabinet\s+)?(?:number|id)|zählernummer|zählerschranknummer)\b",
                           re.IGNORECASE)
+LIGHTING = re.compile(r"\b(?:beleuchtung\w*|leuchten?|lighting|lux|éclairage|إضاءة|الإضاءة|لوكس)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -134,14 +140,13 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
         elif (c.kind == "proposal" or c.kind not in topic["kinds"]
               or ((c.kind == "wish" or topic["entity"] == "customer") and role != "homeowner")):
             report.refused["unsupported_kind"] += 1
-        elif OTHER_PROPERTY.search(turn.text) and c.topic != "hp_outdoor.distance_to_neighbour_m":
+        elif ((OTHER_PROPERTY.search(turn.text) and c.topic != "hp_outdoor.distance_to_neighbour_m")
+              or (topic["unit"] in {"kW", "kWh", "kWp"} and LIGHTING.search(turn.text))):
             report.refused["scope_needs_review"] += 1
         elif topic["type"] == "id" and not (METER_ID_CUE.search(turn.text)
                                             or (context and METER_ID_CUE.search(context[0].text))):
             report.refused["identifier_needs_context"] += 1
-        elif topic["type"] in {"number", "id"} and (
-            LOCALIZED_QUANTITY.search(turn.text) or AMBIGUOUS_SEPARATOR.search(turn.text)
-        ):
+        elif topic["type"] in {"number", "id"} and needs_quantity_review(turn.text):
             report.refused["quantity_needs_locale_review"] += 1
         elif topic["type"] == "number" and isinstance(c.value, bool):
             report.refused["invalid_value"] += 1
@@ -192,12 +197,13 @@ def _correction_targets(correction: Grounded, old: Grounded, store: FactStore) -
     assert turn.ref == old.turn.ref
     support = correction.candidate.replaces.quote
     if (turn.speaker != correction.turn.speaker or (turn.index, turn.start) >= (correction.turn.index, correction.turn.start)
-            or not CORRECTION.search(correction.turn.text) or old.offset >= offset + len(support)
+            or not LINK_CUE.search(correction.turn.text) or old.offset >= offset + len(support)
             or offset >= old.offset + len(old.candidate.evidence.quote)):
         return False
     if store.catalog.topics[correction.candidate.topic].aggregate == "min":
-        before, after = (set(POINT.findall(g.turn.text.lower())) for g in (old, correction))
-        if len(before) != 1 or before != after:
+        before, after = ({hit.lastgroup for hit in POINT.finditer(g.turn.text)} for g in (old, correction))
+        qualifiers = [set(POINT_QUALIFIER.findall(g.turn.text.lower())) for g in (old, correction)]
+        if len(before) != 1 or before != after or qualifiers[0] != qualifiers[1]:
             return False
     return True
 
@@ -206,14 +212,19 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             version: str) -> None:
     # Different interpretations of one occurrence are not independent witnesses. Withhold disputed ones.
     groups: dict[tuple, dict[tuple, list[Grounded]]] = defaultdict(lambda: defaultdict(list))
+    held: set[tuple[str, str]] = set()
     for fact in facts:
         c = fact.candidate
+        if not _locally_supported(fact, store):
+            report.refused["unsupported_value"] += 1
+            if c.replaces:
+                held.add((fact.entity, c.topic))
+            continue
         topic = store.catalog.topics[c.topic]
         key = (fact.turn.index, fact.turn.start, fact.entity, c.topic, fact.offset if topic.multi else 0)
         groups[key][(c.kind, type(c.value), c.value, c.unit)].append(fact)
 
     selected: list[Grounded] = []
-    held: set[tuple[str, str]] = set()
     for key in sorted(groups):
         group = groups[key]
         if len(group) != 1:
@@ -246,8 +257,8 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             report.refused["ambiguous_occurrence"] += 1
         if g.old:
             matches = [old for old in mentions[(g.old[0].ref, g.entity, c.topic)]
-                       if _correction_targets(g, old, store) and _locally_supported(old, store)]
-            if len(matches) != 1 or not _locally_supported(g, store):
+                       if _correction_targets(g, old, store)]
+            if len(matches) != 1:
                 held.add((g.entity, c.topic))
                 report.refused["unverified_correction"] += 1
             else:
@@ -257,9 +268,6 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
     for g in selected:
         c, turn = g.candidate, g.turn
         if (g.entity, c.topic) in held:
-            continue
-        if not _locally_supported(g, store):
-            report.refused["unsupported_value"] += 1
             continue
         previous = replacements.get(id(g))
         supersedes = accepted.get(id(previous)) if previous else None

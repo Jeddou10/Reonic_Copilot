@@ -251,7 +251,8 @@ class LLM:
                            "ok": ok})
         if not isinstance(text, str) or not text.strip():
             raise TranscriptionError("No transcript was returned. Listen to the note or record it again.")
-        parsed = AudioText(text=text)
+        codes = [getattr(language, "code", None) for language in (getattr(resp, "languages", None) or [])]
+        parsed = AudioText(text=text, languages=list(dict.fromkeys(c for c in codes if isinstance(c, str) and c)))
         self.cache.put(key, {"parsed": parsed.model_dump(), "audioSeconds": seconds, "usd": usd})
         return LLMResult(parsed, False, usd, model, original_usd=usd, latency_s=latency)
 

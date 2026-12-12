@@ -150,9 +150,10 @@ def _ingest_recordings(visit: VisitInput, ctx: VisitContext, llm: Any, run_dir: 
         if run_dir is not None:
             sidecar = Path("voice_notes") / f"{audio.name}.json"
             (run_dir / sidecar).parent.mkdir(parents=True, exist_ok=True)
-            (run_dir / sidecar).write_text(transcript.model_dump_json(by_alias=True, indent=2) + "\n", encoding="utf-8")
+            (run_dir / sidecar).write_text(transcript.model_dump_json(by_alias=True, exclude_none=True, indent=2) + "\n",
+                                          encoding="utf-8")
             row["sidecar"] = sidecar.as_posix()
-        ctx.add_voice_note(audio.name, transcript.model_dump(by_alias=True))
+        ctx.add_voice_note(audio.name, transcript.model_dump(by_alias=True, exclude_none=True))
         row["status"] = "ready"
     return results
 

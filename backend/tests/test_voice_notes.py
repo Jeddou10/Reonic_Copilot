@@ -48,7 +48,7 @@ def test_sidecar_preserves_original_text_and_loads_alongside_meeting(audio, tmp_
     llm, calls = make_llm(tmp_path)
     result = voice_notes.transcribe_voice_note(audio, llm=llm)
     sidecar = tmp_path / "note.json"
-    sidecar.write_text(result.model_dump_json(by_alias=True), encoding="utf-8")
+    sidecar.write_text(result.model_dump_json(by_alias=True, exclude_none=True), encoding="utf-8")
     assert json.loads(sidecar.read_text(encoding="utf-8")) == {
         "meetingName": "visit", "segments": [{"timeSeconds": 0.0, "speaker": "Consultant", "text": NOTE}],
     }
@@ -82,6 +82,18 @@ def test_cache_keys_audio_and_optional_language_hints(audio, tmp_path):
     records = llm.costs.records()
     assert [r["cacheHit"] for r in records] == [False, True, False]
     assert records[0]["audioSeconds"] == pytest.approx(1.0) and records[1]["usd"] == 0.0
+
+
+def test_original_scripts_and_detected_languages_are_saved_not_inferred(audio, tmp_path, monkeypatch):
+    original = "Die Kellertür: 70 cm. Nein, elle fait 68 centimètres. العرض الصافي ٦٨ سنتيمترًا."
+    llm, _ = make_llm(tmp_path)
+    provider = SimpleNamespace(text=original, languages=[SimpleNamespace(code=c) for c in ("de", "fr", "ar", "ar")])
+    monkeypatch.setattr(llm.client.audio.transcriptions, "create", lambda **_: provider)
+    result = voice_notes.transcribe_voice_note(audio, llm=llm, languages=("de", "fr", "ar", "en"))
+    data = json.loads(result.model_dump_json(by_alias=True, exclude_none=True))
+    assert data["detectedLanguages"] == ["de", "fr", "ar"]  # request hints are not detections
+    assert data["segments"][0]["text"] == original
+    assert voice_notes.transcribe_voice_note(audio, llm=llm, languages=("de", "fr", "ar", "en"), cache_only=True) == result
 
 
 def test_uncached_audio_must_fit_remaining_budget(audio, tmp_path):
