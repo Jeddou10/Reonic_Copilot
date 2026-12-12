@@ -99,6 +99,9 @@ that sidecar alongside the meeting transcript, with indices scoped to its audio 
 the Transcript Analyst or the rest of the pipeline. Stage 5 maps meeting roles once; it reads each source with
 40-turn windows and a 10-turn overlap (also bounded by character count). Its adapter checks exact source spans
 and sends supported assertions to `record_fact`. The stage does not translate quotes or draft checklist answers.
+On the CLI, `--voice-note` can instead transcribe raw recordings at ingest and register them in the same context.
+The Fact Store preserves meeting and memo evidence separately and surfaces disagreements between recordings
+without changing the precedence of spoken facts.
 
 ## Frontend (planned)
 

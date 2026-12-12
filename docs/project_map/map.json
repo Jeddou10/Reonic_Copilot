@@ -869,12 +869,13 @@
             },
             {
               "id": "ingest.audio",
-              "title": "Accept a voice note instead of a transcript",
-              "status": "partial",
+              "title": "Accept raw voice notes in the visit pipeline CLI",
+              "status": "done",
               "task": "C6",
-              "detail": "An existing visit manifest can load precomputed voice-note sidecars with or without a meeting transcript. The CLI produces the sidecar; direct audio upload is not wired.",
+              "detail": "Repeat --voice-note to transcribe and register recordings, optionally alongside a meeting. Cache-only by default; missing transcripts produce no evidence.",
               "files": ["backend/src/copilot/pipeline.py", "backend/src/copilot/transcript/voice_notes.py"],
-              "detect": {"grep": "voiceNotes", "path": "backend/src/copilot/pipeline.py"},
+              "detect": {"grep": "def _ingest_recordings", "path": "backend/src/copilot/pipeline.py"},
+              "tests": ["backend/tests/test_recording_pipeline.py"],
               "updated": "2026-12-12"
             }
           ]
@@ -1567,7 +1568,7 @@
               "task": "C6",
               "detail": "A completed consultant memo becomes a Reonic JSON sidecar without rewriting text or inventing quote times. C2 ingests it alongside meetings; live recognition quality is pending.",
               "files": ["backend/src/copilot/transcript/voice_notes.py", "backend/src/copilot/transcript/prompts/voice_note.md"],
-              "tests": ["backend/tests/test_voice_notes.py"],
+              "tests": ["backend/tests/test_voice_notes.py", "backend/tests/test_recording_pipeline.py"],
               "detect": {"grep": "def transcribe_voice_note", "path": "backend/src/copilot/transcript/voice_notes.py"},
               "updated": "2026-12-12"
             }

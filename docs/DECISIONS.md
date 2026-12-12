@@ -2,6 +2,11 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Run audio through to the Fact Store (C6/C2)
+
+- Add `--voice-note` to the existing pipeline rather than a second extractor or a separate test command. Ingest writes generated sidecars and registers them under the original audio basename; failures leave the source unregistered. Transcript-only test runs need no checklist and are cache-only by default.
+- Treat the meeting and each audio file as distinct when detecting disagreements across claim clusters. Their facts still share normal talk precedence; no later recording silently supersedes an earlier one.
+
 ## 2026-12-12 — Transcript Analyst proposes facts, not answers (C1/C2)
 
 - One meeting-wide speaker pass followed by overlapping extraction windows for each source. Memos keep their own index space and fixed consultant role. Only code constructs evidence and writes via the Fact Store; structured model responses are candidates, not proof.

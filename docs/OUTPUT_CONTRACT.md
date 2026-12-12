@@ -95,6 +95,9 @@ either source or translate the evidence quote.
 
 ## Intermediate shapes
 
+- `run.json.voiceNotes[]` records raw-audio ingest results: `file` (the evidence basename), `audioPath` (local
+  absolute input path), `status` (`ready` | `failed` | `skipped`), optional `sidecar` (path relative to the run folder),
+  and `reason` on failure or skip. Generated sidecars are Reonic transcript JSON. The original audio is not copied.
 - Stage 5 (`transcript_facts`) also reports `partial` when some text requests complete and others fail, or `skipped`
   when no windows can be processed. `transcript_analysis.json`, when attempted, contains `sources`, `rolesMapped`,
   `windows`, `completedWindows`, `facts`, `refused`, `errors`, `roles` (meeting label → role), `recorded` (Fact Store

@@ -34,7 +34,7 @@ Status: `todo`, `doing (name)`, `done`, `blocked (why)`. Claim a task before sta
 | C3b | Item-topic map for the example checklist (`scripts/build_item_topic_map.py`, `data/catalog/item_topic_map.json`) and `draft_for_item` for C4 | done |
 | C4 | Item answering: choice items from `draft_for_item` in code; one LLM call per segment only for Freetext wording and items without topics, structured outputs from item types; explicit unknown. **Must also re-check required photo slots against the resolved facts:** slots (stage 3) run before photo facts (stage 4) and transcript facts (C2), so a required slot for a system the house does not have is still reported missing (c-002: "Required photo missing: solar thermal" although `solar_thermal.present` resolves false and the homeowner says "No, nothing here"). When the system's presence topic resolves false, the slot becomes `not_applicable` with that fact as evidence and the flag is dropped (tester's report, 2026-12-12; eval/README known weak spots) | todo |
 | C5 | Flag rules and follow-up questions (see `docs/DOMAIN.md` flag table) | todo |
-| C6 | Voice note: speech-to-text into the transcript format (stretch) | partial: CLI writes a Reonic sidecar and C2 consumes it alongside meeting transcripts; live recognition-quality check pending |
+| C6 | Voice note: speech-to-text into the transcript format (stretch) | partial: `--voice-note` runs raw audio through C2 into the Fact Store, alongside optional meeting transcripts; offline coverage passes, live recognition-quality check pending |
 
 ## D. Product
 

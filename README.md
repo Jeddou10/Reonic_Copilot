@@ -46,6 +46,19 @@ registered voice notes. See `transcript_analysis.json` for role and extraction d
 for the resulting facts. The default pipeline CLI only replays cache hits; it does not make fresh billable calls.
 This first version withholds personal data and known ambiguous numeric formats. Checklist answering is separate.
 
+To test a recording end to end, no checklist or manifest is needed. From `backend/`:
+
+```bash
+uv run python -m copilot.pipeline --visit-id recording-test \
+  --voice-note ../out/voice-notes/test.m4a --language de --language en
+```
+
+Omit the language hints for automatic detection or add `--transcript meeting.json` to compare against an existing
+meeting. `--voice-note` is repeatable; it can also be added to a visit-manifest command. A run saves the generated
+transcript under `voice_notes/`, the analyst's diagnostics, and the Fact Store snapshot. `run.json` identifies the
+original audio and reports any transcription failure. A failed note contributes no facts. Fresh model requests
+require a positive `--max-usd` allowance; the default is cache-only.
+
 ## Where to read
 
 | You want | Read |
