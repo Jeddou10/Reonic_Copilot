@@ -29,6 +29,8 @@ const publicFiles = new Map([
   ['/fake-extract.js', 'fake-extract.js'],
   ['/upload-files.js', 'upload-files.js'],
   ['/site-inputs.js', 'site-inputs.js'],
+  ['/text-summary.js', 'text-summary.js'],
+  ['/summary-disclosure.js', 'summary-disclosure.js'],
   ['/reonic_logo.png', 'reonic_logo.png'],
   ['/reonic_logo_mark.png', 'reonic_logo_mark.png'],
   ['/vendor/jspdf.umd.min.js', 'vendor/jspdf.umd.min.js'],

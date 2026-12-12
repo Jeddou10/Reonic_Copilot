@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Summary-first text on the whole visit page (D3)
+
+- **Decided:** every text-heavy part of the visit page shows one short line (at most about 90 characters) and opens the rest on click: the area panel note, the detail sheet notes (and a photo's reason), the checklist card and wishes-card notes, the Site Assistant review cards (headline clamped to 2 lines; the rest and the next step behind "More"), saved-note reasons, the visit note and the replay message. The text is cleaned for display only by `frontend/text-summary.js` (pure, tested in `test-text-summary.mjs`): split into sentences; drop `[after …]`, "triage had sorted it as x_y", "strong model" / "sol" / "luna" / `gpt-…` (or say "double-checked"), raw keys like `(roof.tile_type)`, photo file names and failed internal checks; strip the item name when it is already the heading; dedupe; the summary is the problem sentence plus the next step when both fit, else the next step, else the first sentence, cut at a word with "…". `summary-disclosure.js` draws it: the line, a "More" / "Less" button (chevron, `aria-expanded`, `aria-controls`) and the details list opening in place with the flags panel's accordion styles; open blocks stay open across re-renders. Flag details, next steps and follow-up questions get the same cleanup. One short sentence stays as it is, with no button. The run data is unchanged (evals read it).
+- **Why:** the user's rule for the page: "always reduce the textual information in the direct view and make it appear only on click; keep the text that always appears summarized". The area panel for "Existing heating system" showed one paragraph of 8 joined notes with the item name 4 times and internal pipeline wording.
+- **Rejected:** shortening the notes in the backend (evals and the PDF read the raw text); a model call to write summaries (not deterministic, costs money); CSS line clamps alone (they hide text without cleaning it and cut mid-word).
+- Owner: D3 frontend (`feat/D3-summary-first`).
+
 ## 2026-12-12 — D7 intake stores pending evidence before processing
 
 - **Decided:** FastAPI stores each channel's submissions in the same SQLite feed with original media in the API's existing output tree. A private browser session scopes each visit page's feed. WhatsApp joins it with an expiring single-use link. Structured Responses and transcription reuse the budgeted LLM wrapper.
