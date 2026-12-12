@@ -252,12 +252,14 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
             "out_root": out_root, "workers": workers}
     if not isinstance(tracer, Tracer) or not tracer.enabled:
         return _run_visit(visit, **args)
-    with tracer.run("site-visit", session_id=visit.visit_id, tags=[f"mode:{mode}"], input=trace_input(visit),
-                    metadata={"pipelineVersion": PIPELINE_VERSION, "checklistType": visit.checklist.get("type", "")}
-                    ) as trace:
-        result = _run_visit(visit, **args, tracer=tracer)
-        trace.update(output=trace_output(result))
-    tracer.flush()  # short CLI runs exit right after; an API server keeps running either way
+    try:
+        with tracer.run("site-visit", session_id=visit.visit_id, tags=[f"mode:{mode}"], input=trace_input(visit),
+                        metadata={"pipelineVersion": PIPELINE_VERSION,
+                                  "checklistType": visit.checklist.get("type", "")}) as trace:
+            result = _run_visit(visit, **args, tracer=tracer)
+            trace.update(output=trace_output(result))
+    finally:
+        tracer.flush()  # also after a crash, so the ERROR trace arrives; short CLI runs exit right after
     return result
 
 
