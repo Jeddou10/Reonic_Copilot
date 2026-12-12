@@ -38,7 +38,23 @@ _POINT_TERMS = {
 POINT = re.compile(r"\b(?:" + "|".join(f"(?P<{k}>{v})" for k, v in _POINT_TERMS.items()) + r")\b", re.IGNORECASE)
 POINT_QUALIFIER = re.compile(r"\b(?:front|back|left|right|first|second|vorder\w*|hinter\w*|link\w*|recht\w*|"
                              r"erst\w*|zweit\w*|gauche|droite)\b", re.IGNORECASE)
-OTHER_PROPERTY = re.compile(r"\b(?:neighbou?r|brother|sister|friend|customer)(?:'s|’s)\b", re.IGNORECASE)
+OTHER_PROPERTY = re.compile(r"\b(?:neighbou?r|brother|sister|friend|customer)(?:'s|’s)\b|"
+                            r"\b(?:nachbar\w*|bruders?|schwester|voisin\w*|chez (?:mon|ma|mes|le|la|les)|"
+                            r"الجار|جاري|جارنا|جيران\w*)\b", re.IGNORECASE)
+# Hedge words near the quote: a "stated"/"measured" label on a guess would resolve at full confidence.
+HEDGE = re.compile(r"\b(?:i think|i guess|i believe|maybe|perhaps|probably|roughly|approximately|about|around|"
+                   r"glaube|vielleicht|wahrscheinlich|ungefähr|ungefaehr|etwa|circa|ca\.|schätz\w*|"
+                   r"je pense|je crois|peut-être|environ|à peu près|probablement|"
+                   r"أعتقد|ربما|تقريبا|تقريبًا|حوالي)(?!\w)", re.IGNORECASE)
+# A consultant suggesting something is not a statement about the house.
+SUGGESTION = re.compile(r"\b(?:we would|we'd|i would|i'd|could|should|recommend\w*|suggest\w*|"
+                        r"wir würden|würde ich|ich würde|könnten|sollten|empfehle\w*|schlage\w* vor|"
+                        r"on pourrait|je propose|je conseille|nous pourrions|نقترح|ننصح)(?!\w)", re.IGNORECASE)
+# A correction cue after the quoted number, followed by another number: the quoted number was corrected away.
+CORRECTED_AFTER = re.compile(r"(?:\b(?:correction|sorry|i mean|actually|make that|wait|ich meine|eigentlich|"
+                             r"je veux dire|plutôt)\b|\bno[,!.]|" + LOCAL_CORRECTION + r").*?\d",
+                             re.IGNORECASE | re.DOTALL)
+HEDGE_WINDOW = 60
 METER_ID_CUE = re.compile(r"\b(?:meter\s+(?:cabinet\s+)?(?:number|id)|zählernummer|zählerschranknummer)\b",
                           re.IGNORECASE)
 LIGHTING = re.compile(r"\b(?:beleuchtung\w*|leuchten?|lighting|lux|éclairage|إضاءة|الإضاءة|لوكس)\b", re.IGNORECASE)
@@ -145,9 +161,18 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
         elif (c.kind == "proposal" or c.kind not in topic["kinds"]
               or ((c.kind == "wish" or topic["entity"] == "customer") and role != "homeowner")):
             report.refused["unsupported_kind"] += 1
-        elif ((OTHER_PROPERTY.search(turn.text) and c.topic != "hp_outdoor.distance_to_neighbour_m")
+        elif ((c.topic != "hp_outdoor.distance_to_neighbour_m"
+               and any(OTHER_PROPERTY.search(t.text) for t in (turn, context and context[0]) if t))
               or (topic["unit"] in {"kW", "kWh", "kWp"} and LIGHTING.search(turn.text))):
             report.refused["scope_needs_review"] += 1
+        elif (role == "consultant" and c.kind in {"stated", "announced"}
+              and SUGGESTION.search(_near(turn.text, offset, c.evidence.quote))):
+            report.refused["consultant_suggestion"] += 1
+        elif c.kind in {"stated", "measured"} and HEDGE.search(_near(turn.text, offset, c.evidence.quote)) \
+                and "hedged" not in topic["kinds"]:
+            report.refused["hedge_needs_review"] += 1
+        elif topic["type"] == "number" and CORRECTED_AFTER.search(turn.text[offset + len(c.evidence.quote):]):
+            report.refused["corrected_in_turn"] += 1
         elif topic["type"] == "id" and not (METER_ID_CUE.search(turn.text)
                                             or (context and METER_ID_CUE.search(context[0].text))):
             report.refused["identifier_needs_context"] += 1
@@ -156,8 +181,15 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
         elif topic["type"] == "number" and isinstance(c.value, bool):
             report.refused["invalid_value"] += 1
         else:
+            if c.kind in {"stated", "measured"} and HEDGE.search(_near(turn.text, offset, c.evidence.quote)):
+                c = c.model_copy(update={"kind": "hedged"})  # a guess is capped like one (fusion KIND_CAPS)
             return Grounded(c, f"{topic['entity']}:{c.object_key}", turn, offset, old, model)
     return None
+
+
+def _near(text: str, offset: int, quote: str) -> str:
+    """The quote plus the words just before it, where a hedge or a suggestion qualifies it."""
+    return text[max(0, offset - HEDGE_WINDOW):offset + len(quote)]
 
 
 def _needs_locale_review(topic_type: str, text: str, value: object) -> bool:

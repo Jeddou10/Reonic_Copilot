@@ -2,6 +2,15 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — Transcript grounding: hedges, consultant suggestions, other properties and in-turn corrections (C2, grounding audit of #61)
+
+- **A `stated`/`measured` label is checked against the words just before the quote.** A hedge ("ich glaube", "vielleicht", "about", "environ", "ربما", ...) turns it into `hedged`, so it is capped at 0.45 and goes to a human instead of resolving at 0.7. Topics without `hedged` refuse it (`hedge_needs_review`). Rejected: trusting the model's label (the auditor showed "Ich glaube … vielleicht so 35 Grad" resolving as stated).
+- **A consultant's suggestion is not a statement**: `stated`/`announced` next to "wir würden", "we would", "recommend", "on pourrait", ... is refused (`consultant_suggestion`).
+- **Other-property cues are multilingual and also checked in the context turn** (Nachbar, Bruder, Schwester, voisin, chez mon/ma, الجار/جيران), as well as the English possessives.
+- **A number followed in the same turn by a correction cue and another number is refused** (`corrected_in_turn`): "30 degrees, actually make that 35" keeps only 35. "not" and "instead" are not cues here, because the value before them is the asserted one.
+- Not done here (follow-ups on #61): deduplicating entity variants of one span, distance and speaker checks for the context turn and saving it as evidence, more no-split words in voice notes, the hardcoded neighbour-distance topic key, and requiring a measuring word for `measured`.
+- Owner: workstream C (C2).
+
 ## 2026-12-12 — Transcript quantities: separator check by language, larger text output cap (C2, review of #61)
 
 - **The thousands/decimal separator is checked only in turns that read as a comma-decimal language** (`comma_decimal_locale`: umlauts or accents, Arabic script, or common German, French or Spanish words). In English, "4,500 kWh" is 4500 and is recorded. A value that only fits the other reading (4.5) is refused (`english_separator_misread`). Rejected: refusing every comma-grouped number (it lost English consumption values), and trusting the model's reading (it can read "4,500" as 4.5).

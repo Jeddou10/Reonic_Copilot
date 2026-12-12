@@ -123,3 +123,58 @@ def test_cut_off_answer_says_why_and_is_logged(tmp_path):
         llm.text_json(**OPTIONS)
     rec = llm.costs.records()[-1]
     assert rec["incomplete"] == "max_output_tokens" and rec["maxOutputTokens"] == 16000 and rec["ok"] is False
+
+
+# ------------------------------------------------------------------ grounding-auditor findings (PR #61)
+
+
+def _pitch_run(speaker_role, text, value=35, **updates):
+    intro = "I am the installer." if speaker_role == "consultant" else "I own the house."
+    ctx = VisitContext.from_transcript_json(transcript(("A", intro), ("A", text)))
+    store = FactStore(ctx)
+    quote = updates.pop("quote", "35 Grad")
+    report = analyst.run(store, FakeText([role("A", speaker_role, 0, intro)], [
+        candidate(1, quote, "roof.pitch_deg", value, **updates)]))
+    return store, report
+
+
+def test_hedged_statement_labelled_stated_is_not_resolved_at_full_confidence():
+    store, report = _pitch_run("homeowner", "Ich glaube, das Dach hat vielleicht so 35 Grad.")
+    hedged = [f for f in store.facts.values() if f.kind == "hedged"]
+    refused = report.refused.get("hedge_needs_review", 0)
+    assert (hedged and not [f for f in store.facts.values() if f.kind == "stated"]) or refused == 1
+    claim = store.claim("roof:main", "roof.pitch_deg")
+    assert claim is None or claim.status != "resolved" or claim.confidence < 0.7
+
+
+def test_plain_statement_is_still_recorded_as_stated():
+    store, report = _pitch_run("homeowner", "Das Dach hat 35 Grad.")
+    assert [f.kind for f in store.facts.values()] == ["stated"], report.dump()
+
+
+def test_consultant_suggestion_is_not_a_statement():
+    store, report = _pitch_run("consultant", "Wir würden die Module auf 35 Grad aufständern.")
+    assert not store.facts and report.refused.get("consultant_suggestion") == 1
+
+
+@pytest.mark.parametrize("text", [
+    "Beim Nachbarn hat das Dach 35 Grad.",
+    "Chez mon voisin le toit fait 35 Grad.",
+    "سقف الجار 35 Grad.",
+])
+def test_other_property_in_german_french_arabic_is_refused(text):
+    store, report = _pitch_run("homeowner", text)
+    assert not store.facts and report.refused.get("scope_needs_review") == 1
+
+
+@pytest.mark.parametrize(("text", "quote", "value", "recorded"), [
+    ("The roof is 30 degrees, actually make that 35 degrees.", "30 degrees", 30, False),
+    ("The roof is 30 degrees, actually make that 35 degrees.", "35 degrees", 35, True),
+    ("Das Dach hat 30 Grad, nein, 35 Grad.", "30 Grad", 30, False),
+    ("The roof is 35 degrees, actually quite steep.", "35 degrees", 35, True),
+])
+def test_number_corrected_later_in_the_same_turn_is_refused(text, quote, value, recorded):
+    store, report = _pitch_run("homeowner", text, value, quote=quote)
+    assert bool(store.facts) is recorded, report.dump()
+    if not recorded:
+        assert report.refused.get("corrected_in_turn") == 1
