@@ -138,8 +138,17 @@ def resolve_topic(
     eligible, auto_superseded = _correction_chains(topic, eligible, ctx, text_judge, catalog)
     superseded = sorted(set(explicit_superseded) | set(auto_superseded))
 
+    # `absenceIsLocal` (a balcony PV kit is out of a roof photo's frame): when someone states the system exists, photos
+    # that did not see it rank below that statement (decision D4: stated or stronger only, never a hedge or a guess)
+    local_absence = topic.absence_is_local and any(_says_present(f) for f in eligible)
+
+    def rank_of(f: Fact) -> tuple[float, str]:
+        if local_absence and _not_seen_on_photo(f):
+            return catalog.precedence.index("stated:other_present") + 0.5, "absent_observed:not_in_frame"
+        return precedence(f, catalog)
+
     ranked = sorted(
-        (_Ranked(f, *precedence(f, catalog), fact_time(f, ctx)) for f in eligible),
+        (_Ranked(f, *rank_of(f), fact_time(f, ctx)) for f in eligible),
         key=lambda r: (r.rank, -r.fact.confidence, math.inf if r.time is None else r.time, r.fact.id),
     )
     clusters: list[_Cluster] = []
@@ -167,10 +176,18 @@ def resolve_topic(
     winner = win.head.fact
     value, candidates = _cluster_value(topic, win)
     questions: list[OpenQuestion] = []
-    # a planner's edit settles the question: the losers stay in `opposing`, but there is nothing left to dispute
-    winning_sources = {_disagreement_source(m.fact) for m in win.members}
-    opposing_sources = {_disagreement_source(m.fact) for c in opposed for m in c.members}
-    cross_source = winner.source != "user" and any(a != b for a in winning_sources for b in opposing_sources)
+    # An observer (each speaker, each photo file, a voice note) disputes the claim only when its OWN strongest fact
+    # lost and it is another source than the winner's: evidence that agrees with the winner never creates a dispute,
+    # one speaker agreeing does not hide another (consultant 2, homeowner 3), one photo agreeing does not hide another
+    # photo, and talk's guess losing to talk's measurement is not photo vs talk (c-001: "six at least" vs "three
+    # sixty", with a photo estimate of 3). A planner's edit settles it.
+    disputing = _disputing(ranked, opposed, winner, ctx)
+    unseen = [f for f in disputing if local_absence and value is True and _not_seen_on_photo(f)]
+    disputing = [f for f in disputing if f not in unseen]  # "not in the frame" is no dispute of a stated system
+    # D2: a measurement beats estimates and hedges without a dispute (p-002: tape 6.20 m vs a photo estimate of 3 m)
+    measured_beats_guesses = (winner.kind == "measured" and bool(opposed)
+                              and all(m.fact.kind in GUESS_KINDS for c in opposed for m in c.members))
+    cross_source = winner.source != "user" and bool(disputing) and not measured_beats_guesses
     # points measured by different people or sources may be the same point measured twice: the lowest still wins
     # (the safe side), but the planner sees the other reading, as for any disagreement between sources
     if points and winner.source != "user" and len({_observer(m.fact, ctx) for c in points for m in c.members}) > 1:
@@ -218,6 +235,31 @@ def resolve_topic(
         claim.explanation = (
             f"{_fmt(value)} from {win.head.key} wins over {', '.join(_fmt(c.head.fact.value) + ' (' + c.head.key + ')' for c in others)}."
         )
+        if measured_beats_guesses:
+            claim.explanation += " A measurement beats an estimate or a hedge: kept in `opposing`, not a dispute."
+        if unseen:
+            files = sorted({e.file for f in unseen for e in f.evidence if e.file})
+            claim.explanation += (f" Not seen on {', '.join(files)}: a photo shows only its frame, so it does not "
+                                  "dispute a stated system.")
+
+    # D3: the speaker of a winning statement later hedged the opposite value ("No, we don't have panels." ... "I think
+    # it's still up there."): they took it back, so a person must confirm (a-001 #59/#60)
+    # A planner's edit beats everything (Refine relies on it): it settles a taken-back statement too
+    retraction = _retraction(topic, win, opposed, ctx, text_judge) if winner.source != "user" else None
+    if retraction is not None and _backed(topic, win):
+        # a photo or a measurement behind the winning value outweighs the hedge: the claim stays resolved, but the
+        # speaker's last word disagrees with it, so the planner sees the dispute
+        said_, hedged = retraction
+        claim.cross_source_disagreement = True
+        claim.explanation = ((claim.explanation or "") + f" The speaker later hedged \"{_quote(hedged)}\" against "
+                             f"their \"{_quote(said_)}\"; a photo or a measurement backs {_fmt(value)}.").strip()
+    elif retraction is not None:
+        said_, hedged = retraction
+        claim.status = "needs_human"
+        claim.explanation = ((claim.explanation or "") + f" The speaker took back \"{_quote(said_)}\" with a later hedge "
+                             f"(\"{_quote(hedged)}\"): confirm with the customer.").strip()
+        questions.append(_question(entity, topic, "low_quality", "consultant", claim.explanation, ctx, [win, *opposed]))
+        return claim, questions
 
     # "looked and it is not there" says nothing about a number or a text: no value to fill
     if value is None and topic.value_type != "bool":
@@ -388,6 +430,66 @@ def _resolve_multi(
         multi = _Cluster([_Ranked(f, 0.0, f.source, None) for f in eligible if f.kind != "absent_observed"])
         questions.append(_question(entity, topic, "conflict", "consultant", claim.explanation or "", ctx, [multi]))
     return claim, questions
+
+
+GUESS_KINDS = {"estimated", "hedged"}
+
+
+def _says_present(f: Fact) -> bool:
+    """A non-photo source states the system exists: stated or measured talk, or a planner edit (never a hedge)."""
+    return f.source != "photo" and f.value is True and (f.source == "user" or f.kind in {"stated", "measured"})
+
+
+def _not_seen_on_photo(f: Fact) -> bool:
+    return f.source == "photo" and f.kind == "absent_observed"
+
+
+def _disputing(ranked: list[_Ranked], opposed: list[_Cluster], winner: Fact, ctx: VisitContext) -> list[Fact]:
+    """Per observer, its strongest eligible fact (`ranked` is sorted strongest first), if that fact lost and comes
+    from another source than the winner (two speakers alone, or two photos alone, are no photo-vs-talk dispute)."""
+    lost = {fid for c in opposed for fid in c.fact_ids}
+    best: dict[str, Fact] = {}
+    for r in ranked:
+        best.setdefault(_dispute_observer(r.fact, ctx), r.fact)
+    return [f for f in best.values()
+            if f.id in lost and _disagreement_source(f) != _disagreement_source(winner)]
+
+
+def _dispute_observer(f: Fact, ctx: VisitContext) -> str:
+    """Who saw or said it, for disputes: each speaker (per recording), each photo file, else the source."""
+    if f.source == "talk":
+        return f"{_disagreement_source(f)}:{'|'.join(sorted(speaker_labels(f, ctx)))}"
+    if f.source == "photo":
+        return "photo:" + ",".join(sorted({e.file for e in f.evidence if e.file}))
+    return f.source
+
+
+def _backed(topic: Topic, win: _Cluster) -> bool:
+    """The winning value rests on more than talk: a measurement or a photo that shows it. A photo that did not see a
+    system that can be out of frame (`absenceIsLocal`) backs nothing."""
+    return any(
+        f.kind == "measured"
+        or (f.source == "photo" and not (topic.absence_is_local and _not_seen_on_photo(f)))
+        for f in (m.fact for m in win.members)
+    )
+
+
+def _retraction(topic: Topic, win: _Cluster, opposed: list[_Cluster], ctx: VisitContext,
+                text_judge: TextJudge | None) -> tuple[Fact, Fact] | None:
+    """(statement, hedge) when the speaker of a winning `stated` fact later hedged a value that disagrees with it.
+    The same value hedged again is no retraction; a stated correction is handled by the correction chain."""
+    for s in (m.fact for m in win.members if m.fact.kind == "stated" and m.fact.source == "talk"):
+        who, when = speaker_labels(s, ctx), fact_time(s, ctx)
+        for h in (m.fact for c in opposed for m in c.members if m.fact.kind == "hedged" and m.fact.source == "talk"):
+            h_time = fact_time(h, ctx)
+            later = when is not None and h_time is not None and h_time > when
+            if later and len(who) == 1 and speaker_labels(h, ctx) == who and not agree(topic, s, h, text_judge):
+                return s, h
+    return None
+
+
+def _quote(f: Fact) -> str:
+    return next((e.quote for e in f.evidence if e.quote), _fmt(f.value))
 
 
 def _second_object_hint(entity: Entity) -> str:

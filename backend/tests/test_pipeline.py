@@ -15,7 +15,7 @@ from copilot.photos import inspect as I
 from copilot.photos import slots as S
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis, PhotoQuality, TriagedBy, TriageVLM
-from copilot.pipeline import NOT_IMPLEMENTED, VisitInput, contract_errors, run_visit
+from copilot.pipeline import VisitInput, contract_errors, run_visit, sources_analysed
 
 CHECKLIST = REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json"
 needs_checklist = pytest.mark.skipif(not CHECKLIST.exists(), reason="run scripts/setup_data.py first")
@@ -66,13 +66,14 @@ def test_offline_run_is_contract_valid_and_saved(tmp_path):
     assert {"triage.json", "slots.json", "fact_store.json", "filled_checklist.json", "run.json"} <= names
     stages = {s["stage"]: s["status"] for s in res.run["stages"]}
     assert stages["ingest"] == stages["triage"] == stages["slots"] == "done"
-    assert all(stages[n] == "not_implemented" for n, _ in NOT_IMPLEMENTED)
+    # 7 item answering ran; offline nothing was analysed, so no Radio/Checkbox/Freetext item is claimed missing
+    assert stages["item_answering"] == "done" and res.analysed == set()
     assert stages["photo_facts"] == "skipped" and "inspect.json" not in names  # offline: no model, no photo facts
     # 8 grounding ran on the photo answers: every placed file is a photo of this visit, so nothing changed
     assert stages["grounding"] == "done" and "grounding.json" in names
     assert stages["flag_rules"] == "done"  # 9 flag rules ran on the (empty) Fact Store
     assert res.run["grounding"]["statusChanged"] == 0 and res.run["grounding"]["evidenceDropped"] == 0
-    # Only Image items are answered today, plus Signature items as needs_human (9 assembly); nothing else is invented.
+    # Offline: only Image items are answered, plus Signature items as needs_human (9 assembly); nothing else is invented.
     types = {i["type"] for i in res.filled["items"].values()}
     assert types == {"Image", "Signature"} and res.run["answeredItems"] == len(res.filled["items"])
     assert all(i["status"] == "needs_human" and i["value"] is None
@@ -141,3 +142,11 @@ def test_photo_flags_for_unusable_and_unclear_photos():
                                already_flagged={"other.jpg"})
     assert [f["id"].split("-")[1] for f in flags] == ["unusable", "unclear"]
     assert triage.photo_flags([pa("bad.jpg", "unusable")], already_flagged={"bad.jpg"}) == []
+
+
+def test_sources_analysed_from_the_stage_statuses():
+    done = [{"stage": "photo_facts", "status": "done", "inspected": 3}, {"stage": "transcript_facts", "status": "partial"}]
+    assert sources_analysed(done) == {"photo", "talk"}
+    assert sources_analysed([{"stage": "photo_facts", "status": "done", "inspected": 0}]) == set(), "no photo was read"
+    assert sources_analysed([{"stage": "photo_facts", "status": "skipped"},
+                             {"stage": "transcript_facts", "status": "skipped"}]) == set()

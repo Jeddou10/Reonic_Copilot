@@ -1522,33 +1522,75 @@
             {
               "id": "tr.kinds",
               "title": "Hedges, estimates and measurements kept apart",
-              "status": "todo",
-              "task": "C2"
+              "status": "partial",
+              "task": "C2",
+              "detail": "A hedge word before the quote turns stated/measured into hedged (capped, needs a human); a homeowner's measured needs a measuring word, else stated; the kind must be eligible for the topic. Estimated vs hedged still follows the model's label; live accuracy not measured.",
+              "files": [
+                "backend/src/copilot/transcript/analyst.py"
+              ],
+              "tests": [
+                "backend/tests/test_transcript_review_fixes.py",
+                "backend/tests/test_transcript_grounding_followups.py"
+              ],
+              "detect": {
+                "grep": "HEDGE = re.compile",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/65",
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.corrections",
               "title": "Corrections linked with supersedes (same speaker)",
               "status": "partial",
               "task": "C2",
-              "detail": "Links anchored corrections within a recording and recognizes selected localized cues; unresolved links and distinct passage points are held. No separate long-range search.",
-              "detect": {"grep": "def _correction_targets", "path": "backend/src/copilot/transcript/analyst.py"},
-              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "detail": "Links anchored corrections within a recording; a number corrected later in the same turn is refused; voice notes keep a correction in the sentence it corrects; one span read as two objects is disputed. No separate long-range search.",
+              "detect": {
+                "grep": "def _correction_targets",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "tests": [
+                "backend/tests/test_transcript_analyst.py",
+                "backend/tests/test_transcript_review_fixes.py",
+                "backend/tests/test_transcript_grounding_followups.py"
+              ],
               "updated": "2026-12-12"
             },
             {
               "id": "tr.wishes",
               "title": "Customer wishes kept apart from consultant proposals",
-              "status": "todo",
-              "task": "C2"
+              "status": "done",
+              "task": "C2",
+              "detail": "Wishes and customer topics only from the homeowner; proposals refused; a consultant's suggestion labelled stated/announced is refused.",
+              "files": [
+                "backend/src/copilot/transcript/analyst.py"
+              ],
+              "tests": [
+                "backend/tests/test_transcript_analyst.py",
+                "backend/tests/test_transcript_review_fixes.py"
+              ],
+              "detect": {
+                "grep": "consultant_suggestion",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/61",
+              "updated": "2026-12-12"
             },
             {
               "id": "tr.otherprop",
               "title": "Facts about other houses do not answer the visit",
               "status": "partial",
               "task": "C2",
-              "detail": "Non-visit scopes are withheld in V1. Full semantic scope accuracy has not been measured.",
-              "detect": {"grep": "unverified_scope_or_object", "path": "backend/src/copilot/transcript/analyst.py"},
-              "tests": ["backend/tests/test_transcript_analyst.py"],
+              "detail": "Non-visit scopes are withheld; other-property cues in English, German, French and Arabic, checked in the evidence and the context turn (neighbour-distance topics exempt, from the catalog). Full semantic scope accuracy not measured.",
+              "detect": {
+                "grep": "unverified_scope_or_object",
+                "path": "backend/src/copilot/transcript/analyst.py"
+              },
+              "tests": [
+                "backend/tests/test_transcript_analyst.py",
+                "backend/tests/test_transcript_review_fixes.py",
+                "backend/tests/test_transcript_grounding_followups.py"
+              ],
               "updated": "2026-12-12"
             },
             {
@@ -1771,6 +1813,9 @@
               "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/7",
               "updated": "2026-12-11"
             },
+            {"id": "fs.crosssource", "title": "An observer (speaker, photo file, voice note) disputes a claim only when its own strongest fact lost; a measurement over guesses is no dispute", "status": "done", "task": "C3", "detail": "Cross-Check rule A + D2: agreeing evidence never creates crossSourceDisagreement (c-001: the photo estimate agrees with the measured 3.60 m); a winning measured fact over losers that are only estimated or hedged stays undisputed with the losers in opposing (p-002: 6.20 m vs a photo estimate of 3 m).", "files": ["backend/src/copilot/fusion/resolve.py"], "tests": ["backend/tests/test_cross_check_rules.py"], "detect": {"grep": "def _disputing", "path": "backend/src/copilot/fusion/resolve.py"}, "updated": "2026-12-12"},
+            {"id": "fs.hedgeretract", "title": "A speaker hedging the opposite of their own statement leaves the claim to a human", "status": "done", "task": "C3", "detail": "Cross-Check D3 (a-001 #59/#60): 'No, we don't have panels.' then 'I think it's still up there.' -> needs_human with a consultant question. The same value hedged again changes nothing; a stated self-correction supersedes as before. A photo or a measurement behind the winner keeps it resolved, but disputed; a planner edit settles it.", "files": ["backend/src/copilot/fusion/resolve.py"], "tests": ["backend/tests/test_cross_check_rules.py"], "detect": {"grep": "def _retraction", "path": "backend/src/copilot/fusion/resolve.py"}, "updated": "2026-12-12"},
+            {"id": "fs.absencelocal", "title": "absenceIsLocal: photos that did not see a system do not dispute a stated one", "status": "done", "task": "C3", "detail": "Cross-Check rule B + D4 on pv_existing, solar_thermal and wallbox_existing presence (contracts/topics.json): a stated or measured 'it exists' (c-003: the balcony kit) outranks roof photos that saw nothing; hedges and guesses do not; the photos stay in opposing.", "files": ["backend/src/copilot/fusion/topics.py", "backend/src/copilot/fusion/resolve.py", "contracts/topics.json"], "tests": ["backend/tests/test_cross_check_rules.py"], "detect": {"grep": "absence_is_local", "path": "backend/src/copilot/fusion/topics.py"}, "updated": "2026-12-12"},
             {
               "id": "fs.voice",
               "title": "Voice-note quotes verified against their speech-to-text",
@@ -2356,45 +2401,89 @@
           "tasks": [
             "C4"
           ],
-          "description": "Checklist items answered from claims, never from raw model output.",
-          "paths": [],
+          "description": "Checklist items answered from claims, never from raw model output (copilot.answering).",
+          "paths": [
+            "backend/src/copilot/answering/"
+          ],
           "points": [
             {
               "id": "ans.choice",
               "title": "Radio and Checkbox from draft_for_item option ids",
-              "status": "todo",
-              "task": "C4"
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/answering/answer.py"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer.py"
+              ],
+              "detect": {
+                "grep": "def answer_items",
+                "path": "backend/src/copilot/answering/*.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "copilot.answering.answer_items inside pipeline.answer_and_check (rerun by refine). Several values for a Radio, or a value with no option -> needs_human. An answer resting only on photos that did not see something (absent_observed) -> needs_human, and such a side never wins a conflict. A Checkbox ticked from photos alone while the talk was not analysed -> needs_human."
             },
             {
               "id": "ans.freetext",
-              "title": "Freetext wording from claims, citing their evidence",
-              "status": "todo",
-              "task": "C4"
+              "title": "Freetext written by code from the claim values, citing their evidence",
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/answering/render.py"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer.py"
+              ],
+              "detect": {
+                "file": "backend/src/copilot/answering/render.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "No model wording (DECISIONS 2026-12-12): digits and ids exact, enum keys as words, units; unsure parts 'not confirmed', cited, asked as a follow-up."
             },
             {
               "id": "ans.alternatives",
-              "title": "Conflict alternatives: draft factIds turned into contract evidence and partIds",
-              "status": "todo",
+              "title": "Conflict alternatives with both sides' evidence (sides_for)",
+              "status": "done",
               "task": "C4",
-              "detail": "draft_for_item gives {topic, entity, source, factIds, value}; the FilledChecklist needs {source, value, partIds, evidence} (docs/OUTPUT_CONTRACT.md, Alternatives). Found by /fast_check on PR #8."
-            },
-            {
-              "id": "ans.schema",
-              "title": "Structured outputs generated from item types",
-              "status": "todo",
-              "task": "C4"
+              "files": [
+                "backend/src/copilot/fusion/items.py",
+                "backend/src/copilot/answering/answer.py"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer.py"
+              ],
+              "detect": {
+                "grep": "def sides_for",
+                "path": "backend/src/copilot/fusion/items.py"
+              },
+              "updated": "2026-12-12",
+              "detail": "fusion.items.sides_for groups a claim's facts by agreement and source (roles suggested / alternative / tied); ties get value null and every side as an alternative; top-level evidence holds both sides; note = claim.explanation."
             },
             {
               "id": "ans.unknown",
               "title": "Explicit unknown when sources are silent",
-              "status": "todo",
-              "task": "C4"
+              "status": "done",
+              "task": "C4",
+              "files": [
+                "backend/src/copilot/answering/answer.py"
+              ],
+              "tests": [
+                "backend/tests/test_item_answerer.py"
+              ],
+              "detect": {
+                "tests": "backend/tests/test_item_answerer.py",
+                "min": 10
+              },
+              "updated": "2026-12-12",
+              "detail": "missing with a note on who could answer, only when every source of the item's topics was analysed; otherwise the item is left out (cache-only runs without transcript facts)."
             },
             {
               "id": "ans.segment",
-              "title": "One LLM call per segment, only for Freetext and items without topics",
+              "title": "Model call only to map reworded items to a title hint (cut for now)",
               "status": "todo",
-              "task": "C4"
+              "task": "C4",
+              "detail": "Freetext wording by a model was rejected; the closed-set hint proposer (docs/research/item-answerer.md step 3) is cut until after the freeze (supervisor D5)."
             }
           ]
         },
@@ -2715,7 +2804,8 @@
                 "backend/tests/test_flag_rules.py"
               ],
               "updated": "2026-12-12"
-            }
+            },
+            {"id": "fl.unlinked", "title": "Photo-vs-talk disputes on topics no item asks are flagged on the same kind of item", "status": "done", "task": "C5", "detail": "Generic conflict flag: a crossSourceDisagreement on an unlinked topic (c-001: 2 collectors on the photos, 'Three.' said) goes on the in-scope items of the same entity type (the Solar thermal item), with evidence from both sides. Photo-vs-photo ties and kinds no item asks about stay quiet.", "files": ["backend/src/copilot/flags/rules.py"], "tests": ["backend/tests/test_flag_rules.py"], "detect": {"grep": "def _items_by_entity_type", "path": "backend/src/copilot/flags/rules.py"}, "updated": "2026-12-12"}
           ]
         },
         {
@@ -3029,7 +3119,7 @@
               "title": "Run all stages in order for one visit",
               "status": "partial",
               "task": "A3",
-              "detail": "Stages 1-4 and 8 run for real (4 = photo facts, skipped in offline mode; 8 = grounding verifier); 5-7 and the flag rules (transcript facts, item answering, flag rules) are listed as not_implemented in run.json, never faked. Only Image items are answered.",
+              "detail": "Run order: ingest, transcript facts (5, before photo slots so a product declined in talk makes its photo slots not applicable), triage, slots, photo facts, flag rules, grounding, assembly; refine (10) reruns only what changed. Item answering (7, C4) is listed as not_implemented in run.json, never faked, so Radio, Checkbox and Freetext items stay unanswered.",
               "detect": {
                 "grep": "NOT_IMPLEMENTED",
                 "path": "backend/src/copilot/pipeline.py"
