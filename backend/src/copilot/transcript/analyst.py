@@ -55,6 +55,10 @@ CORRECTED_AFTER = re.compile(r"(?:\b(?:correction|sorry|i mean|actually|make tha
                              r"je veux dire|plutôt)\b|\bno[,!.]|" + LOCAL_CORRECTION + r").*?\d",
                              re.IGNORECASE | re.DOTALL)
 HEDGE_WINDOW = 60
+CONTEXT_MAX_SEGMENTS = 3
+"""A context turn further than this many segments from the evidence is not about the same moment."""
+MEASURE_CUE = re.compile(r"\b(?:measur\w*|laser|tape|ruler|gemessen|messe\w*|mess\w*|zollstock|maßband|massband|"
+                         r"mesur\w*|mètre ruban|قياس|قست|قسنا|بالمتر)", re.IGNORECASE)
 METER_ID_CUE = re.compile(r"\b(?:meter\s+(?:cabinet\s+)?(?:number|id)|zählernummer|zählerschranknummer)\b",
                           re.IGNORECASE)
 LIGHTING = re.compile(r"\b(?:beleuchtung\w*|leuchten?|lighting|lux|éclairage|إضاءة|الإضاءة|لوكس)\b", re.IGNORECASE)
@@ -88,6 +92,7 @@ class Grounded:
     offset: int
     old: tuple[Turn, int] | None
     model: str
+    context: Turn | None = None
 
 
 def _speaker_sample(meeting: list[Turn]) -> list[Turn]:
@@ -136,7 +141,8 @@ def _map_roles(meeting: list[Turn], store: FactStore, llm: LLM, report: Transcri
 
 def _topics(store: FactStore) -> dict:
     return {t.key: {"type": t.value_type, "entity": t.entity, "unit": t.unit, "values": t.values,
-                    "special": t.special, "kinds": t.eligible_kinds, "notes": t.notes}
+                    "special": t.special, "kinds": t.eligible_kinds, "notes": t.notes,
+                    "about_neighbours": _about_neighbours(t)}
             for t in store.catalog.topics.values() if "talk" in t.sources and not t.personal_data}
 
 
@@ -153,6 +159,9 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
         report.refused["unverified_scope_or_object"] += 1
     elif not support or (c.context and not context):
         report.refused["invalid_quote_or_reference"] += 1
+    elif context and (abs(context[0].index - support[0].index) > CONTEXT_MAX_SEGMENTS
+                      or roles.get(context[0].speaker) not in {"consultant", "homeowner", "other_present"}):
+        report.refused["context_out_of_reach"] += 1
     else:
         turn, offset = support
         role = roles.get(turn.speaker)
@@ -161,7 +170,7 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
         elif (c.kind == "proposal" or c.kind not in topic["kinds"]
               or ((c.kind == "wish" or topic["entity"] == "customer") and role != "homeowner")):
             report.refused["unsupported_kind"] += 1
-        elif ((c.topic != "hp_outdoor.distance_to_neighbour_m"
+        elif ((not topic["about_neighbours"]
                and any(OTHER_PROPERTY.search(t.text) for t in (turn, context and context[0]) if t))
               or (topic["unit"] in {"kW", "kWh", "kWp"} and LIGHTING.search(turn.text))):
             report.refused["scope_needs_review"] += 1
@@ -180,11 +189,26 @@ def _ground(candidate: FactCandidate, allowed: dict[str, Turn], roles: dict[str,
             report.refused["quantity_needs_locale_review"] += 1
         elif topic["type"] == "number" and isinstance(c.value, bool):
             report.refused["invalid_value"] += 1
+        elif (c.kind == "measured" and role != "consultant" and "stated" not in topic["kinds"]
+              and not _measured(turn, context)):
+            report.refused["measurement_unverified"] += 1
         else:
             if c.kind in {"stated", "measured"} and HEDGE.search(_near(turn.text, offset, c.evidence.quote)):
                 c = c.model_copy(update={"kind": "hedged"})  # a guess is capped like one (fusion KIND_CAPS)
-            return Grounded(c, f"{topic['entity']}:{c.object_key}", turn, offset, old, model)
+            elif c.kind == "measured" and role != "consultant" and not _measured(turn, context):
+                c = c.model_copy(update={"kind": "stated"})  # nobody said it was measured
+            return Grounded(c, f"{topic['entity']}:{c.object_key}", turn, offset, old, model,
+                            context[0] if context else None)
     return None
+
+
+def _about_neighbours(topic) -> bool:
+    """Topics whose subject is the neighbours (distance to the next house) may name them."""
+    return "neighbo" in topic.key.lower()
+
+
+def _measured(turn: Turn, context: tuple[Turn, int] | None) -> bool:
+    return bool(MEASURE_CUE.search(turn.text) or (context and MEASURE_CUE.search(context[0].text)))
 
 
 def _near(text: str, offset: int, quote: str) -> str:
@@ -272,6 +296,17 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
         key = (fact.turn.index, fact.turn.start, fact.entity, c.topic, fact.offset if topic.multi else 0)
         groups[key][(c.kind, type(c.value), c.value, c.unit)].append(fact)
 
+    # One quoted span read as two different objects (main roof and garage roof) is not two facts.
+    span_entities: dict[tuple, set[str]] = defaultdict(set)
+    for key, group in groups.items():
+        for variants in group.values():
+            for g in variants:
+                span_entities[(g.turn.ref, g.offset, g.candidate.topic)].add(g.entity)
+    for (_, _, topic_key), entities in span_entities.items():
+        if len(entities) > 1:
+            report.refused["disputed_object"] += 1
+            held.update((e, topic_key) for e in entities)
+
     selected: list[Grounded] = []
     for key in sorted(groups):
         group = groups[key]
@@ -323,7 +358,8 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
             report.refused["unverified_correction"] += 1
             continue
         evidence = Evidence(type="voice_note" if source else "transcript", file=source,
-                            segments=[turn.index], time=turn.time, quote=turn.text)
+                            segments=[turn.index], time=turn.time, quote=turn.text,
+                            note=_context_note(g.context, turn))
         result = store.record_fact(FactIn(topic=c.topic, entity=g.entity, kind=c.kind, value=c.value, unit=c.unit,
                                           evidence=[evidence], supersedes=supersedes,
                                           extracted_by=ExtractedBy(stage="transcript_analyst", model=g.model,
@@ -334,6 +370,13 @@ def _commit(source: str | None, facts: list[Grounded], store: FactStore, report:
                 report.recorded.append(result.fact_id)
         else:
             report.refused["fact_store_rejected" if result.fact_id else "fact_store_refused"] += 1
+
+
+def _context_note(context: Turn | None, turn: Turn) -> str | None:
+    """The turn that made the quote meaningful (the question before a bare "35"), kept with the evidence."""
+    if context is None or context.ref == turn.ref:
+        return None
+    return f"context segment {context.index} ({context.speaker}): {context.text}"
 
 
 def run(store: FactStore, llm: LLM, *, cache_only: bool = False) -> TranscriptReport:
