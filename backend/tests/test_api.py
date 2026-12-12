@@ -31,6 +31,10 @@ CHECKLIST = {"type": "h360Offer", "blocks": [{"name": "B", "segments": [{"name":
     {"id": "t1", "type": "Title", "title": "Roof"},
     {"id": "r1", "type": "Radio", "title": "Roof type", "parts": [{"id": "p1", "text": "Tile"},
                                                                 {"id": "p2", "text": "Slate"}]},
+    {"id": "i1", "type": "Image", "title": "Scaffolding area", "parts": [  # a title the slot map knows
+        {"id": "ip1", "title": "Scaffolding area on every side of the house that needs it",
+         "allowedAttachmentType": "Image", "maxAttachments": 3}]},
+    {"id": "s1", "type": "Signature", "title": "Customer signature", "parts": [{"id": "sp1", "title": "Sign"}]},
 ]}]}]}
 
 
@@ -360,6 +364,239 @@ def test_real_upload_of_c001_matches_the_offline_pipeline(tmp_path):
            {k: (v["status"], v.get("value")) for k, v in want.items()}
 
 
+# ------------------------------------------------------------------------------------------------ PR 2: refine
+
+class GatedRun:
+    """The real offline pipeline; once `gate` is cleared every later run waits for it (a run in progress)."""
+
+    def __init__(self):
+        self.gate = threading.Event()
+        self.gate.set()
+        self.started = threading.Event()
+
+    def __call__(self, visit, *, mode, max_usd, out_root):
+        self.started.set()
+        self.gate.wait(10)
+        return pipeline.run_visit(visit, mode=mode, max_usd=max_usd, out_root=out_root)
+
+
+class SpyRefine:
+    """The real refine, recording max_usd and mode of every call."""
+
+    def __init__(self):
+        self.calls: list[dict] = []
+
+    def __call__(self, prev, edits, photos, *, mode, max_usd, out_root):
+        from copilot.refine import refine
+
+        self.calls.append({"edits": len(edits), "photos": [p.name for p in photos], "mode": mode, "max_usd": max_usd})
+        return refine(prev, edits, photos, mode=mode, max_usd=max_usd, out_root=out_root)
+
+
+def ran(tmp_path: Path, visit_id: str = "v1", **kw) -> TestClient:
+    """An app with one visit that has an offline result."""
+    c = make(tmp_path, **kw)
+    assert upload(c, visit_id).status_code == 201
+    assert c.post(f"/api/visits/{visit_id}/run?wait=true").json()["status"] == "done"
+    return c
+
+
+def edits_log(tmp_path: Path, visit_id: str = "v1") -> list[dict]:
+    path = tmp_path / "out" / "visits" / visit_id / "edits.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def test_patch_radio_item(tmp_path):
+    spy = SpyRefine()
+    c = ran(tmp_path, refine_fn=spy)
+    r = c.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p2"]}, "note": "seen"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["item"]["status"] == "filled" and body["item"]["value"]["partIds"] == ["p2"]
+    assert body["item"]["evidence"][0]["type"] == "user" and body["item"]["evidence"][0]["author"] == "Planner"
+    assert body["refine"]["summary"]["edits"] == 1 and body["costSafety"]["newSpendUsd"] == 0
+    assert pipeline.contract_errors(body["filled"]) == []
+    assert c.get("/api/visits/v1/result").json()["filled"]["items"]["r1"]["value"]["partIds"] == ["p2"]
+    assert spy.calls[-1]["max_usd"] == 0 and spy.calls[-1]["mode"] == "offline"
+    assert [e["edits"][0]["itemId"] for e in edits_log(tmp_path)] == ["r1"]
+    second = c.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p1"]}})
+    item = second.json()["item"]
+    assert item["value"]["partIds"] == ["p1"] and item["history"][-1]["value"]["partIds"] == ["p2"]
+
+
+def test_patch_not_applicable_and_freetext_shape(tmp_path):
+    c = ran(tmp_path)
+    r = c.patch("/api/visits/v1/items/i1", json={"author": "Planner", "status": "not_applicable"})
+    assert r.status_code == 200 and r.json()["item"]["status"] == "not_applicable"
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"author": "Planner", "value": {"partIds": ["nope"]}}, "option ids not in this item"),
+    ({"author": "Planner", "value": {"partIds": ["p1", "p2"]}}, "exactly one option"),
+    ({"value": {"partIds": ["p1"]}}, "author"),
+])
+def test_bad_edit_is_422_and_changes_nothing(tmp_path, body, reason):
+    c = ran(tmp_path)
+    before = c.get("/api/visits/v1/result").json()["filled"]["items"]
+    r = c.patch("/api/visits/v1/items/r1", json=body)
+    assert r.status_code == 422, r.text
+    assert reason in r.json()["detail"]["rejected"][0]["reason"]
+    assert c.get("/api/visits/v1/result").json()["filled"]["items"] == before
+    assert edits_log(tmp_path) == []
+
+
+def test_signature_edit_is_422(tmp_path):
+    r = ran(tmp_path).patch("/api/visits/v1/items/s1", json={"author": "Planner", "value": {"text": "x"}})
+    assert r.status_code == 422 and "signed on the device" in r.json()["detail"]["rejected"][0]["reason"]
+
+
+def test_patch_unknown_visit_item_no_result_and_unknown_field(tmp_path):
+    c = make(tmp_path)
+    edit = {"author": "Planner", "value": {"partIds": ["p1"]}}
+    assert c.patch("/api/visits/nope/items/r1", json=edit).status_code == 404
+    upload(c, "v1")
+    r = c.patch("/api/visits/v1/items/r1", json=edit)
+    assert r.status_code == 409 and r.json()["detail"]["status"] == "created"
+    c.post("/api/visits/v1/run?wait=true")
+    assert c.patch("/api/visits/v1/items/nope", json=edit).status_code == 404
+    assert c.patch("/api/visits/v1/items/r1", json={**edit, "partIds": ["p1"]}).status_code == 422  # typo'd shape
+
+
+def test_edits_and_photos_are_409_while_a_run_is_in_progress(tmp_path):
+    gated = GatedRun()
+    c = ran(tmp_path, run_fn=gated)
+    gated.gate.clear()
+    gated.started.clear()
+    assert c.post("/api/visits/v1/run").status_code == 202
+    assert gated.started.wait(5)
+    r = c.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p1"]}})
+    assert r.status_code == 409
+    assert c.post("/api/visits/v1/photos", files=[("photos", ("new.jpg", jpeg(50), "image/jpeg"))]).status_code == 409
+    gated.gate.set()
+    c.app.state.visits.wait("v1", timeout=10)
+    assert c.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p1"]}}).status_code == 200
+
+
+def test_refine_spend_switch(tmp_path):
+    spy = SpyRefine()
+    c = ran(tmp_path, refine_fn=spy)
+    edit = {"author": "Planner", "value": {"partIds": ["p1"]}}
+    assert c.patch("/api/visits/v1/items/r1", json={**edit, "maxUsd": 1}).status_code == 403
+    assert c.post("/api/visits/v1/photos", data={"maxUsd": "1"},
+                  files=[("photos", ("new.jpg", jpeg(50), "image/jpeg"))]).status_code == 403
+    assert spy.calls == []
+    on = make(tmp_path, refine_fn=spy, spend_allowed_usd=2.0)
+    on.get("/api/visits/v1")  # touching it rebuilds the result after the "restart"
+    on.app.state.visits.wait("v1", timeout=10)
+    assert on.patch("/api/visits/v1/items/r1", json={**edit, "maxUsd": 3}).status_code == 422
+    assert on.patch("/api/visits/v1/items/r1", json={**edit, "maxUsd": 1}).status_code == 200
+    assert spy.calls[-1]["max_usd"] == 1
+
+
+def test_add_photo_into_a_slot(tmp_path):
+    spy = SpyRefine()
+    c = ran(tmp_path, refine_fn=spy)
+    r = c.post("/api/visits/v1/photos", data={"itemId": "i1", "partId": "ip1", "author": "Planner"},
+               files=[("photos", ("scaffold.jpg", jpeg(50), "image/jpeg"))])
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["files"] == ["scaffold.jpg"] and body["refine"]["newPhotos"] == ["scaffold.jpg"]
+    assert body["item"]["value"]["slots"]["ip1"] == ["scaffold.jpg"] and body["item"]["status"] == "filled"
+    assert spy.calls[-1]["max_usd"] == 0
+    assert c.get("/api/visits/v1/photos/scaffold.jpg").content == jpeg(50)
+    assert "scaffold.jpg" in c.get("/api/visits/v1").json()["photos"]
+    # a second photo is appended to the slot's current files
+    r2 = c.post("/api/visits/v1/photos", data={"itemId": "i1", "partId": "ip1", "author": "Planner"},
+                files=[("photos", ("scaffold2.jpg", jpeg(51), "image/jpeg"))])
+    assert r2.json()["item"]["value"]["slots"]["ip1"] == ["scaffold.jpg", "scaffold2.jpg"]
+    assert len(edits_log(tmp_path)) == 2
+
+
+def test_add_photo_without_a_slot_and_name_collision(tmp_path):
+    c = ran(tmp_path)
+    r = c.post("/api/visits/v1/photos", files=[("photos", ("IMG_1.jpg", jpeg(60), "image/jpeg")),
+                                               ("photos", ("extra.png", jpeg(61), "image/png"))])
+    assert r.status_code == 200, r.text
+    assert r.json()["files"] == ["IMG_1_2.jpg", "extra.jpg"]  # renamed: taken name; suffix fits the content
+    assert r.json()["item"] is None
+
+
+def test_add_photo_refusals(tmp_path):
+    c = ran(tmp_path)
+    same = c.post("/api/visits/v1/photos", files=[("photos", ("copy.jpg", jpeg(2), "image/jpeg"))])
+    assert same.status_code == 409 and "IMG_2.jpg" in same.json()["detail"]
+    bad = c.post("/api/visits/v1/photos", files=[("photos", ("notes.jpg", b"plain text", "image/jpeg"))])
+    assert bad.status_code == 422 and "notes.jpg" in " ".join(bad.json()["detail"]["problems"])
+    assert c.post("/api/visits/v1/photos").status_code == 422  # no photo
+    half = c.post("/api/visits/v1/photos", data={"itemId": "i1"}, files=[("photos", ("a.jpg", jpeg(70), "image/jpeg"))])
+    assert half.status_code == 422
+    unknown = c.post("/api/visits/v1/photos", data={"itemId": "zz", "partId": "ip1"},
+                     files=[("photos", ("a.jpg", jpeg(70), "image/jpeg"))])
+    assert unknown.status_code == 404
+    wrong_slot = c.post("/api/visits/v1/photos", data={"itemId": "i1", "partId": "nope"},
+                        files=[("photos", ("a.jpg", jpeg(70), "image/jpeg"))])
+    assert wrong_slot.status_code == 422 and "not a part of this item" in wrong_slot.json()["detail"]["rejected"][0]["reason"]
+    assert c.get("/api/visits/v1/photos/a.jpg").status_code == 404  # a refused upload leaves nothing behind
+    assert edits_log(tmp_path) == []
+
+
+def test_checklist_and_transcript_gets(tmp_path):
+    c = make(tmp_path)
+    upload(c, "v1")
+    assert c.get("/api/visits/v1/checklist").json() == CHECKLIST
+    assert c.get("/api/visits/v1/transcript").json() == SEGMENTS
+    upload(c, "v2", transcript=None)
+    assert c.get("/api/visits/v2/transcript").status_code == 404
+    assert c.get("/api/visits/nope/checklist").status_code == 404
+
+
+def test_rerun_and_restart_replay_edits_and_photos(tmp_path):
+    c = ran(tmp_path)
+    c.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p2"]}})
+    c.post("/api/visits/v1/photos", data={"itemId": "i1", "partId": "ip1", "author": "Planner"},
+           files=[("photos", ("scaffold.jpg", jpeg(50), "image/jpeg"))])
+    items = c.get("/api/visits/v1/result").json()["filled"]["items"]
+    assert c.post("/api/visits/v1/run?wait=true").json()["status"] == "done"  # a new run keeps the planner's edits
+    again = c.get("/api/visits/v1/result").json()["filled"]["items"]
+    assert {k: (v["status"], v.get("value")) for k, v in again.items()} == \
+           {k: (v["status"], v.get("value")) for k, v in items.items()}
+
+    second = make(tmp_path)
+    assert second.get("/api/visits").json()[0]["edits"] == 2
+    second.get("/api/visits/v1")
+    second.app.state.visits.wait("v1", timeout=20)
+    rebuilt = second.get("/api/visits/v1/result").json()
+    assert {k: (v["status"], v.get("value")) for k, v in rebuilt["filled"]["items"].items()} == \
+           {k: (v["status"], v.get("value")) for k, v in items.items()}
+    assert second.get("/api/visits/v1/photos/scaffold.jpg").status_code == 200
+    assert rebuilt["run"]["warnings"] == [w for w in rebuilt["run"]["warnings"] if "replay" not in w]
+
+
+def test_cost_safety_reports_refused_photos_and_keeps_the_transcript_state():
+    from copilot.api.schemas import cost_safety
+
+    run = {"mode": "cascade", "maxUsd": 0.0, "llm": {"calls": 3, "cacheHits": 1, "newSpendUsd": 0.0},
+           "photos": {"modelFailed": ["new.jpg"]}, "photoFacts": {"failed": ["new.jpg"]},
+           "stages": [{"stage": "transcript_facts", "status": "reused"}],
+           "baseTranscriptStage": {"stage": "transcript_facts", "status": "partial", "errors": 2}, "voiceNotes": []}
+    cs = cost_safety(run)
+    assert cs["complete"] is False and cs["refused"]["photos"] == ["new.jpg"] and cs["refused"]["transcript"]
+    assert "spending is off" in cs["message"] and "1 photo" in cs["message"]
+
+
+@needs_raw
+def test_c001_listed_building_edit_adds_a_flag(tmp_path):
+    c = make(tmp_path)
+    c.post("/api/visits/from-testcase/c-001-hoffmann-heatpump")
+    c.post("/api/visits/c-001-hoffmann-heatpump/run?wait=true")
+    checklist = c.get("/api/visits/c-001-hoffmann-heatpump/checklist").json()
+    item = next(i for b in checklist["blocks"] for s in b["segments"] for i in s["items"]
+                if i.get("title", "").startswith("Is the building listed") and i["type"] == "Radio")
+    yes = next(p["id"] for p in item["parts"] if p["text"].strip().lower() == "yes")
+    r = c.patch(f"/api/visits/c-001-hoffmann-heatpump/items/{item['id']}",
+                json={"author": "Planner", "value": {"partIds": [yes]}})
+    assert r.status_code == 200, r.text
+    assert r.json()["refine"]["flagsAdded"] and r.json()["refine"]["summary"]["storeCorrections"] == 1
 # ------------------------------------------------------------------ review of PR 1 (minor findings)
 
 
@@ -384,3 +621,152 @@ def test_rebuild_uses_the_mode_of_the_original_run(tmp_path):
     second.get("/api/visits/v1")
     second.app.state.visits.wait("v1", timeout=20)
     assert seen == ["model", "model"]
+
+
+# ------------------------------------------------------------------------------------------------ PR 2 review fixes
+
+@pytest.mark.parametrize("value", ["nan", "NaN", "inf", "-inf", "-1"])
+def test_non_finite_max_usd_is_refused_everywhere(tmp_path, value):
+    spy = SpyRefine()
+    c = ran(tmp_path, refine_fn=spy, spend_allowed_usd=2.0)
+    r = c.post("/api/visits/v1/photos", data={"maxUsd": value}, files=[("photos", ("n.jpg", jpeg(80), "image/jpeg"))])
+    assert r.status_code == 422, (value, r.text)
+    js = {"nan": "NaN", "NaN": "NaN", "inf": "Infinity", "-inf": "-Infinity", "-1": "-1"}[value]
+    patch = c.patch("/api/visits/v1/items/r1", content=f'{{"author": "P", "value": {{"partIds": ["p1"]}}, "maxUsd": {js}}}',
+                    headers={"Content-Type": "application/json"})
+    run = c.post("/api/visits/v1/run", content=f'{{"maxUsd": {js}}}', headers={"Content-Type": "application/json"})
+    assert patch.status_code == 422 and run.status_code == 422
+    assert patch.json()["detail"] and run.json()["detail"]  # the error echoes the value as text, no 500
+    assert spy.calls == []
+
+
+def test_spend_check_refuses_non_finite_values_itself():
+    """The shared spend check (not only the request models) refuses NaN: NaN > 0 and NaN > cap are both False."""
+    from fastapi import HTTPException
+
+    from copilot.api import spend_check
+
+    for bad, allowed in [(float("nan"), 0.0), (float("nan"), 2.0), (float("inf"), 2.0), (-1.0, 2.0)]:
+        with pytest.raises(HTTPException) as err:
+            spend_check(bad, allowed)
+        assert err.value.status_code == 422
+    with pytest.raises(HTTPException) as err:
+        spend_check(1.0, 0.0)
+    assert err.value.status_code == 403
+    spend_check(0.0, 0.0)
+    spend_check(1.0, 2.0)
+
+
+class PaidRun:
+    """The offline pipeline, reporting a paid run's llm block (5 calls, $0.50)."""
+
+    def __call__(self, visit, *, mode, max_usd, out_root):
+        res = pipeline.run_visit(visit, mode="offline", max_usd=max_usd, out_root=out_root)
+        res.run = {**res.run, "mode": mode, "llm": {"calls": 5, "cacheHits": 3, "newSpendUsd": 0.5}}
+        return res
+
+
+class PaidRefine(SpyRefine):
+    """The real refine (offline), reporting 2 calls and $0.25 per call."""
+
+    def __call__(self, prev, edits, photos, *, mode, max_usd, out_root):
+        new, report = super().__call__(prev, edits, photos, mode="offline", max_usd=max_usd, out_root=out_root)
+        new.run = {**new.run, "llm": {"calls": 2, "cacheHits": 1, "newSpendUsd": 0.25}}
+        return new, report
+
+
+def test_rerun_counts_replay_calls_and_shares_the_budget(tmp_path):
+    spy = PaidRefine()
+    c = make(tmp_path, run_fn=PaidRun(), refine_fn=spy, spend_allowed_usd=2.0)
+    upload(c, "v1")
+    c.post("/api/visits/v1/run?wait=true")
+    c.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p2"]}})
+    c.patch("/api/visits/v1/items/i1", json={"author": "Planner", "status": "not_applicable"})
+    spy.calls.clear()
+    s = c.post("/api/visits/v1/run?wait=true", json={"maxUsd": 1}).json()
+    assert [call["max_usd"] for call in spy.calls] == [0.5, 0.25]  # what is left of maxUsd 1 after the run, then line 1
+    assert s["run"]["llm"] == {"calls": 9, "cacheHits": 5, "newSpendUsd": 1.0}
+    cs = c.get("/api/visits/v1/result").json()["costSafety"]
+    assert cs["calls"] == 9 and cs["newSpendUsd"] == 1.0 and cs["maxUsd"] == 1
+
+
+def test_corrupt_edit_log_line_is_skipped_not_fatal(tmp_path):
+    c = ran(tmp_path)
+    c.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p2"]}})
+    log_path = tmp_path / "out" / "visits" / "v1" / "edits.jsonl"
+    with log_path.open("a", encoding="utf-8") as f:
+        f.write('{"at": "cut off mid-wri')  # a crash while writing: no newline
+    second = make(tmp_path)  # must not raise
+    assert second.get("/api/visits").json()[0]["edits"] == 1
+    second.get("/api/visits/v1")
+    second.app.state.visits.wait("v1", timeout=20)
+    res = second.get("/api/visits/v1/result").json()
+    assert res["filled"]["items"]["r1"]["value"]["partIds"] == ["p2"]
+    assert any("line 2 of edits.jsonl is unreadable" in w for w in res["run"]["warnings"])
+    # the next accepted edit starts on its own line, so it is readable
+    assert second.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p1"]}}).status_code == 200
+    assert [line["edits"][0]["value"]["partIds"] for line in second.app.state.visits.edit_log("v1")[0]] == [["p2"], ["p1"]]
+
+
+def test_photo_slot_is_logged_as_an_append_and_resolved_on_the_current_result(tmp_path):
+    from copilot.api.state import resolve_append
+
+    c = ran(tmp_path)
+    c.post("/api/visits/v1/photos", data={"itemId": "i1", "partId": "ip1", "author": "Planner"},
+           files=[("photos", ("scaffold.jpg", jpeg(50), "image/jpeg"))])
+    line = edits_log(tmp_path)[0]
+    assert line["edits"] == [] and line["append"] == {"itemId": "i1", "partId": "ip1", "files": ["scaffold.jpg"]}
+    assert line["author"] == "Planner"
+    # resolved on whatever the current result has in that slot (e.g. a later run placed IMG_1.jpg there)
+    later = SimpleNamespace(filled={"items": {"i1": {"value": {"slots": {"ip1": ["IMG_1.jpg"]}}}}})
+    edit = resolve_append(later, line["append"], "Planner")
+    assert edit["value"] == {"slots": {"ip1": ["IMG_1.jpg", "scaffold.jpg"]}} and edit["author"] == "Planner"
+    empty = SimpleNamespace(filled={"items": {}})
+    assert resolve_append(empty, line["append"], "P")["value"] == {"slots": {"ip1": ["scaffold.jpg"]}}
+
+
+def test_edits_use_the_mode_of_the_latest_run(tmp_path):
+    spy = SpyRefine()
+    c = make(tmp_path, mode="cascade", refine_fn=spy)  # make_llm raises: only an offline run can work
+    upload(c, "v1")
+    assert c.post("/api/visits/v1/run?wait=true", json={"mode": "offline"}).json()["status"] == "done"
+    assert c.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p1"]}}).status_code == 200
+    assert spy.calls[-1]["mode"] == "offline"
+
+
+def test_author_and_note_have_length_limits(tmp_path):
+    c = ran(tmp_path)
+    assert c.patch("/api/visits/v1/items/r1", json={"author": "A" * 81, "value": {"partIds": ["p1"]}}).status_code == 422
+    assert c.patch("/api/visits/v1/items/r1", json={"author": "A", "note": "n" * 2001,
+                                                     "value": {"partIds": ["p1"]}}).status_code == 422
+    r = c.post("/api/visits/v1/photos", data={"author": "A" * 81}, files=[("photos", ("x.jpg", jpeg(90), "image/jpeg"))])
+    assert r.status_code == 422
+    assert c.patch("/api/visits/v1/items/r1", json={"author": "A" * 80, "note": "n" * 2000,
+                                                     "value": {"partIds": ["p1"]}}).status_code == 200
+
+
+def test_edit_response_is_one_snapshot(tmp_path):
+    c = ran(tmp_path)
+    r = c.patch("/api/visits/v1/items/r1", json={"author": "Planner", "value": {"partIds": ["p2"]}}).json()
+    res = c.get("/api/visits/v1/result").json()
+    assert r["filled"] == res["filled"] and r["costSafety"] == r["run"]["costSafety"] and r["status"] == "done"
+
+
+def test_lost_added_photo_drops_out_and_is_reported_once(tmp_path):
+    c = ran(tmp_path)
+    r = c.post("/api/visits/v1/photos", data={"itemId": "i1", "partId": "ip1", "author": "Planner"},
+               files=[("photos", ("scaffold.jpg", jpeg(50), "image/jpeg"))])
+    assert r.status_code == 200
+    Path(edits_log(tmp_path)[0]["photos"][0]).unlink()
+    second = make(tmp_path)
+    assert "scaffold.jpg" not in second.get("/api/visits/v1").json()["photos"]
+    second.app.state.visits.wait("v1", timeout=20)
+    warnings = [w for w in second.get("/api/visits/v1/result").json()["run"]["warnings"] if "scaffold.jpg" in w]
+    assert len(warnings) == 1, warnings
+
+
+def test_two_identical_photos_in_one_request(tmp_path):
+    c = ran(tmp_path)
+    r = c.post("/api/visits/v1/photos", files=[("photos", ("a.jpg", jpeg(95), "image/jpeg")),
+                                               ("photos", ("b.jpg", jpeg(95), "image/jpeg"))])
+    assert r.status_code == 422 and "a.jpg and b.jpg are the same photo" in r.json()["detail"]["problems"][0]

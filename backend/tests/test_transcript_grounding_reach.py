@@ -284,14 +284,49 @@ def test_an_object_correction_still_needs_a_correction_word_and_its_old_fact():
 
 
 
-def test_a_far_revision_whose_earlier_answer_is_no_fact_is_refused():
-    """The chain question -> answer -> revision needs the answer as a recorded fact on the same topic."""
-    segments = [INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."), ("H", "Two building sites running."),
-                ("H", "Let's be realistic. Two, three months from now.")]
-    store, report = _run(segments, [
-        candidate(6, "Two, three months from now.", topic="customer.timeline", value="2_3_months", kind="wish",
-                  context=anchor(2, "When would you want it done?"), replaces=anchor(3, "As soon as possible."))])
-    assert not store.facts and report.refused["unverified_correction"] == 1
+def _revision(segments, answer_at=3):
+    return _run(segments, [
+        candidate(len(segments) - 1, "Two, three months from now", topic="customer.timeline", value="2_3_months",
+                  kind="wish", context=anchor(2, "When would you want it done?"),
+                  replaces=anchor(answer_at, segments[answer_at][1]))])
+
+
+def test_a_far_revision_of_the_direct_answer_is_kept_without_the_answer_as_a_fact():
+    """c-003: question -> its direct answer -> same speaker's revision with a revision word; the answer itself was
+    never proposed as a fact."""
+    store, report = _revision([INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."),
+                               ("H", "Two building sites running."),
+                               ("H", "Let's be realistic. Two, three months from now.")])
+    assert [(f.value, f.supersedes) for f in store.facts.values()] == [("2_3_months", None)], report.refused
+
+
+@pytest.mark.parametrize(("segments", "answer_at"), [
+    # the answer does not follow the question directly (the consultant spoke in between)
+    ([INSTALLER, OWNER, ASKED, ("I", "Let me check the calendar."), ASAP, ("H", "Two building sites running."),
+      ("H", "Let's be realistic. Two, three months from now.")], 4),
+    # review of PR #89: a question, a correction word in a question, a rejection, a question not at the end of the
+    # context turn, an answer by the one who asked
+    ([INSTALLER, OWNER, ASKED, ASAP, ("I", "We are booked."), ("I", "Two building sites running."),
+      ("H", "Is that realistic? Two, three months from now?")], 3),
+    ([INSTALLER, OWNER, ASKED, ASAP, ("I", "We are booked."), ("I", "Two building sites running."),
+      ("H", "Could you actually manage it? Two, three months from now?")], 3),
+    ([INSTALLER, OWNER, ASKED, ASAP, ("I", "Earliest is two, three months from now."), ("I", "Sorry."),
+      ("H", "No. Two, three months from now is too late for us.")], 3),
+    ([INSTALLER, OWNER, ("I", "When would you want it done? And the roof is fine, we checked."), ASAP,
+      ("I", "I could do October."), ("H", "Two building sites running."),
+      ("H", "Let's be realistic. Two, three months from now.")], 3),
+    ([INSTALLER, OWNER, ("H", "When would you want it done?"), ASAP, ("I", "I could do October."),
+      ("H", "Two building sites running."), ("H", "Let's be realistic. Two, three months from now.")], 3),
+    # no correction or revision word
+    ([INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."), ("H", "Two building sites running."),
+      ("H", "Two, three months from now.")], 3),
+    # a revision word next to a hedge
+    ([INSTALLER, OWNER, ASKED, ASAP, ("I", "I could do October."), ("H", "Two building sites running."),
+      ("H", "Let's be realistic, maybe. Two, three months from now.")], 3),
+])
+def test_a_far_revision_without_a_clear_answer_chain_is_refused(segments, answer_at):
+    store, report = _revision(segments, answer_at)
+    assert not store.facts and report.refused["unverified_correction"] == 1, report.refused
 
 
 def test_a_revision_word_next_to_a_hedge_links_nothing():

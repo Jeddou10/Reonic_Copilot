@@ -1,10 +1,13 @@
 import { visitAreas as beckerAreas } from './visit-data.js';
-import { findVisit, saveFields, savePipeline } from './visit-store.js';
+import { findVisit, saveFields, savePipeline, saveUploads } from './visit-store.js';
 import { buildModel as buildChecklist, needsAttention, actionOrder, openIssues, checklistStats as countChecklist, itemSlots as slotsOf } from './checklist-model.js';
 import { checklistLayout } from './checklist-layout.js';
 import { mountHouse } from './house-model.js';
 import { applyUpdate, checkUpdate, fieldState } from './visit-updates.js';
 import { componentSummary } from './component-summaries.js';
+import { simulateExtraction } from './fake-extract.js';
+import { updatesFromRun } from './run-adapter.js';
+import { downscale } from './upload-files.js';
 
 const icons = {
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -33,6 +36,8 @@ const icons = {
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
+  upload: '<path d="M12 20V9m-5 5 5-5 5 5M5 4h14"/>',
+  voice: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
 };
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -143,6 +148,8 @@ function showVisit() {
   const notes = [];
   if (visit.recorded && !liveMode) notes.push('Recorded sample: these answers were written by hand from the transcript to show the interface. They are not copilot output.');
   if (visit.source === 'reonic' && visit.pipeline !== 'done') notes.push('The copilot has not run on this visit yet. Reonic’s transcript is loaded, and answers appear once the pipeline runs.');
+  const uploaded = visit.uploads?.files?.length ?? 0;
+  if (uploaded) notes.push(`Includes ${uploaded} added ${uploaded === 1 ? 'file' : 'files'} read by a stand-in for testing: answers marked “Simulated” are not copilot output.`);
   if (visit.source === 'upload' && !liveMode) notes.push('Processing. Open the live view to follow the copilot’s draft.');
   note.textContent = notes.join(' ');
   note.hidden = !notes.length;
@@ -158,7 +165,12 @@ function keepFields() {
   saveFields(visit.id, JSON.parse(JSON.stringify(fields)));
 }
 
+// "Fischer 03:12", or just "Note · notes.txt" for lines that have no time (added notes).
+const spokenAt = (segment) => [speakerName(segment.speaker), timestamp(segment.timeSeconds)].filter(Boolean).join(' ');
+const atTime = (seconds) => (Number.isFinite(seconds) ? ` at ${timestamp(seconds)}` : '');
+
 function timestamp(seconds) {
+  if (!Number.isFinite(seconds)) return '';
   const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
   const remainder = String(Math.floor(seconds % 60)).padStart(2, '0');
   return `${minutes}:${remainder}`;
@@ -176,7 +188,7 @@ function announce(text) {
 }
 
 function excerptFigure(index, className = 'excerpt') {
-  const { timeSeconds, speaker, text } = transcript.segments[index];
+  const { timeSeconds, speaker, text } = transcript.segments[index] ?? { speaker: '', text: '(line not available)' };
   return element('figure', className,
     element('blockquote', '', text),
     element('figcaption', '', speakerName(speaker), element('span', 'timestamp', timestamp(timeSeconds))));
@@ -238,7 +250,8 @@ function areaEvidence(area) {
 function areaPhoto(area) {
   const own = areaEvidence(area).image;
   if (own) return own;
-  return area.photo && model?.entries.some(({ field }) => field.image?.src === area.photo.src) ? area.photo : null;
+  if (area.photo && model?.entries.some(({ field }) => field.image?.src === area.photo.src)) return area.photo;
+  return null;
 }
 
 const areaPhotoArrived = (area) => Boolean(areaPhoto(area));
@@ -384,10 +397,10 @@ function sourceText(field) {
   const index = preferredExcerpt(field);
   if (index !== undefined) {
     const segment = transcript.segments[index];
-    parts.push(`${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`);
+    parts.push(spokenAt(segment));
   }
   if (field.by === 'installer') parts.push('Installer');
-  return parts.join(' · ');
+  return parts.join(' · ').trim();
 }
 
 // How sure the draft is. The pipeline may send a number; otherwise it is judged by the
@@ -676,7 +689,7 @@ function showFactPop(anchor, quotes) {
     const segment = transcript.segments[index];
     return element('div', 'evidence-pop-line',
       element('p', 'evidence-pop-quote', `“${segment.text}”`),
-      element('p', 'evidence-pop-source', icon('quote'), `${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`));
+      element('p', 'evidence-pop-source', icon('quote'), spokenAt(segment)));
   }));
   evidencePop.setAttribute('aria-hidden', 'true');
   document.body.append(evidencePop);
@@ -701,8 +714,8 @@ function factTile({ rule, field, fact, quotes }) {
   const tile = button('fact-tile has-evidence', () => {
     hideEvidencePop();
     openTranscript(homeowner);
-  }, ...children, element('span', 'fact-source', icon('quote'), `${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`));
-  tile.setAttribute('aria-label', `${rule.label}: ${fact.value}${fact.detail ? `, ${fact.detail}` : ''}. Source: ${speakerName(segment.speaker)} at ${timestamp(segment.timeSeconds)}, “${segment.text}”. Open in the transcript.`);
+  }, ...children, element('span', 'fact-source', icon('quote'), spokenAt(segment)));
+  tile.setAttribute('aria-label', `${rule.label}: ${fact.value}${fact.detail ? `, ${fact.detail}` : ''}. Source: ${speakerName(segment.speaker)}${atTime(segment.timeSeconds)}, “${segment.text}”. Open in the transcript.`);
   tile.addEventListener('pointerenter', (event) => { if (event.pointerType === 'mouse') showFactPop(tile, quotes); });
   tile.addEventListener('pointerleave', hideEvidencePop);
   tile.addEventListener('focus', () => showFactPop(tile, quotes));
@@ -786,8 +799,8 @@ function evidenceLine(entry) {
     const quote = button('quote-link', () => openTranscript(index),
       icon('quote'),
       element('span', 'quote-text', segment.text),
-      element('span', 'quote-meta', `${speakerName(segment.speaker)} ${timestamp(segment.timeSeconds)}`));
-    quote.setAttribute('aria-label', `Open the transcript at ${timestamp(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
+      element('span', 'quote-meta', spokenAt(segment)));
+    quote.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
     parts.push(quote);
     if (field.excerpts.length > 1) {
       parts.push(button('more-quotes', () => openEvidence(entry.short ?? entry.label, field), `+${field.excerpts.length - 1} more`));
@@ -934,7 +947,7 @@ function quotes(component) {
     const open = button('quote-row', () => openTranscript(index),
       element('span', 'quote-row-meta', element('span', 'timestamp', timestamp(segment.timeSeconds)), speakerName(segment.speaker)),
       element('span', 'quote-row-text', segment.text));
-    open.setAttribute('aria-label', `Open the transcript at ${timestamp(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
+    open.setAttribute('aria-label', `Open the transcript${atTime(segment.timeSeconds)}: ${speakerName(segment.speaker)}, “${segment.text}”`);
     return element('li', '', open);
   })));
 }
@@ -1099,7 +1112,7 @@ function receive(update, { by = 'pipeline' } = {}) {
   if (update.type === 'complete') finalized = true;
   rebuild(changed);
   if (by === 'installer') keepFields();
-  else if (liveMode && visit.source === 'upload') {
+  else if (by === 'pipeline' && liveMode && visit.source === 'upload') {
     // A visit created on the board: keep the run's progress so its card follows along.
     savePipeline(visit.id, JSON.parse(JSON.stringify(fields)), finalized ? 'done' : 'running', finalized ? new Date().toISOString() : null);
   }
@@ -1369,8 +1382,8 @@ const STEP_DELAY = 2800;
 const sim = { steps: null, next: 0, timer: 0, playing: false };
 
 // Apply an update that arrived from outside, then show where it landed.
-function arrive(update) {
-  const changed = receive(update);
+function arrive(update, { by = 'pipeline' } = {}) {
+  const changed = receive(update, { by });
   if (!changed) return null;
   const areaIndex = update.area ? visitAreas.findIndex((area) => area.icon === update.area) : -1;
   if (areaIndex >= 0) selectArea(areaIndex);
@@ -1398,15 +1411,17 @@ function renderReplay() {
   if (state === 'idle') {
     replaySource.textContent = 'Recorded sample';
     replayMessage.textContent = 'Play a hand-recorded run to see how the page fills step by step. These answers are not copilot output.';
+  } else if (state === 'upload') {
+    replaySource.textContent = 'Simulated extraction · not copilot output';
   } else if (state !== 'live') {
     replaySource.textContent = state === 'done' ? 'Simulation finished' : `Simulating · step ${sim.next} of ${total}`;
   }
-  replayPlay.hidden = state === 'live';
+  replayPlay.hidden = ['live', 'upload'].includes(state);
   replayPlay.replaceChildren(icon(state === 'playing' ? 'pause' : 'play'),
     element('span', '', { idle: 'Simulate visit', playing: 'Pause', paused: 'Resume', done: 'Play again' }[state] ?? ''));
   replayStep.hidden = !['playing', 'paused'].includes(state);
-  replayReset.hidden = ['idle', 'live'].includes(state);
-  replaySteps.hidden = !sim.steps || state === 'idle' || state === 'live';
+  replayReset.hidden = ['idle', 'live', 'upload'].includes(state);
+  replaySteps.hidden = !sim.steps || ['idle', 'live', 'upload'].includes(state);
   if (sim.steps) {
     replaySteps.replaceChildren(...sim.steps.map((step, index) => {
       const item = element('li', index < sim.next - 1 ? 'is-done' : index === sim.next - 1 ? 'is-current' : '',
@@ -1508,9 +1523,214 @@ function connectLive() {
     }
     if (update.seq <= lastSeq) return;
     lastSeq = update.seq;
-    arrive(update);
+    if (replay.dataset.state === 'upload') liveUpdatesDuringUpload.push(update);
+    else arrive(update);
   });
 }
+
+/* ---------- add site files (simulated extraction, for testing the page) ---------- */
+
+// Files added here are read by fake-extract.js, a stand-in that only pretends to understand
+// them, and arrive through run-adapter.js like a pipeline run would. TODO(pipeline): send the
+// files to the pipeline instead, and show its FilledChecklist the same way.
+const uploadDialog = document.querySelector('#upload-dialog');
+const uploadForm = uploadDialog.querySelector('form');
+const uploadInput = uploadDialog.querySelector('#upload-input');
+const uploadDrop = uploadDialog.querySelector('.dropzone');
+const uploadList = uploadDialog.querySelector('.upload-list');
+const uploadError = uploadDialog.querySelector('.form-error');
+const uploadOpen = document.querySelector('.upload-open');
+const UPLOAD_STEP = 900;
+const liveUpdatesDuringUpload = [];
+let pending = [];
+// Photos are shrunk before they are listed; "Process files" waits for all of them.
+let adding = Promise.resolve();
+let submitting = false;
+function queuePending(files) {
+  if (submitting) return;
+  const batch = pending;
+  adding = adding.then(() => addPending(files, batch));
+}
+
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const plural = (count, word) => (count ? `${count} ${word}${count === 1 ? '' : 's'}` : '');
+
+function uploadKind(file) {
+  if (file.type.startsWith('image/')) return 'photo';
+  if (file.type.startsWith('audio/') || /\.(m4a|mp3|wav|ogg|oga|webm|aac|flac)$/i.test(file.name)) return 'voice';
+  if (file.type === 'text/plain' || /\.(txt|md)$/i.test(file.name)) return 'text';
+  return null;
+}
+
+function showUploadError(message) {
+  uploadError.textContent = message;
+  uploadError.hidden = !message;
+}
+
+async function addPending(files, batch) {
+  if (batch !== pending) return;
+  showUploadError('');
+  const skipped = [];
+  for (const file of files) {
+    const kind = uploadKind(file);
+    if (!kind) {
+      skipped.push(file.name);
+      continue;
+    }
+    try {
+      batch.push({ kind, file, ...(kind === 'photo' ? await downscale(file) : {}) });
+    } catch {
+      skipped.push(file.name);
+    }
+  }
+  if (batch !== pending) return;
+  if (skipped.length) showUploadError(`Not added: ${skipped.join(', ')}. Add photos, .txt notes or audio files.`);
+  renderPending();
+}
+
+function renderPending() {
+  uploadList.replaceChildren(...pending.map((entry, index) => {
+    const remove = button('thumb-remove', () => {
+      pending.splice(index, 1);
+      renderPending();
+    }, '×');
+    remove.setAttribute('aria-label', `Remove ${entry.file.name}`);
+    if (entry.kind === 'photo') {
+      const img = element('img');
+      img.src = entry.src;
+      img.alt = entry.file.name;
+      return element('li', 'upload-thumb', img, remove);
+    }
+    return element('li', 'upload-chip', icon(entry.kind === 'voice' ? 'voice' : 'doc'), element('span', '', entry.file.name), remove);
+  }));
+}
+
+function uploadSummary(filled, counts) {
+  const answers = Object.keys(filled.items).length;
+  return [
+    answers ? `${plural(answers, 'checklist answer')} from your files.` : 'No checklist answers added.',
+    counts.conflicts ? `${plural(counts.conflicts, 'conflict')} with what the page showed.` : '',
+    counts.photosUnplaced ? `${plural(counts.photosUnplaced, 'photo')} without a free slot.` : '',
+    counts.voices ? `${plural(counts.voices, 'voice note')} received, not transcribed yet.` : '',
+    ...counts.kept.map(({ title, page, quote }) => `“${title}” keeps “${page}” from the installer or photo. Please check the note “${quote}”.`),
+    'Simulated extraction.',
+  ].filter(Boolean).join(' ');
+}
+
+async function runUploads({ photos, texts, voices }) {
+  uploadOpen.disabled = true;
+  const previousState = replay.dataset.state === 'playing' ? 'paused' : replay.dataset.state;
+  const previousSource = replaySource.textContent;
+  const { filled, segments, counts } = simulateExtraction({
+    template, fields, visitId: visit.id, startIndex: transcript.segments.length, photos, texts, voices,
+  });
+  transcript.segments.push(...segments);
+  const sources = new Map(photos.map((photo) => [photo.file, photo.src]));
+  const { updates } = updatesFromRun(filled, template, {
+    merge: true, stage: 'Simulated extraction', from: 'your files', photoSrc: (file) => sources.get(file),
+  });
+  const read = [plural(photos.length, 'photo'), plural(texts.length, 'note'), plural(voices.length, 'voice note')].filter(Boolean).join(', ');
+  const steps = [
+    { type: 'update', stage: 'Simulated extraction', message: `Reading ${read}.`, fields: [] },
+    ...updates,
+    { type: 'update', stage: 'Simulated extraction', message: uploadSummary(filled, counts), fields: [] },
+  ];
+  stopTimer();
+  closeDetail();
+  replay.hidden = false;
+  replay.dataset.state = 'upload';
+  renderReplay();
+  let summary;
+  try {
+    replay.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    for (const [index, step] of steps.entries()) {
+      if (index) await wait(reducedMotion.matches ? 0 : UPLOAD_STEP);
+      arrive(step, { by: 'simulation' });
+    }
+    const names = [...photos, ...texts, ...voices].map((entry) => entry.name);
+    visit.uploads = { files: [...(visit.uploads?.files ?? []), ...names], segments: [...(visit.uploads?.segments ?? []), ...segments] };
+    const kept = saveUploads(visit.id, { files: names, segments, fields });
+    const warning = kept ? '' : ' This tab could not save the added files and their answers for reload.';
+    summary = uploadSummary(filled, counts) + warning;
+    showVisit();
+  } finally {
+    replay.dataset.state = previousState || 'idle';
+    if (previousState === 'live') replaySource.textContent = previousSource;
+    renderReplay();
+    if (summary) {
+      replayMessage.textContent = summary;
+      announce(summary);
+    }
+    for (const update of liveUpdatesDuringUpload.splice(0)) arrive(update);
+  }
+}
+
+uploadOpen.addEventListener('click', () => {
+  uploadForm.reset();
+  pending = [];
+  renderPending();
+  showUploadError('');
+  uploadDialog.showModal();
+});
+for (const close of uploadDialog.querySelectorAll('[data-close]')) close.addEventListener('click', () => uploadDialog.close());
+uploadDialog.addEventListener('click', (event) => {
+  if (event.target === uploadDialog) uploadDialog.close();
+});
+uploadInput.addEventListener('change', () => {
+  const files = [...uploadInput.files];
+  uploadInput.value = '';
+  queuePending(files);
+});
+for (const type of ['dragenter', 'dragover']) {
+  uploadDrop.addEventListener(type, (event) => {
+    event.preventDefault();
+    uploadDrop.classList.add('is-over');
+  });
+}
+uploadDrop.addEventListener('dragleave', (event) => {
+  if (!uploadDrop.contains(event.relatedTarget)) uploadDrop.classList.remove('is-over');
+});
+uploadDrop.addEventListener('drop', (event) => {
+  event.preventDefault();
+  uploadDrop.classList.remove('is-over');
+  queuePending([...event.dataTransfer.files]);
+});
+uploadForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  if (submitting) return;
+  submitting = true;
+  const batch = pending;
+  const submitButton = event.submitter;
+  if (submitButton) submitButton.disabled = true;
+  try {
+    await adding;
+    if (!uploadDialog.open || batch !== pending) return;
+    const typed = uploadForm.elements.notes.value.trim();
+    if (!batch.length && !typed) {
+      showUploadError('Add a photo, a note or a voice note.');
+      return;
+    }
+    const uploadId = Date.now().toString(36);
+    const photos = batch.filter((entry) => entry.kind === 'photo')
+      .map((entry, index) => ({ file: `upload-${uploadId}-${index}-${entry.file.name}`, name: entry.file.name, src: entry.src }));
+    const texts = [
+      ...(typed ? [{ name: 'Typed note', text: typed }] : []),
+      ...await Promise.all(batch.filter((entry) => entry.kind === 'text').map(async (entry) => ({ name: entry.file.name, text: await entry.file.text() }))),
+    ];
+    const voices = batch.filter((entry) => entry.kind === 'voice').map((entry) => ({ name: entry.file.name }));
+    if (!uploadDialog.open || batch !== pending) return;
+    uploadDialog.close();
+    await runUploads({ photos, texts, voices });
+  } catch (error) {
+    console.error(error);
+    if (uploadDialog.open) showUploadError('Could not read the selected files.');
+    else announce('Could not finish processing the added files.');
+  } finally {
+    submitting = false;
+    uploadOpen.disabled = false;
+    if (submitButton) submitButton.disabled = false;
+  }
+});
 
 /* ---------- start ---------- */
 
@@ -1593,6 +1813,7 @@ try {
     visit.transcript ? loadJSON(`/data/${visit.transcript}.json`) : Promise.resolve(typedTranscript(visit.transcriptText)),
   ]);
   for (const [key, slots] of slotsOf(template)) itemSlots.set(key, slots);
+  transcript.segments.push(...(visit.uploads?.segments ?? []));
   if (liveMode) finalized = false;
   else loadSample();
   renderAreas();
@@ -1605,6 +1826,7 @@ try {
     }
   }
   pdfButton.disabled = false;
+  uploadOpen.disabled = false;
   house.setSelected(activeArea);
   renderPanel(activeArea);
   updateNavigation();

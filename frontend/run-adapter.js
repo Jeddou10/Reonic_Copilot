@@ -10,6 +10,10 @@
 //   conflict  value + alternatives → options, each with its own excerpts
 //   flags, followUps → added to the note of the items they name
 // Signature items are never sent: the page keeps them for the consultant.
+//
+// Options (all optional): merge adds to what the page shows (no reset, no "complete", empty photo
+// parts left alone), stage and from name the source in the messages, photoSrc(file) gives the
+// address of a photo that is not in data/raw/images (for example one uploaded in the browser).
 
 export const STATUS_MAP = {
   filled: null,
@@ -60,7 +64,7 @@ function joinNotes(...notes) {
 }
 
 // The patches for one answered item: one, or one per photo part.
-function patchesFor(answer, item, extraNote) {
+function patchesFor(answer, item, extraNote, { merge = false, photoSrc = photoUrl } = {}) {
   const status = STATUS_MAP[answer.status];
   const excerpts = excerptsOf(answer.evidence);
   const confidence = typeof answer.confidence === 'number' ? answer.confidence : undefined;
@@ -73,6 +77,7 @@ function patchesFor(answer, item, extraNote) {
       const files = slots[part.id] ?? [];
       const slot = parts.length > 1 ? { slot: index } : {};
       if (!files.length) {
+        if (merge) return [];
         // An empty part of an answered item is only an issue when the checklist requires it.
         const partStatus = status ?? (part.required ? 'Missing' : null);
         if (!partStatus) return [];
@@ -85,7 +90,7 @@ function patchesFor(answer, item, extraNote) {
         ...slot,
         ...(status ? { status } : {}),
         value: why || part.title || 'Photo',
-        photo: { src: photoUrl(files[0]), alt: why || part.title || 'Site visit photo' },
+        photo: { src: photoSrc(files[0]), alt: why || part.title || 'Site visit photo' },
         note: joinNotes(answer.note, more, extraNote),
         ...(excerpts.length ? { excerpts } : {}),
         ...common,
@@ -100,7 +105,7 @@ function patchesFor(answer, item, extraNote) {
     ...(status ? { status } : {}),
     ...(value === undefined ? {} : { value }),
     note: joinNotes(answer.note, extraNote),
-    ...(photo ? { photo: { src: photoUrl(photo.file), alt: photo.note || 'Photo evidence' } } : {}),
+    ...(photo ? { photo: { src: photoSrc(photo.file), alt: photo.note || 'Photo evidence' } } : {}),
     ...(excerpts.length ? { excerpts } : {}),
     ...common,
   };
@@ -133,7 +138,8 @@ function remarksByItem(filled) {
 
 // The whole run as updates: reset, one update per checklist block, complete.
 // Returns { updates, warnings, counts }.
-export function updatesFromRun(filled, template) {
+export function updatesFromRun(filled, template, { merge = false, stage = 'Pipeline run', from = 'the copilot', photoSrc } = {}) {
+  const source = (file) => (photoSrc && photoSrc(file)) || photoUrl(file);
   const items = templateItems(template);
   const remarks = remarksByItem(filled);
   const warnings = [];
@@ -157,22 +163,24 @@ export function updatesFromRun(filled, template) {
     if (answer.status === 'filled') counts.filled += 1;
     else if (answer.status !== 'not_applicable') counts.toCheck += 1;
     const extra = [...new Set(remarks.get(answer.itemId) ?? [])].join(' ');
-    const patches = patchesFor(answer, known.item, extra);
+    const patches = patchesFor(answer, known.item, extra, { merge, photoSrc: source });
     byBlock.set(known.block, [...(byBlock.get(known.block) ?? []), ...patches]);
   }
 
   const flags = filled.flags?.length ?? 0;
+  const blocks = [...byBlock].map(([block, fields]) => ({
+    type: 'update',
+    stage,
+    message: `${block}: ${fields.length} field${fields.length === 1 ? '' : 's'} from ${from}.`,
+    fields,
+  }));
+  if (merge) return { updates: blocks, warnings, counts };
   const updates = [
-    { type: 'reset', stage: 'Pipeline run', message: `Loading the copilot's run for ${filled.visitId}.` },
-    ...[...byBlock].map(([block, fields]) => ({
-      type: 'update',
-      stage: 'Pipeline run',
-      message: `${block}: ${fields.length} field${fields.length === 1 ? '' : 's'} from the copilot.`,
-      fields,
-    })),
+    { type: 'reset', stage, message: `Loading the copilot's run for ${filled.visitId}.` },
+    ...blocks,
     {
       type: 'complete',
-      stage: 'Pipeline run',
+      stage,
       message: `Copilot run ${filled.visitId}: ${counts.filled} answered, ${counts.toCheck} to check, ${flags} flag${flags === 1 ? '' : 's'}${filled.pipelineVersion ? ` (pipeline ${filled.pipelineVersion})` : ''}.`,
     },
   ];

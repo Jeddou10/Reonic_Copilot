@@ -37,6 +37,7 @@
             <h1 id="property-name">Becker residence</h1>
             <p class="visit-meta"><span class="visit-address">Lindenweg 24, Munich</span><span aria-hidden="true"> · </span><span class="visually-hidden">, visited </span><time datetime="2026-12-10">10 Dec 2026</time><span aria-hidden="true"> · </span><span class="visually-hidden">, by </span><span class="visit-installer">Max Brandt</span></p>
             <p class="visit-note" hidden></p>
+            <button type="button" class="action upload-open" aria-haspopup="dialog" disabled><span data-icon="upload"></span>Add site files</button>
           </div>
           <div class="visit-status" hidden>
             <button type="button" class="button button-primary resolve-next" aria-controls="area-detail">Resolve next issue</button>
@@ -115,6 +116,30 @@
         <form method="dialog"><button class="close-button" aria-label="Close evidence" autofocus><span data-icon="close"></span></button></form>
       </div>
       <div class="dialog-content" id="evidence-content"></div>
+    </dialog>
+    <dialog id="upload-dialog" aria-labelledby="upload-title">
+      <form class="upload-form" novalidate>
+        <div class="dialog-header">
+          <h2 id="upload-title">Add site files</h2>
+          <button type="button" class="close-button" data-close aria-label="Close"><span data-icon="close"></span></button>
+        </div>
+        <div class="upload-body">
+          <p class="upload-intro">Photos, notes and voice notes for this visit. For testing the page only: a simple stand-in reads them instead of the copilot and puts what it finds into the checklist. Every answer it adds is marked “Simulated”.</p>
+          <div class="dropzone" tabindex="-1">
+            <input type="file" id="upload-input" accept="image/*,audio/*,.txt,text/plain" multiple class="visually-hidden">
+            <span data-icon="camera"></span>
+            <p><strong>Drop files here</strong> or <label for="upload-input" class="link-button">choose files</label></p>
+            <p class="dropzone-hint">Photos (JPEG, PNG), notes (.txt) and voice notes (audio). A photo named after a checklist slot, such as “meter cabinet.jpg”, goes to that slot.</p>
+            <ul class="upload-list" aria-label="Files added"></ul>
+          </div>
+          <label class="field"><span>Notes</span><textarea name="notes" rows="4" placeholder="e.g. The roof pitch is about 35 degrees. They want 10-15 kWp and a hot water storage tank."></textarea></label>
+          <p class="form-error" role="alert" hidden></p>
+        </div>
+        <footer class="upload-actions">
+          <button type="button" class="button button-quiet" data-close>Cancel</button>
+          <button type="submit" class="button button-primary">Process files</button>
+        </footer>
+      </form>
     </dialog>
     <dialog id="detail-panel" class="detail-sheet" aria-labelledby="detail-title"></dialog>
     <p id="announcer" class="visually-hidden" aria-live="polite"></p>

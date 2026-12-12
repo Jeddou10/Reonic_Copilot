@@ -2942,13 +2942,13 @@
             {
               "id": "llm.module",
               "title": "LLM wrapper implemented (not a stub)",
-              "status": "partial",
+              "status": "done",
               "task": "A1",
               "detect": {
                 "grep": "def vision_json",
                 "path": "backend/src/copilot/llm/client.py"
               },
-              "detail": "vision_json for two vision tiers, transcribe_audio for completed notes, and cached text_json for C1/C2. Text API acceptance not tested live.",
+              "detail": "vision_json for two vision tiers, transcribe_audio for completed notes, and cached text_json for C1/C2; text calls ran live for the stage 5 cache fill (model sol, $6.89, DECISIONS 2026-12-12).",
               "files": [
                 "backend/src/copilot/llm/client.py"
               ],
@@ -3159,18 +3159,19 @@
             {
               "id": "orc.order",
               "title": "Run all stages in order for one visit",
-              "status": "partial",
+              "status": "done",
               "task": "A3",
-              "detail": "Run order: ingest, transcript facts (5, before photo slots so a product declined in talk makes its photo slots not applicable), triage, slots, photo facts, flag rules, grounding, assembly; refine (10) reruns only what changed. Item answering (7, C4) is listed as not_implemented in run.json, never faked, so Radio, Checkbox and Freetext items stay unanswered.",
+              "detail": "Run order: ingest (1), transcript facts (5, before photo slots so a product declined in talk makes its photo slots not applicable), triage (2), slots (3), photo facts (4), cross-check (6), item answering (7), flag rules (9), grounding (8), assembly (9); refine (10) reruns only what changed. No stage is listed as not_implemented any more.",
               "detect": {
-                "grep": "NOT_IMPLEMENTED",
+                "grep": "timer.stage\\(\"item_answering\"",
                 "path": "backend/src/copilot/pipeline.py"
               },
               "files": [
                 "backend/src/copilot/pipeline.py"
               ],
               "tests": [
-                "backend/tests/test_pipeline.py"
+                "backend/tests/test_pipeline.py",
+                "backend/tests/test_stage_order.py"
               ],
               "updated": "2026-12-12"
             },
@@ -3285,8 +3286,22 @@
             {
               "id": "api.patch",
               "title": "Patch an item and add a photo",
-              "status": "todo",
-              "task": "A5"
+              "status": "done",
+              "task": "A5",
+              "detail": "PATCH /api/visits/{id}/items/{itemId} (copilot.refine Edit: option ids, text, photo slots, status, note, maxUsd) and POST /api/visits/{id}/photos (one or more photos, optional itemId + partId slot) through copilot.refine on the in-memory result, serialised by the per-visit lock. 422 with refine's reasons (nothing changes), 404 visit or item, 409 no result / run in progress / byte-identical copy of a visit photo, 403/422 spend switch. Accepted calls in out/visits/<id>/edits.jsonl, replayed after every run and after a restart. GET /checklist and /transcript. Live c-001 at $0: listed building = Yes adds rule-listed_building.",
+              "detect": {
+                "grep": "@app\\.patch\\(\"/api/visits/\\{visit_id\\}/items/\\{item_id\\}\"\\)",
+                "path": "backend/src/copilot/api/__init__.py"
+              },
+              "files": [
+                "backend/src/copilot/api/__init__.py",
+                "backend/src/copilot/api/state.py",
+                "backend/src/copilot/api/schemas.py"
+              ],
+              "tests": [
+                "backend/tests/test_api.py"
+              ],
+              "updated": "2026-12-12"
             }
           ]
         }
@@ -3341,11 +3356,12 @@
               "title": "Frontend checks: recorded run replays cleanly; board counts match the visit page",
               "status": "done",
               "task": "D1",
-              "detail": "npm test: 4 + 5 + 7 checks (recorded run, board counts, run adapter).",
+              "detail": "npm test: 4 + 5 + 7 + 11 checks (recorded run, board counts, run adapter, simulated upload extraction, including voice receipts, preserved evidence, number selection and checkbox matching).",
               "tests": [
                 "frontend/test-simulation.mjs",
                 "frontend/test-visits.mjs",
-                "frontend/test-run-adapter.mjs"
+                "frontend/test-run-adapter.mjs",
+                "frontend/test-fake-extract.mjs"
               ],
               "detect": {
                 "grep": "checks passed",
@@ -3389,17 +3405,23 @@
               "id": "ui.upload",
               "title": "Upload screen: photos, transcript or voice note",
               "status": "partial",
-              "task": "D2",
-              "detail": "'New visit' dialog exists and adds a card; it does not send anything to the pipeline yet (needs A5).",
+              "task": "D3",
+              "detail": "'New visit' on the board adds a card. 'Add site files' shows simulated photo and text-note answers with evidence, keeps the label in the PDF, and acknowledges audio pending transcription. The browser saves answers and their quoted lines together. Pipeline upload and transcription depend on A5.",
               "files": [
-                "frontend/board.js"
+                "frontend/board.js",
+                "frontend/app.js",
+                "frontend/fake-extract.js",
+                "frontend/upload-files.js",
+                "frontend/visit-store.js",
+                "frontend/pdf-summary.js"
               ],
+              "tests": ["frontend/test-fake-extract.mjs"],
               "detect": {
-                "grep": "TODO\\(pipeline\\)",
-                "path": "frontend/board.js"
+                "grep": "function runUploads",
+                "path": "frontend/app.js"
               },
               "updated": "2026-12-12",
-              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/63"
+              "pr": "https://github.com/Jeddou10/Reonic_Copilot/pull/78"
             },
             {
               "id": "ui.checklist",
