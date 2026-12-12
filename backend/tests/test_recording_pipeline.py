@@ -66,7 +66,8 @@ def test_recording_mixes_with_meeting_in_fact_store_and_replays_from_cache(tmp_p
     assert row["status"] == "ready" and row["audioPath"] == str(audio.resolve())
     assert calls[0]["languages"] == ["de", "en"]
     sidecar = result.run_dir / row["sidecar"]
-    assert json.loads(sidecar.read_text(encoding="utf-8"))["segments"][0]["text"] == NOTE
+    segments = json.loads(sidecar.read_text(encoding="utf-8"))["segments"]
+    assert " ".join(segment["text"] for segment in segments) == NOTE
     ctx = VisitContext.from_files(meeting, voice_notes={audio: sidecar})
     store = FactStore.load(result.run_dir / "fact_store.json", context=ctx)
     claim = store.claim("roof:main", "roof.pitch_deg")
@@ -74,7 +75,7 @@ def test_recording_mixes_with_meeting_in_fact_store_and_replays_from_cache(tmp_p
     assert store.facts[claim.opposing[0]].evidence[0].type == "transcript"
     evidence = store.facts[claim.winner].evidence[0]
     assert (evidence.type, evidence.file, evidence.segments, evidence.time, evidence.quote) == (
-        "voice_note", "note.wav", [0], 0.0, "The roof pitch is 40 degrees.",
+        "voice_note", "note.wav", [1], 0.5, "The roof pitch is 40 degrees.",
     )
     assert store.reverify() == []
     assert len(calls) == 4
