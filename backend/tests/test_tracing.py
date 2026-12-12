@@ -325,3 +325,87 @@ def test_run_visit_is_one_trace_with_a_span_per_stage(tmp_path):
             "grounding", "assembly"} <= set(stages)
     talk = [s for s in spans if dict(s.attributes).get("langfuse.observation.type") == "generation"]
     assert talk and all(s.parent.span_id == stages["transcript_facts"].context.span_id for s in talk)
+
+
+# ------------------------------------------------------------------ COPILOT_TRACE_TEXT=0: no transcript text in traces
+
+def sent(lf: FakeLangfuse) -> str:
+    """Everything the fake Langfuse client received, as one string."""
+    return json.dumps([[o.start, *o.updates] for o in lf.observations], ensure_ascii=False, default=str)
+
+
+def test_trace_text_off_keeps_transcript_out_of_text_calls(tmp_path):
+    lf, c = FakeLangfuse(), text_cfg(tmp_path, copilot_trace_text=False)
+    parse = lambda **kw: SimpleNamespace(status="completed", output_parsed=Words(words=["Kesselraum", "Pufferspeicher"]),
+                                         usage=SimpleNamespace(input_tokens=500, output_tokens=50))
+    llm = LLM(c, client=SimpleNamespace(responses=SimpleNamespace(parse=parse)), tracer=Tracer(c, lf))
+    window = {"turns": [{"turn": "1:0", "text": "Der Kesselraum ist im Keller."}]}
+    for _ in range(2):  # live call, then cache hit
+        assert llm.text_json(stage="transcript_extract", prompt=PROMPT, payload=window, schema=Words).parsed.words
+    assert "Kesselraum" not in sent(lf) and "Pufferspeicher" not in sent(lf) and "Keller" not in sent(lf)
+    call, hit = (o.merged() for o in lf.observations)
+    assert call["input"][0] == {"role": "system", "content": "What is this?"} and "redacted" in call["input"][1]["content"]
+    assert call["output"] == hit["output"] == {"redacted": True, "words": 2}
+    assert call["model"] == "fake-text" and call["version"] == "3" and call["usage_details"] == {"input": 500, "output": 50}
+    assert call["cost_details"]["total"] == pytest.approx(0.0015) and call["metadata"]["latencyS"] >= 0
+    assert hit["metadata"]["cacheHit"] is True
+
+
+def test_trace_text_off_keeps_the_voice_note_transcript_out(tmp_path):
+    import struct
+    import wave
+
+    audio = tmp_path / "note.wav"
+    with wave.open(str(audio), "wb") as out:
+        out.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        out.writeframes(struct.pack("<2h", 1000, -1000) * 4000)
+    lf = FakeLangfuse()
+    c = cfg(tmp_path, copilot_stt_model="fake-stt", copilot_stt_price_per_min=0.006, copilot_trace_text=False)
+    create = lambda **kw: SimpleNamespace(text="Der Tank hat 300 Liter.")
+    llm = LLM(c, client=SimpleNamespace(audio=SimpleNamespace(transcriptions=SimpleNamespace(create=create))),
+              tracer=Tracer(c, lf))
+    for _ in range(2):  # live call, then cache hit
+        assert llm.transcribe_audio(audio_path=audio, prompt=PROMPT).parsed.text == "Der Tank hat 300 Liter."
+    assert "Tank" not in sent(lf) and "Liter" not in sent(lf)
+    call, hit = (o.merged() for o in lf.observations)
+    assert call["output"] == {"redacted": True, "characters": 23} and hit["output"]["redacted"] is True
+    assert call["cost_details"]["total"] == pytest.approx(0.0001) and call["metadata"]["audioSeconds"] == pytest.approx(1.0)
+    assert call["model"] == "fake-stt" and hit["metadata"]["cacheHit"] is True
+
+
+@pytest.mark.parametrize("trace_text", [True, False])
+def test_trace_text_switch_on_a_whole_visit_trace(tmp_path, trace_text):
+    """The real SDK over a transcript-only visit: with COPILOT_TRACE_TEXT=0 the transcript sentence (also quoted back
+    as fact evidence) appears in no exported span; with the default it does, as before."""
+    from copilot import pipeline
+    from copilot.config import REPO_ROOT
+    from copilot.transcript.models import RoleBatch
+
+    checklist = REPO_ROOT / "data" / "raw" / "checklist" / "checklist.example.en.json"
+    if not checklist.exists():
+        pytest.skip("organizer checklist not unpacked (data/raw)")
+
+    def text(**kwargs):
+        job, schema = json.loads(kwargs["input"]), kwargs["text_format"]
+        anchor = {"turn": job["turns"][0]["turn"], "quote": job["turns"][0]["text"]}
+        body = ({"roles": [{"label": "H", "role": "homeowner", "anchors": [anchor]}]} if schema is RoleBatch else
+                {"facts": [{"topic": "customer.wants_heat_pump", "object_key": "main", "scope": "visited_property",
+                            "kind": "stated", "value": False, "unit": None, "evidence": anchor, "context": None,
+                            "replaces": None}]})
+        return SimpleNamespace(status="completed", output_parsed=schema.model_validate(body))
+
+    lf, exporter = _real_sdk(f"pk-text-{trace_text}")
+    c = text_cfg(tmp_path, copilot_trace_text=trace_text)
+    llm = LLM(c, client=SimpleNamespace(responses=SimpleNamespace(parse=text)), tracer=Tracer(c, lf))
+    meeting = tmp_path / "meeting.json"
+    meeting.write_text(json.dumps({"segments": [{"speaker": "H", "timeSeconds": 3,
+                                                 "text": "We do not want a heat pump."}]}), encoding="utf-8")
+    visit = pipeline.VisitInput.from_paths("trace-text", checklist, [], meeting)
+    pipeline.run_visit(visit, mode="model", llm=llm, double_check=False, inspect=False, out_root=None)
+    lf.shutdown()
+
+    spans = exporter.get_finished_spans()
+    exported = json.dumps([{**dict(s.attributes), "name": s.name, "events": [dict(e.attributes or {}) for e in s.events],
+                            "status": s.status.description} for s in spans], ensure_ascii=False, default=str)
+    assert any(dict(s.attributes).get("langfuse.observation.type") == "generation" for s in spans)
+    assert ("do not want a heat pump" in exported) is trace_text

@@ -69,3 +69,4 @@ A consultant visits a home before an installer designs a PV, battery, heat pump 
 | Required photo missing | per slot | Required Image part without an assigned photo |
 | Poor photo quality | low to medium | Blur, darkness, reflection, finger on an important photo |
 | Existing PV / solar thermal not documented | medium | Mentioned but no details or photos |
+| Existing solar thermal while PV is planned | medium | Solar thermal on the roof and PV in scope: decide removal (pipes capped and sealed) or keeping (less PV area) |

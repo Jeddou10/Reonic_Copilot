@@ -79,12 +79,16 @@
           <input type="file" id="photo-input" name="photos" accept="image/*" multiple class="visually-hidden">
           <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3.2l1.8-2.6h6l1.8 2.6H20v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg></span>
           <p><strong>Drop site photos here</strong> or <label for="photo-input" class="link-button">choose files</label></p>
-          <p class="dropzone-hint">Roof, meter cabinet, heating, outdoor area. JPEG or PNG.</p>
+          <p class="dropzone-hint">Roof, meter cabinet, heating, outdoor area. JPEG or PNG.<span class="api-only" hidden> Sent to the copilot as taken (full size); the thumbnails are only previews.</span></p>
           <ul class="thumbs" aria-label="Photos added"></ul>
         </div>
-        <label class="field"><span>Transcript</span><textarea name="transcript" rows="4" placeholder="Paste the conversation, or add a voice note below"></textarea></label>
-        <label class="field voice-field"><span>Voice note</span><input type="file" name="voice" accept="audio/*"></label>
-        <p class="form-error" role="alert" hidden></p>
+        <label class="field local-only"><span>Transcript</span><textarea name="transcript" rows="4" placeholder="Paste the conversation, or add a voice note below"></textarea></label>
+        <div class="form-row api-only" hidden>
+          <label class="field"><span>Transcript (JSON file from Reonic)</span><input type="file" name="transcriptFile" accept=".json,application/json"></label>
+          <label class="field"><span>Checklist (JSON, optional)</span><input type="file" name="checklistFile" accept=".json,application/json"><small class="field-hint">Without one, Reonic’s example checklist is used.</small></label>
+        </div>
+        <label class="field voice-field"><span>Voice note<span class="api-only" hidden> (optional)</span></span><input type="file" name="voice" accept="audio/*"><small class="field-hint api-only" hidden>Spending is off ($0): only a recording the copilot has transcribed before is used. A new one is uploaded but listed as not analysed.</small></label>
+        <div class="form-error" role="alert" hidden></div>
         <footer class="new-visit-actions">
           <button type="button" class="button button-quiet" data-close>Cancel</button>
           <button type="submit" class="button button-primary">Start processing</button>

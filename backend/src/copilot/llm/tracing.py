@@ -3,7 +3,8 @@
 Claude Code agent sessions are traced by the per-machine `langfuse-observability` plugin (not in this repo).
 This module covers the other half: every `copilot.llm` call becomes a Langfuse *generation* with prompt, photo,
 parsed output, tokens, our USD estimate and latency. Wrap one visit in `tracer.run(...)` to see all its calls as
-one trace, grouped by session (the visit id).
+one trace, grouped by session (the visit id). What content is sent is decided by the callers (copilot.llm.client,
+copilot.pipeline) from COPILOT_TRACE_IMAGES and COPILOT_TRACE_TEXT; set COPILOT_TRACE_TEXT=0 for real customer data.
 
     llm = LLM()
     with llm.tracer.run("visit", session_id=visit_id):
@@ -113,6 +114,32 @@ class Tracer:
         with self._observe({}, name=name, as_type="generation", model=model, input=input, version=version,
                            metadata=metadata, model_parameters=params or None) as obs:
             yield obs
+
+    def trace_ref(self) -> dict[str, str] | None:
+        """{"id", "url"} of the trace open in the current context (inside `run`), or None when tracing is off. Saved
+        in run.json, so later steps (Refine) can score the visit's trace."""
+        if not self.enabled:
+            return None
+        try:
+            trace_id = self._lf.get_current_trace_id()
+            if not trace_id:
+                return None
+            url = self._lf.get_trace_url(trace_id=trace_id)
+            return {"id": trace_id, **({"url": url} if url else {})}
+        except Exception as e:  # noqa: BLE001
+            self._warn(e)
+            return None
+
+    def score(self, trace_id: str | None, name: str, value: float, *, data_type: str = "NUMERIC",
+              comment: str | None = None, metadata: dict[str, Any] | None = None) -> None:
+        """Attach a score (copilot.scores) to a trace. No-op when tracing is off or there is no trace id."""
+        if not self.enabled or not trace_id:
+            return
+        try:
+            self._lf.create_score(name=name, value=value, trace_id=trace_id, data_type=data_type, comment=comment,
+                                  metadata=metadata or None)
+        except Exception as e:  # noqa: BLE001
+            self._warn(e)
 
     def flush(self) -> None:
         """Send buffered events now. The SDK also flushes at interpreter exit; call this in short scripts."""

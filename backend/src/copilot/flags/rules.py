@@ -12,22 +12,29 @@ from the claim's value and status, never from raw model output:
 | access_too_narrow | hp_indoor.passage_width_cm / _height_cm | below MIN_PASSAGE_*; not measured -> low reminder |
 | outdoor_unit_close_to_neighbour | hp_outdoor.distance_to_neighbour_m | under 10 m (DOMAIN buckets "<5", "5-10") |
 | listed_building | property.listed_building | True |
-| existing_system_undocumented | pv_existing.present / solar_thermal.present | True, but no photo shows it |
+| existing_system_undocumented | pv_existing.present / solar_thermal.present | True, but no photo shows it (names pv_existing.detail, e.g. "balcony kit") |
+| solar_thermal_with_pv | solar_thermal.present | True (settled) and PV in scope: removal or keeping must be decided, old pipes capped |
 | (generic) conflict | any topic | sources disagree (`conflict` or `crossSourceDisagreement`) and no rule above covers it; a photo-vs-talk dispute on a topic no item links goes on the items of the same entity type |
 
 A rule only fires when this checklist asks about the topic (an item links it) and the customer has not declined that
-item's product; safety rules (asbestos, listed building) fire regardless. Evidence comes from the facts behind the
+item's product; safety rules (asbestos, listed building) fire regardless. After a Refine edit that could not reach the
+Fact Store (a band such as "Detached (> 50 m)", a two-topic Freetext, an "other" option), the store still holds the old
+fact, so a warning must not contradict what the planner answered (`planner_answers`, filled answers only). It is
+settled only where the answer says the problem is not there: a neighbour band of 10 m or more; any answer on the
+passage when the hit is only the "not measured" reminder; any filled answer on a generic conflict or open question
+(the planner chose). Every other rule, and every safety rule, only follows the store. Evidence comes from the facts behind the
 claim; the grounding verifier (stage 8) checks it afterwards. Open questions the Fact Store addresses to the
 consultant or homeowner become follow-ups. Thresholds and wording: docs/DOMAIN.md "Typical flags a planner wants".
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from copilot.fusion import FactStore
-from copilot.fusion.items import ItemTopicMap
+from copilot.fusion.items import ItemTopicMap, is_all_selector, on_visited_property
 from copilot.fusion.models import Claim, Fact
 
 MIN_PASSAGE_WIDTH_CM = 70
@@ -60,10 +67,35 @@ class Ctx:
     store: FactStore
     in_scope_topics: set[str]
     products: set[str] = field(default_factory=set)
+    all_objects: set[str] = field(default_factory=set)
+    """Topics an item reads over every object of a kind (`entitySelector: "all <type>"`): the rules see what the
+    item shows, not only `<type>:main`."""
 
     def claim(self, topic: str) -> Claim | None:
         t = self.store.catalog.get(topic)
-        return self.store.claim(t.default_entity(), topic) if t is not None else None
+        if t is None:
+            return None
+        main = self.store.claim(t.default_entity(), topic)
+        if topic not in self.all_objects:
+            return main
+        etype = t.default_entity().split(":", 1)[0]
+        settled = [c for c in self.store.claims(topic=topic, entity_type_=etype)
+                   if c.status in SETTLED and c.value not in (None, "", []) and on_visited_property(self.store, c.entity)]
+        if not settled:
+            return main
+        if all(isinstance(c.value, (int, float)) and not isinstance(c.value, bool) for c in settled):
+            # the narrowest passage point, the closest spot to the neighbours: the side a warning must see
+            return min(settled, key=lambda c: c.value)
+        if t.multi:
+            union = [v for c in settled for v in (c.value if isinstance(c.value, list) else [c.value])]
+            first = main if main in settled else settled[0]
+            return first.model_copy(update={
+                "value": list(dict.fromkeys(union)),
+                "fact_ids": list(dict.fromkeys(f for c in settled for f in c.fact_ids)),
+                "opposing": list(dict.fromkeys(f for c in settled for f in c.opposing)),
+                "candidates": list(dict.fromkeys(v for c in settled for v in (c.candidates or []))) or None,
+                "cross_source_disagreement": any(c.cross_source_disagreement for c in settled)})
+        return main
 
     def asked(self, *topics: str) -> bool:
         return any(t in self.in_scope_topics for t in topics)
@@ -256,9 +288,33 @@ def undocumented_system(c: Ctx) -> Hit | None:
     if not hits:
         return None
     names = " and ".join(n for n, _ in hits)
+    claims = tuple(cl for _, cl in hits)
+    detail = c.claim("pv_existing.detail")
+    kinds = [str(v) for v in _values(detail) if isinstance(v, str) and v.strip()]
+    if kinds and any(cl.topic == "pv_existing.present" for cl in claims):
+        # the planner sees which system was meant (c-003: the son's balcony kit, not a roof system)
+        names = names.replace("existing PV system", f"existing PV system ({'; '.join(kinds)})", 1)
+        claims = (*claims, detail)
     return Hit("medium", "missing", f"The {names} was mentioned but no photo shows it.",
-               "Ask for photos and details (size, age, where it is).", tuple(cl for _, cl in hits),
+               "Ask for photos and details (size, age, where it is).", claims,
                f"Could you send photos of the {names}?")
+
+
+PV_SCOPE = "customer.wants_pv"
+
+
+def solar_thermal_with_pv(c: Ctx) -> Hit | None:
+    """An existing solar thermal system on a roof that gets PV: the two compete for roof area, so the offer must say
+    whether it comes off (old collector pipes capped and sealed, glycol drained) or stays and shrinks the PV field
+    (TRANSCRIPT_DIGESTS T2 overlooked issues: "Old solar thermal piping ... must be capped and sealed")."""
+    claim = c.claim("solar_thermal.present")
+    if PV_SCOPE not in c.products or claim is None or claim.status not in SETTLED or claim.value is not True \
+            or claim.cross_source_disagreement:
+        return None
+    return Hit("medium", "overlooked", "Existing solar thermal system on the roof while PV is planned: decide whether "
+               "it is removed (pipes capped and sealed, fluid drained) or kept (less roof area for PV).",
+               "Agree with the customer on removing or keeping the solar thermal system and price the removal.",
+               (claim,), "Should the existing solar thermal system be removed for the PV, or kept?")
 
 
 RULES: list[tuple[str, tuple[str, ...], Rule]] = [
@@ -270,6 +326,7 @@ RULES: list[tuple[str, tuple[str, ...], Rule]] = [
     ("outdoor_unit_close_to_neighbour", ("hp_outdoor.distance_to_neighbour_m",), neighbour),
     ("listed_building", ("property.listed_building",), listed_building),
     ("existing_system_undocumented", ("pv_existing.present", "solar_thermal.present"), undocumented_system),
+    ("solar_thermal_with_pv", ("solar_thermal.present",), solar_thermal_with_pv),
 ]
 """(flag id, topics it covers, rule). Topics of a rule that fired get no extra generic conflict flag."""
 
@@ -304,6 +361,7 @@ QUESTION_WORDING = {
     "low_quality": "Please confirm the {label}: the evidence is weak (a poor photo or a hedged statement).",
     "ambiguous_id": "Please confirm the {label}: it could be read in more than one way.",
     "announced_photo_missing": "A photo of the {label} was announced but is not in the upload: could you add it?",
+    "not_given": "The {label} was asked for in the conversation but not given: please get it from the customer.",
 }
 """Planner wording for Fact Store questions (their own `question` text is a resolver note, not for people)."""
 
@@ -336,14 +394,31 @@ def _both_sides(store: FactStore, claim: Claim, per_side: int = 2) -> list[dict]
     return win + [e for e in lose if e not in win]
 
 
+def _band_floor(key: str) -> float | None:
+    """Lowest distance of a band option key ("<5" -> 0, "10-20" -> 10, ">50" -> 50), None for anything else."""
+    if re.fullmatch(r"<\s*\d+(\.\d+)?", key):
+        return 0.0
+    m = re.fullmatch(r"(?:>\s*)?(\d+(?:\.\d+)?)(?:\s*-\s*\d+(?:\.\d+)?)?", key)
+    return float(m.group(1)) if m else None
+
+
+def _set_by_user(store: FactStore, topics: tuple[str, ...]) -> bool:
+    """True when a planner's edit was recorded on one of the topics (store.record_user_correction)."""
+    return any(f.topic in topics and f.status == "active" and "user" in f.evidence_types for f in store.facts.values())
+
+
 def run(store: FactStore, item_map: ItemTopicMap,
-        photo_items: dict[str, list[str]] | None = None) -> tuple[list[dict], list[dict]]:
+        photo_items: dict[str, list[str]] | None = None,
+        planner_answers: dict[str, dict] | None = None) -> tuple[list[dict], list[dict]]:
     """(flags, follow-ups) from the Fact Store, in contract shape (contracts/filled_checklist.schema.json).
     `photo_items` (file -> Image item ids, from slot assignment) also links a flag to the photo items whose photos
-    it cites, e.g. the main-fuse flag to "Photo of the service connection box"."""
+    it cites, e.g. the main-fuse flag to "Photo of the service connection box". `planner_answers`: item id -> the
+    planner's filled answer from Refine (not photo slots); see the module docstring for what it settles."""
+    planner_answers = {i: a for i, a in (planner_answers or {}).items() if a.get("status") == "filled"}
     topic_items = _topic_items(item_map, store)
     products = {t for i, t in item_map.scopes.items() if item_map.out_of_scope(store, i) is None}
-    ctx = Ctx(store, set(topic_items), products)
+    all_objects = {t for link in item_map.links.values() if is_all_selector(link) for t in link.topics}
+    ctx = Ctx(store, set(topic_items), products, all_objects)
     flags: list[dict] = []
     followups: list[dict] = []
     covered: set[str] = set()
@@ -353,12 +428,39 @@ def run(store: FactStore, item_map: ItemTopicMap,
                     for i in (photo_items or {}).get(e.get("file", ""), [])]
         return list(dict.fromkeys([*(i for t in topics for i in topic_items.get(t, [])), *by_photo]))
 
+    def answered(topics: tuple[str, ...]) -> list[dict] | None:
+        """The planner's answers on every in-scope item asking about the topics, None when one is left open or the
+        edit reached the store (then the rules already ran on the planner's value)."""
+        asking = items_for(topics)
+        if not asking or any(i not in planner_answers for i in asking) or _set_by_user(store, topics):
+            return None
+        return [planner_answers[i] for i in asking]
+
+    def far_band(answer: dict) -> bool:
+        link = item_map.get(answer["itemId"])
+        keys = {pid: k for k, pid in (link.value_map or {}).items()} if link is not None else {}
+        floors = [_band_floor(keys.get(pid, "")) for pid in (answer.get("value") or {}).get("partIds", [])]
+        return bool(floors) and all(f is not None and f >= NEIGHBOUR_CLOSE_M for f in floors)
+
+    def settled_by_planner(flag_id: str, topics: tuple[str, ...], hit: Hit) -> bool:
+        answers = answered(topics)
+        if answers is None:
+            return False
+        if flag_id == "outdoor_unit_close_to_neighbour":
+            return all(far_band(a) for a in answers)
+        if flag_id == "access_too_narrow":
+            return hit.category == "missing"  # "not measured": the planner gave the passage; "too narrow" stays
+        return False
+
     questioned: set[str] = set()
     for flag_id, topics, rule in RULES:
         hit = rule(ctx)
         if hit is None:  # a rule that stays silent leaves its topics to the generic conflict flag and questions
             continue
         covered.update(topics)
+        if settled_by_planner(flag_id, topics, hit):
+            questioned.update(topics)
+            continue
         evidence = claim_evidence(store, hit.claims)
         item_ids = items_for(topics, evidence)
         flags.append({"id": f"rule-{flag_id}", "level": hit.level, "category": hit.category, "text": hit.text,
@@ -372,6 +474,8 @@ def run(store: FactStore, item_map: ItemTopicMap,
         if claim.topic in covered or not (claim.status == "conflict" or claim.cross_source_disagreement):
             continue
         if claim.topic in ctx.in_scope_topics:
+            if answered((claim.topic,)) is not None:
+                continue
             evidence = claim_evidence(store, [claim])
             item_ids = items_for((claim.topic,), evidence)
         else:
@@ -392,10 +496,11 @@ def run(store: FactStore, item_map: ItemTopicMap,
 
     asked = {q["question"] for q in followups}
     for q in store.open_questions():
-        # "missing" questions are left out: while transcript facts are not extracted, "no evidence" only means
-        # "not analysed yet"; conflicts and low-quality evidence are real questions for a person
+        # "missing" questions are left out: an item nobody answered already shows status `missing` (and an empty
+        # photo slot its own flag), and one question per empty topic would bury the real ones; conflicts and
+        # low-quality evidence are questions for a person
         if q.target not in ("consultant", "homeowner") or q.reason == "missing" or q.topic in questioned \
-                or q.topic not in ctx.in_scope_topics:
+                or q.topic not in ctx.in_scope_topics or answered((q.topic,)) is not None:
             continue
         text = QUESTION_WORDING.get(q.reason, "Please confirm the {label}.").format(label=_label(q.topic))
         if text not in asked:

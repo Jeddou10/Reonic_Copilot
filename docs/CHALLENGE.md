@@ -58,7 +58,7 @@ The organizers state: "Teams that [generate their own test cases] well will stan
 3. **Gaps and conflicts:** something is missing or contradictory, the system flags it, the user fixes it, the checklist updates.
 4. **How you know it works:** your own test cases, edge cases, and where it still fails.
 
-Our script: `docs/DEMO_AND_SUBMISSION.md`.
+Our video script: `docs/submission/DEMO_VIDEO_SCRIPT.md` (plan and checklist: `docs/DEMO_AND_SUBMISSION.md`).
 
 ## 6. Deliverables
 

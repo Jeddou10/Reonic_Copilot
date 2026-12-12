@@ -77,7 +77,14 @@ def cost_safety(run: dict) -> dict[str, Any]:
     else:
         parts = [f"{len(photos)} photo(s)" if photos else "", f"facts of {len(facts)} photo(s)" if facts else "",
                  "the transcript" if transcript else "", f"{len(notes)} voice note(s)" if notes else ""]
-        why = "spending is off (maxUsd 0)" if max_usd == 0 else f"a model call failed or the budget ran out (maxUsd {max_usd})"
+        missing = run.get("modelNamesMissing") or []
+        if missing:  # no model answer can be read, not even a cached one: spending is not the cause
+            why = (f"the model names are not set ({', '.join(missing)} empty in .env), so no model answer could be "
+                   "read, not even from the cache")
+        elif max_usd == 0:
+            why = "spending is off (maxUsd 0)"
+        else:
+            why = f"a model call failed or the budget ran out (maxUsd {max_usd})"
         message = f"Partial: {', '.join(p for p in parts if p)} not analysed because {why}."
     return {"maxUsd": max_usd, "newSpendUsd": llm.get("newSpendUsd", 0.0), "calls": llm.get("calls", 0),
             "cacheHits": llm.get("cacheHits", 0), "complete": complete,

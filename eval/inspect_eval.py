@@ -28,6 +28,7 @@ from pathlib import Path
 from copilot.config import REPO_ROOT, settings
 from copilot.fusion import FactStore, VisitContext
 from copilot.fusion.normalize import norm_id
+from copilot.llm.cost import max_usd_arg
 from copilot.photos import inspect as inspector
 from copilot.photos.models import PhotoAnalysis
 
@@ -146,7 +147,7 @@ def settings_topic(key: str):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--triage", type=Path, help="triage.json (default: latest cascade run)")
-    ap.add_argument("--max-usd", type=float, default=0.0, help="hard cap on NEW spend (0 = cache only)")
+    ap.add_argument("--max-usd", type=max_usd_arg, default=0.0, help="hard cap on NEW spend (0 = cache only)")
     ap.add_argument("--only", default="", help="comma-separated substrings of file names")
     ap.add_argument("--label", default="")
     ap.add_argument("--workers", type=int, default=4, help="parallel calls; 1 keeps a --max-usd cap exact")

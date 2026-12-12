@@ -43,17 +43,19 @@ from copilot.fusion import FactStore, VisitContext, crosscheck
 from copilot.grounding import GroundingReport
 from copilot.grounding import verify as ground
 from copilot.ingest import PHOTO_SUFFIXES, VisitInput, create_store, slug_visit_id  # noqa: F401  re-exported
-from copilot.llm import BudgetExceeded, LLMConfigError, Tracer, TranscriptionError
+from copilot.llm import BudgetExceeded, LLMConfigError, Tracer, TranscriptionError, check_max_usd, max_usd_arg
 from copilot.photos import inspect as inspector
 from copilot.photos import slots as slotmod
 from copilot.photos import triage
 from copilot.photos.models import PhotoAnalysis
 from copilot.photos.panels import panel_checker
-from copilot.transcript import analyst, voice_notes
+from copilot.scores import safe_scores, visit_scores
+from copilot.transcript import analyst, personal, voice_notes
 
 PIPELINE_VERSION = "0.2.0"
 OUT_RUNS = REPO_ROOT / "out" / "runs"
 SCHEMA_PATH = REPO_ROOT / "contracts" / "filled_checklist.schema.json"
+FACT_STORE_SCHEMA_PATH = REPO_ROOT / "contracts" / "fact_store.schema.json"
 Mode = Literal["offline", "model", "cascade"]
 
 # ------------------------------------------------------------------------------------------------ result
@@ -126,7 +128,10 @@ def _ingest_recordings(visit: VisitInput, ctx: VisitContext, llm: Any, run_dir: 
 # ------------------------------------------------------------------------------------------------ run
 
 def make_llm(mode: Mode, max_usd: float | None) -> Any:
-    """The LLM client from .env, with the machine budget lowered to what is already spent + `max_usd` when given."""
+    """The LLM client from .env, with the machine budget lowered to what is already spent + `max_usd` when given.
+    A NaN, infinite or negative `max_usd` raises ValueError (callers in code: API, eval, refine)."""
+    if max_usd is not None:
+        check_max_usd(max_usd)
     if mode == "offline":
         return None
     from copilot.llm import LLM, CostLog
@@ -150,11 +155,12 @@ class Checked:
     """The slot results with the planner's photos applied (the input list itself is not changed)."""
 
 
-def apply_planner_photos(slot_results: list[slotmod.SlotResult],
-                         user_answers: dict[str, dict]) -> list[slotmod.SlotResult]:
+def apply_planner_photos(slot_results: list[slotmod.SlotResult], user_answers: dict[str, dict],
+                         items: list[dict] | None = None) -> list[slotmod.SlotResult]:
     """A copy of the slot results where every photo slot the planner set (a filled Image user answer names it in
     `value.slots`) holds exactly the planner's files, confirmed. Slots the planner did not touch keep the pipeline's
-    photos, so status, flags and follow-ups stay per slot."""
+    photos, so status, flags and follow-ups stay per slot. A part with no slot (no category map entry, another
+    checklist's wording) gets one from `items` when the planner sets it, so the planner's photos are never lost."""
     import copy
 
     planner = {iid: a["value"]["slots"] for iid, a in user_answers.items()
@@ -162,6 +168,15 @@ def apply_planner_photos(slot_results: list[slotmod.SlotResult],
     if not planner:
         return slot_results
     out = copy.deepcopy(slot_results)
+    known = {(r.slot.item_id, r.slot.part_id) for r in out}
+    for item in items or []:
+        for part in item.get("parts") or [] if item["id"] in planner else []:
+            if (item["id"], part["id"]) not in known and part["id"] in planner[item["id"]]:
+                out.append(slotmod.SlotResult(slotmod.Slot(
+                    part_id=part["id"], item_id=item["id"], path=item.get("path", ""), item_title=item.get("title", ""),
+                    item_description="", part_title=part.get("title") or "", part_description="", categories=(),
+                    required=bool(part.get("required")), max_attachments=int(part.get("maxAttachments") or 10),
+                    verify=None, note=None)))
     for r in out:
         files = planner.get(r.slot.item_id, {}).get(r.slot.part_id)
         if files is None:
@@ -180,13 +195,13 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     """Stages 7-9 on what the earlier stages produced: Image answers (a required photo slot for a system someone said
     is not there becomes not_applicable, copilot.answering.slots_recheck), Radio/Checkbox/Freetext answers from the Fact
     Store (copilot.answering; `analysed` = sources whose facts were extracted), photo flags, flag rules, the planner's answers
-    (they replace computed ones; photo flags and follow-ups about an item the planner answered are dropped),
+    (they replace computed ones; flags and follow-ups about items the planner answered are dropped),
     grounding, assembly. Code only, no model calls: Refine (stage 10) reruns it after every edit."""
     user_answers = user_answers or {}
     # 7 slot re-check: a required photo slot for a system someone said the house does not have becomes
     # not_applicable (on a copy; the planner's photos below still win). Photos that saw nothing never do.
     rechecked = recheck_slots(slot_results, store)
-    slot_results = apply_planner_photos(rechecked.results, user_answers)
+    slot_results = apply_planner_photos(rechecked.results, user_answers, items)
     answers = slotmod.image_answers(slot_results, items)
     flags, followups = slotmod.flags_and_followups(slot_results)
     # 7 item answering: Radio, Checkbox and Freetext items from the Fact Store's claims, with evidence
@@ -196,18 +211,20 @@ def answer_and_check(visit: VisitInput, items: list[dict], item_map: Any, store:
     followups += answered.followups
     flagged = {e["file"] for f in flags for e in f.get("evidence", []) if e.get("file")}
     flags += triage.photo_flags(analyses, flagged)
-    # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo and transcript facts)
-    rule_flags, rule_followups = timer.stage("flag_rules", lambda: flag_rules.run(store, item_map, slotmod.items_by_file(slot_results)))
+    # Image answers the planner filled are recomputed from the slots (per-slot flags stay right) and carry the
+    # planner's evidence and history; every other planner answer replaces the computed one
+    photo_set = {iid for iid, a in user_answers.items() if a.get("type") == "Image" and a.get("status") == "filled"}
+    replaced = set(user_answers) - photo_set
+    # 9 flag rules: planner warnings and follow-ups from the Fact Store's claims (photo and transcript facts); a
+    # warning the planner's answer contradicts is settled, also where the edit could not reach the store
+    rule_flags, rule_followups = timer.stage("flag_rules", lambda: flag_rules.run(
+        store, item_map, slotmod.items_by_file(slot_results), planner_answers={i: user_answers[i] for i in replaced}))
     timer.stages[-1].update({"flags": len(rule_flags), "followUps": len(rule_followups)})
     if user_answers:
-        # Image answers the planner filled are recomputed from the slots above (per-slot flags stay right) and carry
-        # the planner's evidence and history; every other planner answer replaces the computed one
-        photo_set = {iid for iid, a in user_answers.items() if a.get("type") == "Image" and a.get("status") == "filled"}
-        replaced = set(user_answers) - photo_set
         def settled(entry: dict) -> bool:
             ids = entry.get("itemIds") or []
             return bool(ids) and all(i in replaced for i in ids)
-        flags = [f for f in flags if not settled(f)]  # photo flags only: rule flags come from the (corrected) store
+        flags = [f for f in flags if not settled(f)]  # photo flags; rule flags are settled in flag_rules.run
         followups = [q for q in followups + rule_followups if not settled(q)]
         merged = []
         for a in answers:
@@ -242,6 +259,8 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
 
     With Langfuse keys in .env the visit is one trace (session = visit id): a span per stage, every model call a
     generation inside its stage, and a short summary of the result as the trace output (copilot.llm.tracing)."""
+    if max_usd is not None:
+        check_max_usd(max_usd)  # also with an injected llm: `max_usd == 0` decides cache-only stages
     problems = visit.problems()
     if problems:
         raise ValueError("visit input is not usable: " + "; ".join(problems))
@@ -256,8 +275,14 @@ def run_visit(visit: VisitInput, *, mode: Mode = "cascade", double_check: bool =
         with tracer.run("site-visit", session_id=visit.visit_id, tags=[f"mode:{mode}"], input=trace_input(visit),
                         metadata={"pipelineVersion": PIPELINE_VERSION,
                                   "checklistType": visit.checklist.get("type", "")}) as trace:
-            result = _run_visit(visit, **args, tracer=tracer)
+            ref = tracer.trace_ref()
+            result = _run_visit(visit, **args, tracer=tracer, trace_ref=ref)
             trace.update(output=trace_output(result))
+            for s in safe_scores(visit_scores, result.run, result.filled):  # online evaluation (copilot.scores)
+                # Contract error messages can echo answer values (quotes); COPILOT_TRACE_TEXT=0 keeps only the count.
+                comment = s.comment if tracer.cfg.copilot_trace_text or s.name != "contract_errors" else None
+                tracer.score(ref and ref["id"], s.name, s.value, data_type=s.data_type, comment=comment,
+                             metadata=s.metadata)
     finally:
         tracer.flush()  # also after a crash, so the ERROR trace arrives; short CLI runs exit right after
     return result
@@ -284,7 +309,7 @@ def trace_output(result: PipelineResult) -> dict[str, Any]:
 
 def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bool, llm: Any,
                max_usd: float | None, out_root: Path | None, workers: int,
-               tracer: Tracer | None = None) -> PipelineResult:
+               tracer: Tracer | None = None, trace_ref: dict[str, str] | None = None) -> PipelineResult:
     started = datetime.now(UTC)
     timer = _Timer(tracer)
 
@@ -313,6 +338,8 @@ def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bo
     else:
         talk = timer.stage("transcript_facts", lambda: analyst.run(store, llm, cache_only=max_usd == 0))
         timer.stages[-1].update(talk.summary())
+        # 5b the date of birth, read by code (the model never sees personal-data topics); needs the speaker roles
+        timer.stages[-1]["personalData"] = personal.run(store).summary()
         if talk.errors:
             timer.stages[-1]["status"] = "partial" if talk.completed_windows else "skipped"
 
@@ -347,6 +374,7 @@ def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bo
             required_files=slotmod.required_files(slot_results)))
         timer.stages[-1].update(report.summary())
         slotmod.drop_unseen_registers(slot_results, report)  # a meter photo without a seen 2.8.0 register leaves that slot
+        slotmod.flag_unreadable_readings(slot_results, report)  # 1.8.0 photos nobody can read are asked again
     else:
         report = None
         timer.stages.append({"stage": "photo_facts", "status": "skipped",
@@ -385,7 +413,9 @@ def _run_visit(visit: VisitInput, *, mode: Mode, double_check: bool, inspect: bo
                       "hiddenItems": assembly.visibility.hidden, "undecidedItems": assembly.visibility.undecided},
         "llm": {"calls": len(calls), "cacheHits": sum(bool(c.get("cacheHit")) for c in calls),
                 "newSpendUsd": filled["stats"]["costUsd"]},
-        "contractErrors": contract_errors(filled),
+        "contractErrors": contract_errors(filled) + fact_store_errors(store),
+        **({"modelNamesMissing": missing} if (missing := missing_model_names(llm)) else {}),
+        **({"trace": trace_ref} if trace_ref else {}),
     }
     if run_dir is not None:
         _save(run_dir, filled, run, slot_results, store, report, talk, grounding)
@@ -405,6 +435,19 @@ def _count(analyses: list[PhotoAnalysis], usable: str) -> int:
     return sum(a.quality.usable == usable for a in analyses)
 
 
+MODEL_NAME_SETTINGS = {"COPILOT_VISION_MODEL": "copilot_vision_model", "COPILOT_TEXT_MODEL": "copilot_text_model",
+                       "COPILOT_STT_MODEL": "copilot_stt_model"}
+
+
+def missing_model_names(llm: Any) -> list[str]:
+    """The model-name settings that are empty for this run's LLM. Without one, every call of that kind fails before the
+    cache is read (the cache key contains the model name), whatever maxUsd is: cost_safety names them as the cause."""
+    cfg = getattr(llm, "cfg", None)
+    if cfg is None:
+        return []
+    return [env for env, attr in MODEL_NAME_SETTINGS.items() if hasattr(cfg, attr) and not getattr(cfg, attr)]
+
+
 def photo_counts(analyses: list[PhotoAnalysis]) -> dict[str, Any]:
     return {"total": len(analyses), "good": _count(analyses, "good"), "degraded": _count(analyses, "degraded"),
             "unusable": _count(analyses, "unusable"),
@@ -413,13 +456,26 @@ def photo_counts(analyses: list[PhotoAnalysis]) -> dict[str, Any]:
             "modelFailed": [a.file for a in analyses if any("triage model failed" in n for n in a.quality.notes)]}
 
 
-def contract_errors(filled: dict) -> list[str]:
-    """Validation errors of the FilledChecklist against contracts/filled_checklist.schema.json (empty = valid)."""
+def _schema_errors(data: Any, schema_path: Path) -> list[str]:
     import jsonschema
 
-    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
     validator = jsonschema.Draft202012Validator(schema)
-    return [f"{'/'.join(map(str, e.absolute_path))}: {e.message}"[:300] for e in validator.iter_errors(filled)]
+    return [f"{'/'.join(map(str, e.absolute_path))}: {e.message}"[:300] for e in validator.iter_errors(data)]
+
+
+def contract_errors(filled: dict) -> list[str]:
+    """Validation errors of the FilledChecklist against contracts/filled_checklist.schema.json (empty = valid)."""
+    return _schema_errors(filled, SCHEMA_PATH)
+
+
+def fact_store_errors(store: FactStore) -> list[str]:
+    """Validation errors of the store snapshot (fact_store.json) against contracts/fact_store.schema.json, each
+    prefixed "fact_store: ", for run.json `contractErrors`. Never raises: a failing check is reported as an error."""
+    try:
+        return [f"fact_store: {e}"[:300] for e in _schema_errors(store.snapshot(), FACT_STORE_SCHEMA_PATH)]
+    except Exception as exc:  # noqa: BLE001 - the check must never crash a run
+        return [f"fact_store: snapshot could not be validated ({type(exc).__name__}: {exc})"[:300]]
 
 
 def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:
@@ -427,7 +483,8 @@ def slot_dump(results: list[slotmod.SlotResult]) -> list[dict]:
              "status": r.status, "checked": r.checked, "notes": r.notes,
              "unusable": [{"file": f, "problems": why} for f, why in r.unusable],
              "placements": [{"file": p.file, "reason": p.reason, "primary": p.primary, "usable": p.usable,
-                             "confirmedBy": p.confirmed_by, "retake": p.retake} for p in r.placements]}
+                             "confirmedBy": p.confirmed_by, "retake": p.retake, "retakeBy": p.retake_by if p.retake else None}
+                            for p in r.placements]}
             for r in results]
 
 
@@ -463,7 +520,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", choices=["offline", "model", "cascade"], default="cascade")
     ap.add_argument("--no-double-check", action="store_true")
     ap.add_argument("--no-inspect", action="store_true", help="skip stage 4 (photo facts, strong model)")
-    ap.add_argument("--max-usd", type=float, default=0.0, help="new spend allowed; 0 = cached answers only")
+    ap.add_argument("--max-usd", type=max_usd_arg, default=0.0, help="new spend allowed; 0 = cached answers only")
     args = ap.parse_args(argv)
     if args.visit:
         if args.photos or args.transcript or args.checklist:

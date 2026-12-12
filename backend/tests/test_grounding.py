@@ -197,6 +197,20 @@ def test_flags_keep_only_verified_evidence():
             "evidence": [{"type": "photo", "file": "roof.jpg"}, talk(2, "the exact number is 7")]}
     _, flags, rep = verify([], ITEMS, ctx(), [flag])
     assert flags[0]["evidence"] == [{"type": "photo", "file": "roof.jpg"}] and rep.dropped[0]["where"] == "flag f1"
+    assert rep.removed_flags == [] and rep.summary()["flagsRemoved"] == 0  # one valid entry left: the flag stays
+
+
+def test_flag_that_lost_all_its_evidence_is_removed_and_reported():
+    bad = {"id": "f-bad", "level": "high", "category": "safety", "text": "asbestos", "itemIds": [],
+           "evidence": [{"type": "photo", "file": "not-in-visit.jpg"}, talk(2, "the exact number is 7")]}
+    gap = {"id": "f-gap", "level": "medium", "category": "missing", "text": "Required photo missing", "itemIds": [],
+           "evidence": []}
+    _, flags, rep = verify([], ITEMS, ctx(), [bad, gap])
+    assert [f["id"] for f in flags] == ["f-gap"]  # a flag that never had evidence (a gap) stays
+    assert rep.removed_flags == [{"flagId": "f-bad", "reason": "no verified evidence left"}]
+    assert len(rep.dropped) == 2 and {d["where"] for d in rep.dropped} == {"flag f-bad"}
+    assert rep.summary()["flagsRemoved"] == 1 and rep.dump()["removedFlags"] == rep.removed_flags
+    assert bad["evidence"]  # caller's dict untouched
 
 
 # ------------------------------------------------------------------ the eval's own check agrees
