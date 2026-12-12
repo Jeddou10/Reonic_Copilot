@@ -2,6 +2,13 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — WhatsApp and mail icons at the top right; text messages go to the checklist as text notes (D3)
+
+- **Decided:** the visit page shows a WhatsApp and a mail icon in the top bar (left of the theme switch) with a count badge per channel; a click opens a short popover (newest first, one or two lines per message, up to 3 extracted facts, status). The data comes from the existing site-inputs poll (no second fetch). The old WhatsApp button in the visit heading is gone; "Continue on WhatsApp" is inside the WhatsApp popover. Ready WhatsApp and email text messages are POSTed once per tab to `/api/visits/{id}/text-notes` (ids in sessionStorage, the server de-duplicates too), followed with `GET .../text-notes/{noteId}`; when one is applied the page reloads the result through the same `refreshAssistantResult` path as voice notes.
+- **Why:** the user wants the channel inputs visible at a glance when opening a visit, with a short summary on click, and WhatsApp/email texts should fill the checklist like voice notes.
+- **Rejected:** a separate 15 s poll for the icons (site-inputs already polls every 7 s); forwarding photos and voice messages here (photos and voice notes have their own paths); keeping two WhatsApp buttons.
+- Owner: D3 frontend (`feat/D3-channel-icons`); backend endpoint in a separate PR.
+
 ## 2026-12-12 — Christmas theme: festive decoration, status colours keep their meaning (D1)
 
 - **Decided:** the Christmas theme decorates every part of the app (pine-green top bar and board sidebar, Santa hat on the logo, a string of glowing lights under the header, falling snow and flakes, holly after the page title, a red-and-green ribbon on top of every card, panel and dialog, snow on the main red buttons, snow on the board columns, a tree in the sidebar). The status colours keep their meaning: green = done, gold = open, red = conflict. The accent (busy, processing, info, focus, highlight) becomes winter blue in this theme, so red never means "in progress".

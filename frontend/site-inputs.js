@@ -73,7 +73,6 @@ export function createSiteInputs(visitId, profile) {
   const list = panel.querySelector('ol');
   const empty = panel.querySelector('.input-empty');
   const notice = panel.querySelector('.input-notice');
-  const whatsapp = document.querySelector('.whatsapp-open');
   const prefix = `/api/input/visits/${encodeURIComponent(visitId)}`;
   const submissions = `${prefix}/submissions`;
   const currentRows = new Map();
@@ -81,6 +80,7 @@ export function createSiteInputs(visitId, profile) {
   let connected = false;
   let loading = Promise.resolve();
   let timer;
+  const listeners = new Set();
 
   function showNotice(message) {
     notice.textContent = message;
@@ -114,7 +114,9 @@ export function createSiteInputs(visitId, profile) {
           next = record.element.nextElementSibling;
         }
         empty.hidden = Boolean(result.submissions.length);
-        whatsapp.hidden = !result.whatsapp_enabled;
+        for (const listener of listeners) {
+          try { listener(result); } catch (error) { console.error(error); }
+        }
         if (result.submissions.some(({ status }) => ['uploaded', 'processing'].includes(status))) delay = 1500;
         panel.hidden = false;
         showNotice('');
@@ -152,26 +154,28 @@ export function createSiteInputs(visitId, profile) {
     return connection;
   }
 
-  if (visitId) {
-    whatsapp.addEventListener('click', async () => {
-      whatsapp.disabled = true;
-      try {
-        const { url } = await api(`${prefix}/link`, { method: 'POST' });
-        const target = new URL(url);
-        if (target.origin !== 'https://wa.me') throw new Error('The WhatsApp link was invalid.');
-        window.location.assign(target.href);
-      } catch (error) {
-        showNotice(error.message);
-        panel.scrollIntoView();
-      } finally {
-        whatsapp.disabled = false;
-      }
-    });
+  // The "Continue on WhatsApp" link (shown in the WhatsApp popover of channel-inbox.js).
+  async function openWhatsApp() {
+    if (!visitId) return;
+    try {
+      const { url } = await api(`${prefix}/link`, { method: 'POST' });
+      const target = new URL(url);
+      if (target.origin !== 'https://wa.me') throw new Error('The WhatsApp link was invalid.');
+      window.location.assign(target.href);
+    } catch (error) {
+      showNotice(error.message);
+      panel.scrollIntoView();
+    }
   }
 
   return {
     connect,
     refresh,
+    openWhatsApp,
+    // listener(result): called with every submissions list (GET .../submissions body) the inbox loads
+    onUpdate(listener) {
+      listeners.add(listener);
+    },
     async submit(kind, value) {
       const body = new FormData();
       body.append(kind, value);
