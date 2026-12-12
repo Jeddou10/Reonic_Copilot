@@ -21,6 +21,7 @@ from copilot.fusion.normalize import (
     stray_unit_word,
     unit_factor,
     unit_in_text,
+    units_mentioned,
 )
 from copilot.fusion.topics import OTHER_PREFIX, Topic, TopicCatalog
 
@@ -152,6 +153,11 @@ def normalize_value(topic: Topic, fi: FactIn) -> tuple[Any, list[Any], str | Non
         given = fi.unit
         if given is None and isinstance(raw_value, str) and topic.unit:
             stray = stray_unit_word(raw_value)
+            # a stray unit at the topic's own scale cannot be misread ("Sixty-six hundred. Kilowatt hours." on a kWh
+            # topic, "fourteen meters" on an m topic): keep the number in the topic's unit
+            mentioned = units_mentioned(raw_value)
+            if stray and mentioned and all(unit_factor(u, topic.unit) == 1.0 for u in mentioned):
+                stray = None
             if stray:
                 why = (f"{topic.key}: the unit in {raw_value!r} is unclear ({stray!r} is not right after a number, or "
                        f"'meter' may be the device): give the number with its unit ('2 m') or set `unit`")

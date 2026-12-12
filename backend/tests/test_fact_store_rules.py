@@ -463,3 +463,17 @@ def test_consultant_noting_a_different_wish_is_asked_about():
     assert claim.status == "resolved" and claim.value == 8
     assert any(q.reason == "conflict" and q.target == "consultant" and q.topic == "customer.pv_size_wish"
                for q in store.open_questions())
+
+
+def test_a_stray_unit_at_the_topics_own_scale_is_kept():
+    """Fast check follow-up: refusing every stray unit word also lost values nothing could misread, like
+    "Sixty-six hundred. Kilowatt hours." (transcript 2) on a kWh topic. A stray unit at another scale is still refused."""
+    lines = [("Speaker 1", "Sixty-six hundred. Kilowatt hours."), ("Speaker 1", "Fourteen meters."),
+             ("Speaker 1", "Two. Metres.")]
+    store = store_with(lines, {"Speaker 1": "consultant"})
+    fid = ok(store, said("meter.reading_1_8_0", "Sixty-six hundred. Kilowatt hours.", "stated", 0, lines[0][1]))
+    assert store.fact(fid).value == 6600
+    fid = ok(store, said("hp_outdoor.distance_to_neighbour_m", "fourteen meters", "measured", 1, lines[1][1]))
+    assert store.fact(fid).value == 14
+    res = store.record_fact(said("hp_indoor.passage_height_cm", "Two. Metres.", "measured", 2, lines[2][1]))
+    assert not res.ok and "unclear" in " ".join(res.reasons)

@@ -101,6 +101,28 @@ _METER_AFTER_NUMBER_WORD = re.compile(
     r"\b(?:" + "|".join(sorted(NUMBER_WORDS | {"half"}, key=len, reverse=True)) + r")\s?-?\s?meters?\b")
 
 
+# Spelled-out unit words anywhere in a text, number or not -> canonical unit (bare letters m, w, l left out: "I'm").
+_LOOSE_UNIT_WORDS: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"\b(?:" + p + r")\b"), u) for p, u in [
+        (r"kilowatt[ -]?hours?|kwh", "kwh"), (r"megawatt[ -]?hours?|mwh", "mwh"), (r"watt[ -]?hours?|wh", "wh"),
+        (r"kilowatt[ -]?peak|kwp", "kwp"), (r"watt[ -]?peak|wp", "wp"), (r"kilowatts?|kw", "kw"), (r"watts?", "w"),
+        (r"centimet(?:re|er)s?|cm", "cm"), (r"millimet(?:re|er)s?|mm", "mm"), (r"met(?:re|er)s?", "m"),
+        (r"lit(?:re|er)s?", "l"), (r"degrees?|deg", "deg"),
+    ]
+]
+
+
+def units_mentioned(text: str) -> set[str]:
+    """Canonical units of every unit word in the text, tied to a number or not."""
+    t = norm_text(str(text)).replace("°", " deg ")
+    found: set[str] = set()
+    for pattern, unit in _LOOSE_UNIT_WORDS:
+        if pattern.search(t):
+            found.add(unit)
+            t = pattern.sub(" ", t)  # 'kilowatt hours' must not also count as 'kilowatt'
+    return found
+
+
 def stray_unit_word(text: str) -> str | None:
     """A unit word the value's number cannot be tied to, or None. Such a value is refused, never guessed:
     'Two. Metres.' or 'a metre twenty' (no number right before the unit) would lose the unit and be read in the
