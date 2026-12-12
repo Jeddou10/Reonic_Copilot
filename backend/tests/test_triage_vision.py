@@ -82,3 +82,24 @@ def test_eval_scorer(tmp_path: Path):
     assert m["categoryTop1Count"] == 3 and m["confusions"][0]["expected"] == "meter_reading"
     assert m["issues"]["reflection"]["recall"] == 1.0 and m["issues"]["finger"]["recall"] == 0.0
     assert m["unusableRecall"] == 1.0 and m["falseUnusable"] == []
+
+
+def test_undecodable_photo_is_unusable_without_a_model_call(tmp_path: Path):
+    bad = tmp_path / "broken.jpg"
+    bad.write_bytes(b"not a jpeg")
+    good = tmp_path / "ok.jpg"
+    Image.fromarray(np.random.default_rng(1).integers(60, 200, (120, 160, 3), dtype=np.uint8)).save(good)
+    calls = []
+
+    def classify(path):
+        calls.append(Path(path).name)
+        return triage.Classification(_vlm("roof_overview"))
+
+    broken, ok = triage.run([bad, good], classify=classify, workers=2)  # one broken photo never fails the visit
+    assert calls == ["ok.jpg"]  # a broken file is never sent to the model
+    assert broken.file == "broken.jpg" and broken.quality.usable == "unusable"
+    assert broken.quality.notes == ["cannot decode image"] and broken.quality.issues == []
+    assert broken.category == "other" and broken.confidence == "low" and len(broken.sha256) == 64
+    assert ok.category == "roof_overview" and ok.quality.usable == "good"
+    flag = triage.photo_flags([broken])[0]  # the planner is told it was not used
+    assert flag["category"] == "quality" and "cannot decode image" in flag["evidence"][0]["note"]
