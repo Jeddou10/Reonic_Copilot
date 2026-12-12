@@ -117,7 +117,8 @@ def _roundtrip(fact: Fact, topic: Topic, quote: str) -> bool | None:
         # Rescale only by a real unit conversion into the topic's unit ("seventy centimetres" -> 0.7 m), never by an
         # arbitrary power of ten (a pitch of 4 must not pass for "forty degrees"), only by the units the quote names
         # ("Ten kilowatt hours." must not verify 10000 kWh through the Wh factor), and a number said with its own unit
-        # only by that unit's conversion ("seventy centimetres" must not verify 70 m)
+        # only by that unit's conversion ("seventy centimetres" must not verify 70 m; "9 kW" leaves the "three" next
+        # to it alone; "fifty percent" is no reading at all)
         readings = roundtrip_readings(quote, topic.unit, year=topic.is_year)
         cands = set().union(*(c for c, _ in readings))
         if not cands:

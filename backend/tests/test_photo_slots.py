@@ -292,7 +292,10 @@ def test_image_answers_and_flags_match_the_contract():
 
     for a in answers:
         validate(a, "ItemAnswer")
-        if a["status"] != "missing":
+        if a["status"] == "needs_human" and not a["evidence"]:
+            # personal document nobody provided (AGENTS.md rule 5): no evidence, a note says why
+            assert a["confidence"] is None and "Personal document" in a["note"], a
+        elif a["status"] != "missing":
             assert a["evidence"], a
         else:
             assert a["confidence"] is None
@@ -311,3 +314,14 @@ def test_item_status_missing_only_when_required_part_empty(missing):
     photos = [] if missing else [photo("roof.jpg", ["roof_overview"])]
     answers = S.image_answers(S.assign(photos, roof_parts), ITEMS)
     assert answers[0]["status"] == ("missing" if missing else "filled")
+
+
+def test_a_personal_document_slot_without_a_photo_is_for_a_human_not_missing():
+    """Tester's report (a-001): the power-of-attorney items came out "missing"; AGENTS.md rule 5 says personal data
+    without an explicit source is `needs_human`. No "Required photo missing" flag either."""
+    slots, _ = S.load_slots(ITEMS)
+    poa = [s for s in slots if "power_of_attorney" in s.categories]
+    results = S.assign([], poa)
+    assert poa and all(r.status == "needs_human" and "Personal document" in r.notes[0] for r in results)
+    answers = S.image_answers(results, ITEMS)
+    assert answers and all(a["status"] == "needs_human" for a in answers)
