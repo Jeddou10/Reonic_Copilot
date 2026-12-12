@@ -24,7 +24,7 @@ class VisitInput:
     voice_languages: tuple[str, ...] = ()
     # Filled by the loaders (copilot.ingest.load). A VisitInput built directly (tests, refine) keeps the defaults.
     photo_sources: dict[str, str] = field(default_factory=dict)
-    """Evidence name -> original path or upload name, only where they differ (renamed photos; ingest PR 2)."""
+    """Evidence name -> original path or upload name, only where they differ (renamed or copied photos)."""
     warnings: list[str] = field(default_factory=list)
     """Accepted with a change (normalised, slugged, ...): copied into run.json warnings."""
     load_problems: list[str] = field(default_factory=list)
@@ -63,6 +63,8 @@ class VisitInput:
         out += [f"voice note not found: {path}" for path in self.raw_voice_notes if not path.is_file()]
         out += [f"voice note {path.name} has an unsupported audio format; use {', '.join(sorted(AUDIO_SUFFIXES))}"
                 for path in self.raw_voice_notes if path.suffix.lower() not in AUDIO_SUFFIXES]
+        if not (self.photos or self.transcript or self.voice_notes or self.raw_voice_notes):
+            out.append("nothing to analyse: give photos, a transcript or a voice note")
         names = [p.name for p in [*self.voice_notes, *self.raw_voice_notes]]
         out += [f"two voice notes share the filename {n}" for n in sorted({n for n in names if names.count(n) > 1})]
         return list(dict.fromkeys(out))  # a loader problem and the same check here are reported once

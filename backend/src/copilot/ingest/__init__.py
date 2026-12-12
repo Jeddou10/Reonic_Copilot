@@ -5,17 +5,20 @@ are the topics of the checklist's required items. Skill: fact-store. Design: doc
 
 Loaders never raise on bad user input: refused input is listed by `VisitInput.problems()` (run_visit refuses all of
 it at once, before any work); input accepted with a change (normalised transcript, slugged visit id) is listed in
-`VisitInput.warnings` and copied into run.json warnings.
+`VisitInput.warnings` and copied into run.json warnings. Photos are checked by content and every photo gets a unique,
+safe evidence name (its file name); a renamed photo is a byte-for-byte copy in this load's stage folder.
 
 - model.py       VisitInput, PHOTO_SUFFIXES (re-exported by copilot.pipeline)
-- load.py        load_visit_json, load_paths, slug_visit_id
+- load.py        load_visit_json, load_paths, load_folder, from_uploads, slug_visit_id
+- photos.py      check_photo, evidence_names, collect_photos, MAX_PHOTOS
 - transcript.py  load_transcript: validate and normalise a transcript or voice-note sidecar (form only, never text)
 - checklist.py   load_checklist, check_checklist
 - store.py       create_store -> Ingested(items, item_map, map_report, store)
 """
-from copilot.ingest.load import OUT_VISITS, load_paths, load_visit_json, slug_visit_id
+from copilot.ingest.load import OUT_VISITS, from_uploads, load_folder, load_paths, load_visit_json, slug_visit_id
 from copilot.ingest.model import PHOTO_SUFFIXES, VisitInput
+from copilot.ingest.photos import MAX_PHOTOS, check_photo, evidence_names
 from copilot.ingest.store import Ingested, create_store
 
-__all__ = ["OUT_VISITS", "PHOTO_SUFFIXES", "Ingested", "VisitInput", "create_store", "load_paths", "load_visit_json",
-           "slug_visit_id"]
+__all__ = ["MAX_PHOTOS", "OUT_VISITS", "PHOTO_SUFFIXES", "Ingested", "VisitInput", "check_photo", "create_store",
+           "evidence_names", "from_uploads", "load_folder", "load_paths", "load_visit_json", "slug_visit_id"]

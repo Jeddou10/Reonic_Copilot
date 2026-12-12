@@ -872,7 +872,13 @@
             {
               "id": "ingest.anyphotos",
               "title": "Accept any number of photos with random file names",
-              "status": "todo"
+              "status": "done",
+              "task": "A3",
+              "detail": "copilot.ingest.photos: photos checked by content (Pillow full load as JPEG/MPO/PNG/WebP + OpenCV decode), HEIC refused with an export-as-JPEG hint, folders read recursively (hidden files, Thumbs.db, desktop.ini skipped quietly), same path or byte-identical copies used once, at most MAX_PHOTOS = 200. Two-pass evidence names: safe, unique names are used in place; others get a safe unique name (_2, _3) and a byte-for-byte copy in out/visits/<id>/inputs/<load time>/photos/, listed in photo_sources and run.json warnings. load_folder classifies a visit folder by content; from_uploads writes uploads only inside its dest folder.",
+              "files": ["backend/src/copilot/ingest/photos.py", "backend/src/copilot/ingest/load.py"],
+              "detect": {"grep": "def evidence_names", "path": "backend/src/copilot/ingest/photos.py"},
+              "tests": ["backend/tests/test_ingest.py"],
+              "updated": "2026-12-12"
             },
             {
               "id": "ingest.store",
