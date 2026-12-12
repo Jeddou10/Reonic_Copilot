@@ -37,7 +37,7 @@ from typing import Any, Literal
 from copilot.answering import answer_items
 from copilot.answering.slots_recheck import recheck_slots
 from copilot.checklist import engine as checklist_engine
-from copilot.config import REPO_ROOT, settings
+from copilot.config import REPO_ROOT, lowered, settings
 from copilot.flags import rules as flag_rules
 from copilot.fusion import FactStore, VisitContext, crosscheck
 from copilot.grounding import GroundingReport
@@ -139,8 +139,8 @@ def make_llm(mode: Mode, max_usd: float | None) -> Any:
     cfg = settings
     if max_usd is not None:
         spent = CostLog(cfg.copilot_cache_dir / "cost_log.jsonl").total_usd()
-        cfg = cfg.model_copy(update={"copilot_machine_budget_usd": min(cfg.copilot_machine_budget_usd,
-                                                                       spent + max_usd)})
+        cfg = cfg.model_copy(update={"copilot_machine_budget_usd": lowered(cfg.copilot_machine_budget_usd,
+                                                                           spent + max_usd)})
     return LLM(cfg)
 
 

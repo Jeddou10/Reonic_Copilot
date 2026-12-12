@@ -169,12 +169,13 @@ def test_cache_misses_are_retryable_without_changing_the_live_result(tmp_path, m
         audio.write_bytes(wave_bytes())
         transcribe_voice_note(audio, llm=llm)
         url = f"{base}/voice-notes/{note['noteId']}/retry"
-        note = finish(client, api, base, client.post(url, json={}))
+        note = finish(client, api, base, client.post(url, json={"maxUsd": 0}))
         assert note["status"] == "not_analysed" and "transcript analysis" in note["reason"]
         assert note["hasTranscript"]
         assert calls == ["roles", "meeting", "stt"]
         assert client.get(base + "/result").json()["resultRevision"] == revision
-        note = finish(client, api, base, client.post(url, json={"maxUsd": 0.1}))
+        # No maxUsd (what the page sends) = the server's allowance, not cached-only (12 Dec: notes must analyse).
+        note = finish(client, api, base, client.post(url, json={}))
         assert note["status"] == "applied", note
         assert calls == ["roles", "meeting", "stt", "voice_note"]
 
@@ -255,12 +256,16 @@ def test_note_allowance_follows_open_spending(tmp_path, monkeypatch):
     open_api = TestClient(create_app(out_root=tmp_path / "open", mode="model", spend_allowed_usd=None))
     assert open_api.get("/api/health").json()["voiceNotes"]["maxUsd"] == 5.25
     capped = TestClient(create_app(out_root=tmp_path / "capped", mode="model", spend_allowed_usd=1.0))
-    assert capped.get("/api/health").json()["voiceNotes"]["maxUsd"] == notes.NOTE_MAX_USD
+    assert capped.get("/api/health").json()["voiceNotes"]["maxUsd"] == 1.0  # no fixed $0.10 per note any more
     base = "/api/visits/missing/voice-notes"
-    # open: a note may ask for more than NOTE_MAX_USD (then 404: the visit does not exist, the spend check passed)
+    # open: a note may ask for any amount (then 404: the visit does not exist, the spend check passed)
     assert open_api.post(base, files={"audio": ("n.wav", wave_bytes())}, data={"maxUsd": 0.5}).status_code == 404
-    # capped: still at most NOTE_MAX_USD per note
-    assert capped.post(base, files={"audio": ("n.wav", wave_bytes())}, data={"maxUsd": 0.5}).status_code == 422
+    assert capped.post(base, files={"audio": ("n.wav", wave_bytes())}, data={"maxUsd": 0.5}).status_code == 404
+    # capped: never above the server's cap
+    assert capped.post(base, files={"audio": ("n.wav", wave_bytes())}, data={"maxUsd": 1.5}).status_code == 422
+    # no budget guard set (the default since 12 Dec): no limit at all, the page shows null
+    monkeypatch.setattr(notes, "headroom_usd", lambda: None)
+    assert open_api.get("/api/health").json()["voiceNotes"]["maxUsd"] is None
     offline = TestClient(create_app(out_root=tmp_path / "off", mode="offline", spend_allowed_usd=None))
     assert offline.get("/api/health").json()["voiceNotes"]["maxUsd"] == 0.0
 
@@ -272,3 +277,18 @@ def test_headroom_is_what_the_budget_guards_leave(tmp_path, monkeypatch):
     assert notes.headroom_usd() == 22.0
     LLM(cfg).costs.append({"usd": 16.759, "cacheHit": False})
     assert notes.headroom_usd() == 5.24
+    monkeypatch.setattr(notes, "settings", Settings(_env_file=None, copilot_cache_dir=tmp_path / "cache"))
+    assert notes.headroom_usd() is None  # no guard set: no limit
+
+
+def test_uncapped_note_llm_has_no_budget_and_full_output(tmp_path, monkeypatch):
+    """The 12 Dec failure ("Transcript analysis would exceed the available budget"): a note must not be squeezed by
+    a per-note cap. Unset guards + no cap = no budget check and the normal output-token limit."""
+    cfg = Settings(_env_file=None, copilot_cache_dir=tmp_path / "cache")
+    monkeypatch.setattr(notes, "settings", cfg)
+    LLM(cfg).costs.append({"usd": 50.0, "cacheHit": False})
+    llm = notes.note_llm(None)
+    assert llm.cfg.copilot_machine_budget_usd is None and llm.cfg.copilot_budget_usd is None
+    assert llm.cfg.copilot_text_max_output_tokens == cfg.copilot_text_max_output_tokens
+    llm.costs.check_budget(None, estimated_usd=1000.0)  # no limit: never raises
+    assert notes.note_llm(0.0).cfg.copilot_machine_budget_usd == 50.0  # 0 = cached answers only

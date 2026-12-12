@@ -2,6 +2,15 @@
 
 One entry per decision. Newest at the top. Format: date, decision, why, alternatives rejected, owner.
 
+## 2026-12-12 — No upper spend limit; photos while recording; a clear "no" needs no photo (A5, C6)
+
+- **Decided (user, 12 Dec evening):** nothing caps LLM spend by default. `COPILOT_BUDGET_USD`, `COPILOT_MACHINE_BUDGET_USD` and `COPILOT_INPUT_MAX_USD` are unset by default = no limit (the cost log still records every call); the fixed $0.10 per voice note (`NOTE_MAX_USD`) and its 3000-output-token squeeze are gone; a voice note sent without `maxUsd` (what the page sends) uses the server allowance instead of cached answers only. Any number set in `.env` still works as a limit, and an explicit 0 still means cached answers only (the eval relies on it).
+- **Why:** a 15 s Site Assistant note failed with "Saved, not analysed. Transcript analysis would exceed the available budget": the per-note $0.10 cap was smaller than the reserved worst-case cost of the analysis call. The user asked that this never happens again and to remove every upper limit.
+- **Also decided:** the Site Assistant has a **Take photo** button next to the recorder; it opens the camera over the assistant while the recording keeps running, and a note sent during the photo run waits for it instead of getting "already being updated". A clear spoken "no" (meeting or voice note) already settles a "Is there a …?" item and turns its required photo slot into not applicable through the existing re-check (2026-12-12 C4 rule); a regression test now covers the voice-note case. Photos that merely did not see a system still keep the slot open.
+- **Rejected:** raising the per-note cap to a bigger number (the next long note fails again); removing only the per-note cap (the machine guard of $22 on this laptop was nearly used up and would fail next).
+- **Teammates:** delete the `COPILOT_BUDGET_USD=`, `COPILOT_MACHINE_BUDGET_USD=` and `COPILOT_INPUT_MAX_USD=0` lines from your local `.env`, or they keep their old limits.
+- Owner: A5 API / C6 voice notes / frontend wiring (`fix/A5-open-spend-photo-while-recording`).
+
 ## 2026-12-12 — Christmas theme: festive decoration, status colours keep their meaning (D1)
 
 - **Decided:** the Christmas theme decorates every part of the app (pine-green top bar and board sidebar, Santa hat on the logo, a string of glowing lights under the header, falling snow and flakes, holly after the page title, a red-and-green ribbon on top of every card, panel and dialog, snow on the main red buttons, snow on the board columns, a tree in the sidebar). The status colours keep their meaning: green = done, gold = open, red = conflict. The accent (busy, processing, info, focus, highlight) becomes winter blue in this theme, so red never means "in progress".

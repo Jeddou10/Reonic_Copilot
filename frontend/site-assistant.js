@@ -223,7 +223,8 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
     box.replaceChildren(notice);
   };
   const limit = () => state().limits?.maxSeconds ?? 120;
-  const noteCap = () => Math.min(0.10, state().limits?.maxUsd ?? 0);
+  // The server's note allowance: null = no limit (the default), 0 = cached answers only, else a cap in USD.
+  const noteCap = () => { const cap = state().limits?.maxUsd; return cap === null ? null : (cap ?? 0); };
 
   function open({ focus } = {}) {
     if (root.hidden) return false;
@@ -258,7 +259,7 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
     get('timer').hidden = !stop;
     get('context').hidden = !hint;
     get('context').querySelector('span:last-child').textContent = hint ? `${hint} Repeat the subject, value and unit in your note.` : '';
-    control('stop').setAttribute('aria-label', noteCap() > 0 ? 'Stop & send' : 'Stop & save');
+    control('stop').setAttribute('aria-label', noteCap() !== 0 ? 'Stop & send' : 'Stop & save');
     get('summary').textContent = assistantSummary(reviewCount, noteCount);
     get('questions').querySelector('.assistant-count').textContent = reviewCount ? String(reviewCount) : '';
     get('saved').querySelector('.assistant-count').textContent = noteCount ? String(noteCount) : '';
@@ -494,7 +495,7 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
       });
       tools.append(set);
     }
-    if (row.photo) tools.append(iconButton('camera', 'Add photo', addPhoto));
+    if (row.photo) tools.append(iconButton('camera', 'Add photo', () => addPhoto('photos')));
     else if (row.audience === 'consultant') tools.append(iconButton('mic', 'Record answer', () => {
       hint = row.text; sync();
       if (draft) control('send').focus();
@@ -558,6 +559,10 @@ export function mountAssistant(root, { client, state, submit, refresh, openField
   control('discard').addEventListener('click', () => { clearDraft(); hint = ''; say('Note discarded.'); sync(); control('record').focus(); });
   control('rerecord').addEventListener('click', () => { clearDraft(); void record(); });
   control('send').addEventListener('click', () => send());
+  // A photo while recording: the camera opens over the assistant and the recording keeps running.
+  control('photo').addEventListener('click', () => {
+    if (addPhoto('camera') === false) say('Wait until the visit has finished updating, then take the photo.', 'warning');
+  });
   control('refresh').addEventListener('click', () => loadNotes({ resume: true, manual: true }));
   control('close-alert').addEventListener('click', () => { get('alert').hidden = true; sync(); get('questions').querySelector('summary').focus(); });
   control('close').addEventListener('click', () => close());

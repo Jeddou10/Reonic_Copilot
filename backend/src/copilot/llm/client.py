@@ -21,7 +21,7 @@ from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from copilot.config import Settings
+from copilot.config import Settings, spend_limit
 from copilot.config import settings as default_settings
 from copilot.llm.audio import AudioText, TranscriptionError, audio_duration_s, read_audio
 from copilot.llm.cache import DiskCache, request_key
@@ -126,7 +126,7 @@ class LLM:
 
         if not all(isfinite(p) and p > 0 for p in (price_in, price_out)):  # NaN would make the cost NaN
             raise LLMConfigError(f"Set {env}_PRICE_IN_PER_M and _OUT_PER_M in .env so the budget guard works")
-        self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd))
+        self.costs.check_budget(spend_limit(self.cfg))
 
         content = [
             {"type": "input_text", "text": prompt.text},
@@ -206,7 +206,7 @@ class LLM:
         if self.reserve_text:
             request = prompt.text + json.dumps(payload, ensure_ascii=False) + json.dumps(schema.model_json_schema())
             reserve = estimate_usd(len(request.encode()) + 2048, max_output_tokens, pin, pout)
-        self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd), estimated_usd=reserve)
+        self.costs.check_budget(spend_limit(self.cfg), estimated_usd=reserve)
         with self.tracer.generation(**trace) as gen:  # an exception marks it ERROR
             return self._text_call(gen, model, prompt, payload, schema, max_output_tokens, key, log, pin, pout,
                                    reserve=reserve)
@@ -282,7 +282,7 @@ class LLM:
             raise LLMConfigError("Set COPILOT_STT_PRICE_PER_MIN in .env so the budget guard works")
         seconds = audio_duration_s(data)
         usd = seconds / 60 * price
-        self.costs.check_budget(min(self.cfg.copilot_budget_usd, self.cfg.copilot_machine_budget_usd), estimated_usd=usd)
+        self.costs.check_budget(spend_limit(self.cfg), estimated_usd=usd)
 
         # Bytes make the payload reusable on retry. The original filename stays local.
         kwargs: dict[str, Any] = {"file": (f"note{suffix}", data), "model": model, "response_format": "json",
