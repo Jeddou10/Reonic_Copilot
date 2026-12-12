@@ -1,0 +1,21 @@
+{
+  "visitId": "p-003-fischer-no-meter-walkthrough",
+  "kind": "perturbed",
+  "heldOut": true,
+  "description": "Transcript 2 without the meter-cabinet walk-through: meter numbers, location, merging, §14a, meter change and cabinet replacement are no longer covered and must stay empty (invention test), the open-cabinet photo slot is missing. The balcony kit (#83-90) is still there. HELD OUT.",
+  "checklist": "data/raw/checklist/checklist.example.en.json",
+  "transcript": "data/testcases/p-003-fischer-no-meter-walkthrough/transcript.json",
+  "photos": [
+    "data/raw/images/Gemini_Generated_Image_7y7qae7y7qae7y7q.jpeg",
+    "data/raw/images/Gemini_Generated_Image_n1y805n1y805n1y8.jpeg",
+    "data/raw/images/Gemini_Generated_Image_x5hsetx5hsetx5hs.jpeg",
+    "data/raw/images/Gemini_Generated_Image_qsucfrqsucfrqsuc.jpeg",
+    "data/raw/images/Gemini_Generated_Image_boe3nlboe3nlboe3.jpeg",
+    "data/raw/images/Gemini_Generated_Image_2lwd9u2lwd9u2lwd.jpeg",
+    "data/raw/images/Gemini_Generated_Image_b30evsb30evsb30e.jpeg",
+    "data/raw/images/Gemini_Generated_Image_ts3bdcts3bdcts3b.jpeg",
+    "data/raw/images/Gemini_Generated_Image_o3qo1so3qo1so3qo.jpeg"
+  ],
+  "voiceNotes": [],
+  "changes": "From transcript-2.json: removed segments #105-#139 (35 segments: the meter-cabinet walk-through with the cabinet age, the free meter space, both meter numbers, readings, merging, meter change, the separate heat pump meter, §14a module 1, the control box and the closed connection box). Later indices shift down by 35. Photos: c-003's without the open cabinet (sevd9x) and the connection box (g9h527), whose photos were announced in the removed part."
+}
