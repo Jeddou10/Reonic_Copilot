@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<!--
+  The video stage (1920x1080). record.py opens it at http://localhost:3000/__stage/stage.html (served by a
+  Playwright route, so it shares the app's origin), puts the real VisitLens app into the laptop and phone frames,
+  and calls the small window.stage API below: captions, cards, camera zoom, cursor. Nothing here is app logic.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VisitLens demo stage</title>
+<style>
+  :root {
+    --ink: #0f172a; --muted: #475569; --accent: #4f46e5; --accent2: #7c3aed;
+    --grad: linear-gradient(135deg, #4f46e5, #7c3aed);
+    --green: #16a34a; --amber: #f59e0b; --red: #dc2626;
+    --font: "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; font-family: var(--font); color: var(--ink); }
+
+  /* Background: soft wash with two slow blobs. */
+  #bg { position: absolute; inset: 0; background: radial-gradient(1200px 800px at 15% 10%, #eef2ff, transparent 60%),
+        radial-gradient(1000px 700px at 90% 90%, #f5f3ff, transparent 60%), #f8fafc; }
+  .blob { position: absolute; border-radius: 50%; filter: blur(80px); opacity: .45; animation: drift 18s ease-in-out infinite alternate; }
+  .blob.a { width: 620px; height: 620px; left: -120px; top: 420px; background: #c7d2fe; }
+  .blob.b { width: 520px; height: 520px; right: -80px; top: -120px; background: #ddd6fe; animation-delay: -6s; }
+  @keyframes drift { to { transform: translate(120px, -60px) scale(1.15); } }
+
+  /* The world holds the devices; camera() zooms it. */
+  #world { position: absolute; inset: 0; transform-origin: 0 0; transition: transform 1.1s cubic-bezier(.65, 0, .35, 1); }
+
+  /* Laptop: 1600x1000 app viewport shown at 0.85 = 1360x850. */
+  #laptop { position: absolute; left: 262px; top: 40px; width: 1396px; transition: opacity .7s, transform .9s cubic-bezier(.65, 0, .35, 1); }
+  #laptop .lid { padding: 18px 18px 18px; border-radius: 24px; background: #0b1020; box-shadow: 0 40px 80px -30px rgba(30, 27, 75, .45), inset 0 0 0 2px #1e293b; }
+  #laptop .cam { position: absolute; left: 50%; top: 7px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #334155; }
+  #laptop .screen { width: 1360px; height: 850px; overflow: hidden; border-radius: 6px; background: #fff; }
+  #laptop .base { position: relative; left: -82px; width: 1560px; height: 24px; margin-top: -1px; border-radius: 0 0 26px 26px;
+        background: linear-gradient(#cbd5e1, #94a3b8); box-shadow: 0 18px 30px -12px rgba(15, 23, 42, .35); }
+  #laptop .base::before { content: ""; position: absolute; left: 50%; top: 0; width: 220px; height: 9px; margin-left: -110px; border-radius: 0 0 10px 10px; background: #94a3b8; }
+  #lap { width: 1600px; height: 1000px; border: 0; transform: scale(.85); transform-origin: 0 0; background: #fff; }
+
+  /* Phone: 390x844 app viewport shown at 1.08. */
+  #phone { position: absolute; left: 330px; top: 62px; width: 449px; transition: opacity .7s, transform .9s cubic-bezier(.65, 0, .35, 1); }
+  #phone .body { position: relative; padding: 14px; border-radius: 64px; background: #0b1020; box-shadow: 0 50px 90px -30px rgba(30, 27, 75, .5), inset 0 0 0 2px #1e293b; }
+  #phone .glass { width: 421px; height: 912px; overflow: hidden; border-radius: 50px; background: #fff; }
+  #phone .island { position: absolute; left: 50%; top: 26px; z-index: 2; width: 120px; height: 34px; margin-left: -60px; border-radius: 20px; background: #000; }
+  #mob { width: 390px; height: 844px; border: 0; transform: scale(1.08); transform-origin: 0 0; background: #fff; }
+
+  .off { opacity: 0; pointer-events: none; }
+  #laptop.off { transform: translateY(60px) scale(.96); }
+  #phone.off { transform: translateY(80px); }
+
+  /* Side panel for the phone scene. */
+  #side { position: absolute; left: 900px; top: 0; bottom: 0; width: 860px; pointer-events: none; display: flex; flex-direction: column; justify-content: center; gap: 26px; transition: opacity .6s; }
+  #side h2 { margin: 0; font-size: 60px; line-height: 1.05; letter-spacing: -.02em; }
+  #side .item { display: flex; gap: 20px; align-items: flex-start; opacity: 0; transform: translateX(30px); transition: opacity .6s, transform .6s; }
+  #side .item.on { opacity: 1; transform: none; }
+  #side .dot { flex: none; width: 46px; height: 46px; border-radius: 14px; background: var(--grad); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 22px; }
+  #side .item b { display: block; font-size: 28px; margin-bottom: 4px; }
+  #side .item span { font-size: 22px; color: var(--muted); line-height: 1.4; }
+
+  /* Top-left chip: where we are. */
+  #chip { position: absolute; left: 36px; top: 28px; z-index: 20; pointer-events: none; display: flex; gap: 10px; align-items: center; padding: 10px 18px 10px 12px; border-radius: 999px;
+        background: rgba(255, 255, 255, .9); box-shadow: 0 8px 24px -10px rgba(15, 23, 42, .3); font-size: 19px; font-weight: 600; transition: opacity .4s, transform .4s; }
+  #chip svg { width: 30px; height: 30px; }
+  #chip small { color: var(--muted); font-weight: 500; }
+  #chip.hide { opacity: 0; transform: translateY(-10px); }
+
+  /* Lower-third caption. */
+  #caption { position: absolute; left: 50%; bottom: 26px; z-index: 20; pointer-events: none; max-width: 1500px; transform: translate(-50%, 0); padding: 16px 28px; border-radius: 20px;
+        background: rgba(15, 23, 42, .9); color: #fff; box-shadow: 0 20px 40px -16px rgba(15, 23, 42, .6); transition: opacity .45s, transform .45s; text-align: center; }
+  #caption .k { display: block; margin-bottom: 4px; color: #a5b4fc; font-size: 17px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  #caption .t { font-size: 29px; font-weight: 600; line-height: 1.3; }
+  #caption.hide { opacity: 0; transform: translate(-50%, 20px); }
+  /* In the phone scene the caption sits under the side panel, clear of the phone. */
+  #caption.right { left: 900px; transform: none; text-align: left; max-width: 900px; }
+  #caption.right.hide { transform: translate(0, 20px); }
+
+  /* Cursor and click ripple. */
+  #cursor { position: absolute; left: 0; top: 0; z-index: 50; width: 34px; height: 34px; pointer-events: none; transition: opacity .3s; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .35)); }
+  #cursor.hide { opacity: 0; }
+  .ripple { position: absolute; z-index: 49; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 3px solid var(--accent); pointer-events: none; animation: ripple .6s ease-out forwards; }
+  @keyframes ripple { from { transform: scale(.4); opacity: 1; } to { transform: scale(3.4); opacity: 0; } }
+  /* A finger dot for taps on the phone. */
+  .tap { position: absolute; z-index: 49; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(79, 70, 229, .3); border: 2px solid rgba(79, 70, 229, .7);
+        pointer-events: none; animation: tap .7s ease-out forwards; }
+  @keyframes tap { 0% { transform: scale(.5); opacity: 0; } 25% { opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
+
+  /* Highlight ring around a target, to point at something without clicking. */
+  .ring { position: absolute; z-index: 30; border: 4px solid var(--amber); border-radius: 16px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(15, 23, 42, .18);
+        animation: ring-in .5s ease-out; transition: opacity .4s; }
+  @keyframes ring-in { from { opacity: 0; transform: scale(1.08); } }
+
+  /* Full-screen cards. */
+  #card { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: #0b1020; color: #fff; transition: opacity .7s; overflow: hidden; }
+  #card.hide { opacity: 0; pointer-events: none; }
+  #card .glow { position: absolute; width: 1400px; height: 1400px; left: 50%; top: 50%; margin: -700px 0 0 -700px; border-radius: 50%;
+        background: radial-gradient(circle, rgba(124, 58, 237, .35), rgba(79, 70, 229, .12) 40%, transparent 65%); animation: pulse 6s ease-in-out infinite alternate; }
+  @keyframes pulse { to { transform: scale(1.12); } }
+  .in { opacity: 0; animation: rise .8s cubic-bezier(.2, .8, .2, 1) forwards; animation-delay: var(--d, 0s); }
+  @keyframes rise { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+  .pop { opacity: 0; animation: pop .7s cubic-bezier(.2, 1.4, .4, 1) forwards; animation-delay: var(--d, 0s); }
+  @keyframes pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+  .wrap { position: relative; text-align: center; }
+  .logo-big { width: 150px; height: 150px; filter: drop-shadow(0 20px 40px rgba(124, 58, 237, .6)); }
+  .word { font-size: 120px; font-weight: 800; letter-spacing: -.03em; margin: 18px 0 8px; }
+  .word b { background: linear-gradient(135deg, #a5b4fc, #c4b5fd); -webkit-background-clip: text; color: transparent; }
+  .tag { font-size: 38px; color: #cbd5e1; font-weight: 500; }
+  .small { margin-top: 44px; font-size: 22px; color: #94a3b8; letter-spacing: .06em; text-transform: uppercase; }
+
+  .problem { display: grid; grid-template-columns: repeat(3, 440px); gap: 36px; margin-top: 60px; }
+  .tile { padding: 34px; border-radius: 28px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12); text-align: left; }
+  .tile .ic { font-size: 54px; }
+  .tile b { display: block; margin: 16px 0 8px; font-size: 32px; }
+  .tile span { font-size: 23px; color: #cbd5e1; line-height: 1.4; }
+  .h1 { font-size: 70px; font-weight: 800; letter-spacing: -.02em; }
+  .h1 em { font-style: normal; background: linear-gradient(135deg, #a5b4fc, #f0abfc); -webkit-background-clip: text; color: transparent; }
+  .sub { margin-top: 18px; font-size: 32px; color: #cbd5e1; }
+
+  /* Backend card: terminal on the left, pipeline on the right. */
+  .backend { display: grid; grid-template-columns: 980px 640px; gap: 60px; align-items: center; text-align: left; }
+  .term { border-radius: 20px; background: #020617; border: 1px solid #1e293b; box-shadow: 0 40px 80px -30px #000; overflow: hidden; }
+  .term .bar { display: flex; gap: 9px; padding: 16px 18px; background: #0f172a; }
+  .term .bar i { width: 14px; height: 14px; border-radius: 50%; background: #334155; }
+  .term .bar i:nth-child(1) { background: #ef4444; } .term .bar i:nth-child(2) { background: #f59e0b; } .term .bar i:nth-child(3) { background: #22c55e; }
+  .term pre { margin: 0; padding: 22px 26px 26px; min-height: 560px; font: 23px/1.55 "Cascadia Mono", Consolas, monospace; color: #e2e8f0; white-space: pre-wrap; }
+  .term .p { color: #a5b4fc; } .term .ok { color: #4ade80; } .term .dim { color: #64748b; } .term .y { color: #fbbf24; }
+  .term .caret { display: inline-block; width: 12px; height: 24px; vertical-align: -4px; background: #e2e8f0; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .pipe { display: flex; flex-direction: column; gap: 10px; }
+  .pipe .st { display: flex; align-items: center; gap: 14px; padding: 11px 18px; border-radius: 14px; background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .1);
+        font-size: 23px; color: #94a3b8; transition: all .35s; }
+  .pipe .st i { flex: none; width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-style: normal; font-size: 17px; font-weight: 700; background: #1e293b; color: #94a3b8; transition: all .35s; }
+  .pipe .st small { margin-left: auto; font-size: 16px; color: #64748b; }
+  .pipe .st.on { color: #fff; background: rgba(99, 102, 241, .22); border-color: rgba(165, 180, 252, .5); }
+  .pipe .st.on i { background: var(--grad); color: #fff; }
+  .pipe h3 { margin: 0 0 6px; font-size: 30px; color: #fff; }
+
+  .stats { display: grid; grid-template-columns: repeat(4, 380px); gap: 30px; margin-top: 56px; }
+  .stat { padding: 34px 28px; border-radius: 28px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12); }
+  .stat .n { font-size: 84px; font-weight: 800; letter-spacing: -.03em; background: linear-gradient(135deg, #86efac, #a5b4fc); -webkit-background-clip: text; color: transparent; }
+  .stat .l { margin-top: 8px; font-size: 25px; color: #e2e8f0; font-weight: 600; }
+  .stat .s { margin-top: 6px; font-size: 19px; color: #94a3b8; }
+  .note { margin-top: 40px; font-size: 20px; color: #94a3b8; }
+
+  /* Wipe between scenes. */
+  #wipe { position: absolute; inset: 0; z-index: 60; background: var(--grad); transform: translateX(-100%); pointer-events: none; }
+  #wipe.go { animation: wipe .9s cubic-bezier(.7, 0, .3, 1) forwards; }
+  @keyframes wipe { 0% { transform: translateX(-100%); } 45%, 55% { transform: none; } 100% { transform: translateX(100%); } }
+</style>
+</head>
+<body>
+<div id="bg"><div class="blob a"></div><div class="blob b"></div></div>
+
+<div id="world">
+  <div id="laptop" class="off">
+    <div class="lid"><div class="cam"></div><div class="screen"><iframe id="lap" title="VisitLens on a laptop"></iframe></div></div>
+    <div class="base"></div>
+  </div>
+  <div id="phone" class="off">
+    <div class="body"><div class="island"></div><div class="glass"><iframe id="mob" title="VisitLens on a phone"></iframe></div></div>
+  </div>
+</div>
+
+<div id="side" class="off"></div>
+<div id="chip" class="hide"></div>
+<div id="caption" class="hide"><span class="k"></span><span class="t"></span></div>
+<div id="card" class="hide"></div>
+<svg id="cursor" class="hide" viewBox="0 0 24 24"><path d="M4 2.5 4 19.5 8.6 15.3 11.6 22 14.6 20.7 11.7 14.1 18 14.1Z" fill="#fff" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round"/></svg>
+<div id="wipe"></div>
+
+<script>
+const LOGO = '<svg viewBox="0 0 32 32" class="LOGOCLASS"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4f46e5"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)"/><g fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="14" r="8" stroke-width="2.6"/><path d="M20.3 20.3 26 26" stroke-width="3.2"/><path d="M10.2 14.8 14 11.4l3.8 3.4M11.4 13.9V18h5.2v-4.1" stroke-width="1.8"/></g></svg>';
+const $ = (id) => document.getElementById(id);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const cursor = { x: 960, y: 1100 };
+
+// Card templates. Text is passed in from record.py so all wording lives in one place.
+const cards = {
+  title: (o) => `<div class="glow"></div><div class="wrap">
+      <div class="pop" style="--d:.2s">${LOGO.replace('LOGOCLASS', 'logo-big')}</div>
+      <div class="word in" style="--d:.6s">Visit<b>Lens</b></div>
+      <div class="tag in" style="--d:1.1s">${o.tag}</div>
+      <div class="small in" style="--d:1.7s">${o.small}</div></div>`,
+  problem: (o) => `<div class="glow"></div><div class="wrap">
+      <div class="h1 in" style="--d:.1s">${o.title}</div>
+      <div class="problem">${o.tiles.map((t, i) => `<div class="tile in" style="--d:${.6 + i * .45}s"><div class="ic">${t.icon}</div><b>${t.head}</b><span>${t.text}</span></div>`).join('')}</div>
+      <div class="sub in" style="--d:${.9 + o.tiles.length * .45}s">${o.answer}</div></div>`,
+  backend: (o) => `<div class="glow"></div><div class="backend">
+      <div class="term in" style="--d:.1s"><div class="bar"><i></i><i></i><i></i></div><pre id="term"></pre></div>
+      <div class="pipe in" style="--d:.3s"><h3>${o.pipeTitle}</h3>${o.stages.map((s, i) => `<div class="st" data-i="${i}"><i>${i + 1}</i>${s[0]}<small>${s[1]}</small></div>`).join('')}</div></div>`,
+  results: (o) => `<div class="glow"></div><div class="wrap">
+      <div class="h1 in" style="--d:.1s">${o.title}</div>
+      <div class="stats">${o.stats.map((s, i) => `<div class="stat in" style="--d:${.5 + i * .35}s"><div class="n" data-to="${s.n}">${s.n}</div><div class="l">${s.l}</div><div class="s">${s.s}</div></div>`).join('')}</div>
+      <div class="note in" style="--d:2.2s">${o.note}</div></div>`,
+  outro: (o) => `<div class="glow"></div><div class="wrap">
+      <div class="pop" style="--d:.1s">${LOGO.replace('LOGOCLASS', 'logo-big')}</div>
+      <div class="word in" style="--d:.4s">Visit<b>Lens</b></div>
+      <div class="tag in" style="--d:.9s">${o.tag}</div>
+      <div class="small in" style="--d:1.5s">${o.small}</div></div>`,
+};
+
+window.stage = {
+  load(which, url) { return new Promise((res) => { const f = $(which); f.onload = () => res(true); f.src = url; }); },
+  show(mode) { // 'laptop' | 'phone' | 'none'
+    $('laptop').classList.toggle('off', mode !== 'laptop');
+    $('phone').classList.toggle('off', mode !== 'phone');
+    $('side').classList.toggle('off', mode !== 'phone');
+    $('caption').classList.toggle('right', mode === 'phone');
+  },
+  chip(text, sub) {
+    const c = $('chip');
+    if (!text) { c.classList.add('hide'); return; }
+    c.innerHTML = LOGO.replace('LOGOCLASS', '') + `<span>${text}</span>` + (sub ? `<small>· ${sub}</small>` : '');
+    c.classList.remove('hide');
+  },
+  async caption(kicker, text) {
+    const c = $('caption');
+    c.classList.add('hide');
+    if (!text) return;
+    await wait(250);
+    c.querySelector('.k').textContent = kicker || '';
+    c.querySelector('.k').style.display = kicker ? 'block' : 'none';
+    c.querySelector('.t').textContent = text;
+    c.classList.remove('hide');
+  },
+  card(name, opts) {
+    const c = $('card');
+    if (!name) { c.classList.add('hide'); return; }
+    c.innerHTML = cards[name](opts || {});
+    c.classList.remove('hide');
+  },
+  side(title, items) {
+    $('side').innerHTML = `<h2 class="in">${title}</h2>` + items.map((t, i) => `<div class="item"><div class="dot">${i + 1}</div><div><b>${t[0]}</b><span>${t[1]}</span></div></div>`).join('');
+  },
+  sideStep(i) { document.querySelectorAll('#side .item').forEach((el, k) => el.classList.toggle('on', k <= i)); },
+  camera(x, y, s) { // put stage point (x, y) at the centre, zoomed by s; camera(0) resets
+    const w = $('world');
+    if (!x) { w.style.transform = ''; return; }
+    const tx = Math.min(0, Math.max(1920 - 1920 * s, 960 - x * s));
+    const ty = Math.min(0, Math.max(1080 - 1080 * s, 540 - y * s));
+    w.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+  },
+  cursorShow(on) { $('cursor').classList.toggle('hide', !on); },
+  cursorJump(x, y) { cursor.x = x; cursor.y = y; place(); },
+  cursorTo(x, y, ms) { // eased glide; resolves when it arrives
+    const x0 = cursor.x, y0 = cursor.y, t0 = performance.now();
+    return new Promise((res) => {
+      const step = (now) => {
+        const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+        cursor.x = x0 + (x - x0) * e; cursor.y = y0 + (y - y0) * e; place();
+        k < 1 ? requestAnimationFrame(step) : res(true);
+      };
+      requestAnimationFrame(step);
+    });
+  },
+  ripple(x, y, finger) {
+    const r = document.createElement('div');
+    r.className = finger ? 'tap' : 'ripple';
+    r.style.left = x + 'px'; r.style.top = y + 'px';
+    document.body.appendChild(r); setTimeout(() => r.remove(), 900);
+  },
+  ring(box) { // box in stage px; ring(null) removes it
+    document.querySelectorAll('.ring').forEach((r) => { r.style.opacity = 0; setTimeout(() => r.remove(), 400); });
+    if (!box) return;
+    const r = document.createElement('div');
+    r.className = 'ring';
+    Object.assign(r.style, { left: box.x - 10 + 'px', top: box.y - 10 + 'px', width: box.width + 20 + 'px', height: box.height + 20 + 'px' });
+    document.body.appendChild(r);
+  },
+  wipe() { const w = $('wipe'); w.classList.remove('go'); void w.offsetWidth; w.classList.add('go'); },
+  async type(lines, speed) { // backend terminal: [{t: text, c: class, prompt: bool, pause: ms}]
+    const pre = $('term');
+    for (const line of lines) {
+      const span = document.createElement('span');
+      if (line.c) span.className = line.c;
+      pre.appendChild(span);
+      if (line.prompt) {
+        span.innerHTML = '<span class="p">$ </span>';
+        for (const ch of line.t) { span.append(ch); await wait(speed); }
+      } else span.textContent = line.t;
+      pre.append('\n');
+      await wait(line.pause || 120);
+    }
+    const caret = document.createElement('span'); caret.className = 'caret'; pre.appendChild(caret);
+  },
+  light(i) { document.querySelectorAll('.pipe .st').forEach((el) => el.classList.toggle('on', Number(el.dataset.i) <= i)); },
+  countUp() { // animate numbers like "837/837" or "0" from zero
+    document.querySelectorAll('.stat .n').forEach((el) => {
+      const to = el.dataset.to, m = to.match(/^(\d+)(.*)$/);
+      if (!m) return;
+      const end = Number(m[1]), rest = m[2], t0 = performance.now();
+      const tick = (now) => { const k = Math.min(1, (now - t0) / 1400); el.textContent = Math.round(end * (1 - Math.pow(1 - k, 3))) + rest; if (k < 1) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+  },
+};
+function place() { const c = $('cursor'); c.style.transform = `translate(${cursor.x - 6}px, ${cursor.y - 3}px)`; }
+place();
+</script>
+</body>
+</html>

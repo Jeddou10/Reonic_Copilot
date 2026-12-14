@@ -26,6 +26,7 @@ The shooting script for the submission video. It is also the fallback if the liv
 11. Have the deck open in a second tab (slides 6 and 7) for step 4 and the business impact.
 12. Record at 1920x1080. Use a quiet room and a headset mic. Talk slower than feels natural.
 13. Architecture clip for the edit: `docs/submission/architecture_video/architecture_workflow.mp4` (89 s, 1920x1080, no sound). It shows photos, conversation and voice notes going through every stage. Cut it in during step 4 ("how we know it works"), or play it sped up behind the hook. The narration for each step is on screen.
+14. Automated product video: `docs/submission/demo_video/visitlens_demo.mp4` (2:53, laptop, phone, backend, music and effects, recorded sample data) is rebuilt by `demo_video/build.py` and can stand in for, or be cut into, the screen recording. See `demo_video/README.md`.
 
 ## The script
 

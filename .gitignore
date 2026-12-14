@@ -5,6 +5,8 @@
 
 # --- provided hackathon data: not redistributed, recreate with scripts/setup_data.py
 data/raw/
+# the organizers' zips, if someone drops them in the repo root
+/*.zip
 # generated test-case media can get large; commit only the small spec files
 data/generated/**/*.jpg
 data/generated/**/*.jpeg
@@ -17,6 +19,8 @@ data/generated/**/*.wav
 eval/results/*
 !eval/results/.gitkeep
 out/
+# demo video takes: thousands of frames, rebuilt by docs/submission/demo_video/build.py
+docs/submission/demo_video/build/
 
 # --- python
 __pycache__/

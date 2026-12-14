@@ -4029,6 +4029,16 @@
               "updated": "2026-12-12"
             },
             {
+              "id": "sub.video_auto",
+              "title": "Automated product video: laptop, phone, backend, with sound",
+              "status": "partial",
+              "detail": "docs/submission/demo_video/build.py records real clicks in VisitLens (Playwright + Chrome screencast) inside a laptop and a phone frame, adds title, problem, backend and results cards, synthesized music and click/whoosh/chime effects, and encodes visitlens_demo.mp4 (2:53, 1080p). Uses the frontend's labelled Recorded sample (Becker) because this machine had no LLM cache. Missing: the narration voice (narration.py, OpenAI TTS) needs OPENAI_API_KEY, COPILOT_TTS_MODEL and COPILOT_TTS_VOICE in .env; then rerun build.py.",
+              "files": ["docs/submission/demo_video/build.py", "docs/submission/demo_video/record.py", "docs/submission/demo_video/mix.py", "docs/submission/demo_video/narration.py", "docs/submission/demo_video/stage.html", "docs/submission/demo_video/narration.json", "docs/submission/demo_video/visitlens_demo.mp4"],
+              "detect": {"grep": "def encode", "path": "docs/submission/demo_video/build.py"},
+              "task": "D5",
+              "updated": "2026-12-14"
+            },
+            {
               "id": "sub.readme",
               "title": "Final README: setup, design, tests, limits",
               "status": "done",

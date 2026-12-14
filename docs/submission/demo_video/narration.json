@@ -1,0 +1,14 @@
+{
+  "_about": "Spoken lines of the demo video, one per scene, in order. narration.py turns each into audio/narration/<id>.wav (OpenAI TTS); record.py holds each scene at least as long as its line. Numbers: docs/submission/eval_report.md (11 test visits, cache only) and a real backend pytest run.",
+  "title": "This is VisitLens. It turns a home visit into a ready Reonic checklist, with proof for every answer.",
+  "problem": "After every site visit, an installer sorts photos with meaningless names, replays a long conversation, and fills a forty-six item checklist by hand. Details like an old meter cabinet slip through.",
+  "board": "The planner starts on the visits board. Each visit shows how much is answered, and how much still needs a human.",
+  "simulate": "Open the Becker house and play the recorded sample run. Step by step, the agents read the conversation and the photos: the wishes, the roof, the meter cabinet, the boiler room, the garden. The house model follows along, and the checklist fills itself.",
+  "evidence": "Every answer shows where it came from. Meter cabinet: replacement recommended. Here is the installer's own sentence, with its timestamp, next to the photo.",
+  "conflict": "When two sources disagree, VisitLens does not pick one silently. The drone measured twenty-eight degrees, the installer guessed twenty-five. The planner decides with one click, and the open issues go down.",
+  "details": "Each area opens into its full details: every answer with its source, and the photos in their checklist slots. Signatures always stay empty.",
+  "phone": "On site, the same page works on a phone. The consultant sees what is still missing before leaving the house, answers open questions with one tap, and adds a note right away.",
+  "backend": "Behind it is a pipeline, not one giant prompt. Photo triage, slot assignment, fact extraction, a shared fact store, cross-checks, and a grounding verifier that checks every quote word for word, in code.",
+  "results": "We tested it on eleven visits with hand-written answer keys. Zero invented answers. Every piece of evidence valid. All three planted conflicts found.",
+  "outro": "VisitLens. Flag, never invent."
+}
