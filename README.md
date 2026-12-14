@@ -8,7 +8,7 @@ Turns everything from a site visit into a ready-to-plan Reonic checklist.
 - **Never guesses:** unclear points go to a human, and contradictions are flagged
 - **Keeps the planner in control:** edits update the checklist live
 
-**▶ [Watch the demo video: how it works on the laptop](https://drive.google.com/file/d/1-nLpp4d1jkGp7yCtPApPSj0gRi1kABOm/view?usp=sharing)**
+**▶ [Watch the demo video: how it works on the laptop](https://drive.google.com/file/d/1EJrFVipB2SnGAFjUOPSjLMVOW1ySlhX8/view?usp=sharing)**
 
 CSEE x OpenAI Hackathon Munich 2026, Reonic track.
 
