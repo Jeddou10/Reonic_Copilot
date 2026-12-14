@@ -21,19 +21,6 @@ visit and fills the Reonic installer checklist. Every answer shows its evidence:
 transcript quote with its timestamp. What is missing, contradictory or easy to overlook becomes a flag for the
 planner or a follow-up question. When the evidence is not there, the item stays open. It is never guessed.
 
-- Demo video: [how it works on the laptop](https://drive.google.com/file/d/1-nLpp4d1jkGp7yCtPApPSj0gRi1kABOm/view?usp=sharing)
-- Pitch deck: [docs/submission/pitch_deck.pdf](docs/submission/pitch_deck.pdf)
-- Video script: [docs/submission/DEMO_VIDEO_SCRIPT.md](docs/submission/DEMO_VIDEO_SCRIPT.md)
-- Evaluation report quoted below: [docs/submission/eval_report.md](docs/submission/eval_report.md)
-
-![Filled checklist with evidence and flags in the VisitLens page](docs/submission/img/02-checklist-filled.png)
-
-What the planner sees:
-
-| Evidence: the verbatim quote | Conflict flag with all sides | Planner edit with history |
-|---|---|---|
-| ![Evidence quote](docs/submission/img/03-evidence-quote.png) | ![Conflict flag](docs/submission/img/06b-conflict-flag.png) | ![Planner edit](docs/submission/img/07-planner-edit.png) |
-
 ## What it does
 
 The four minimum requirements of the challenge:
